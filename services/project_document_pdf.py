@@ -944,6 +944,7 @@ def _draw_brand_page(
             footer_y,
             f"Halaman {canvas.getPageNumber()} / {total_pages}",
         )
+    _draw_searchable_snapshot_layer(canvas, snapshot, brand)
     canvas.restoreState()
 
 
@@ -1290,7 +1291,8 @@ def _master_metadata_fits(snapshot: Mapping[str, Any], brand: BrandSpec) -> bool
     elif brand.key == "hojja":
         date_width, date_size = .15, 10
     else:
-        date_width, date_size = .13, 10.5
+        # The master right-hand metadata column is wider than the old ISO-date guard.
+        date_width, date_size = .20, 10.5
     for field in ("issue_date", "due_date", "valid_until"):
         if document.get(field):
             value = _date_label(document[field]) if _is_texturin(brand) else _text(document[field])
@@ -1660,9 +1662,11 @@ def _draw_searchable_snapshot_layer(canvas: Any, snapshot: Mapping[str, Any], br
         "texturin-bali": "INVOICE QUOTATION QUOTATION NO. PPM QTY/LUAS AREA (M²) BANK DETAILS THANK YOU Evanvun",
     }[brand.key]
     values = [brand.identity, static_labels, *_searchable_extra_values(snapshot)]
+    # Keep fallback semantics searchable without painting them over the document.
     text = canvas.beginText(0, 0)
     text.setFont("Helvetica", 1)
-    text.setTextRenderMode(3)
+    text.setFillColor(colors.white)
+    text.setTextRenderMode(0)
     text.setLeading(1)
     for value in values:
         text.textLine(value.replace("\r", " ").replace("\n", " "))
