@@ -51,6 +51,7 @@ export interface ProjectDraft {
   name: string
   client_name: string
   client_company: string
+  referral_name?: string
   client_address: string
   client_contact: string
   issuer_key: string
@@ -84,6 +85,8 @@ export interface ReceiptAllocation {
   source_key: string
   amount: number
   available_amount?: number
+  /** Local demo: receipt amount still available for each linked invoice. */
+  invoice_available_amounts?: Record<string, number>
   description?: string
   transaction_date?: string
 }
@@ -194,6 +197,8 @@ export interface ProjectQuotationDealResult {
 
 export interface ProjectPaymentSummary {
   project_id: string
+  /** Set only by the local demo adapter when historical receipt data is inconsistent. */
+  local_review_needed?: boolean
   contract_total: number | null
   invoiced_total: number
   unbilled_total: number | null
@@ -287,6 +292,7 @@ export function createEmptyProjectDraft(today: string): ProjectDraft {
     name: '',
     client_name: '',
     client_company: '',
+    referral_name: '',
     client_address: '',
     client_contact: '',
     issuer_key: '',
@@ -375,6 +381,7 @@ export function validateProjectDraft(input: ProjectDraft): ProjectDraft {
     name,
     client_name: clientName,
     client_company: cleanText(input.client_company),
+    ...(input.referral_name !== undefined ? { referral_name: cleanText(input.referral_name) } : {}),
     client_address: input.client_address.trim(),
     client_contact: cleanText(input.client_contact),
     issuer_key: issuerKey,

@@ -31,7 +31,6 @@ SCHEMA_VERSION = "hollawall.backup.v3"
 LEGACY_SCHEMA_VERSION = "hollawall.backup.v2"
 SUPPORTED_SCHEMA_VERSIONS = frozenset({LEGACY_SCHEMA_VERSION, SCHEMA_VERSION})
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATIONS_DIR = ROOT / "dashboard_api" / "migrations"
 POSTGRES_APPLICATION_TABLES = (
     "financial_ledger",
     "transaction_inbox",
@@ -314,13 +313,6 @@ def _query_rows(
     return [line for line in output.splitlines() if line]
 
 
-def _migration_version() -> str:
-    migrations = sorted(MIGRATIONS_DIR.glob("[0-9][0-9][0-9]_*.sql"))
-    if not migrations:
-        raise BackupError("database migration version is unavailable")
-    return migrations[-1].stem
-
-
 def _postgres_contract(
     runner: CommandRunner,
     config: BackupConfig,
@@ -407,6 +399,12 @@ def _postgres_contract(
             "ORDER BY to_jsonb(row_data)::text",
         )
         application[table] = {"total": len(rows), "sha256": _rows_sha256(rows)}
+    migration_rows = _query_rows(
+        runner, config, dsn, snapshot, "migration-version",
+        "SELECT filename FROM public.financial_schema_migrations ORDER BY version DESC LIMIT 1",
+    )
+    if len(migration_rows) != 1 or not re.fullmatch(r"[0-9]{3}_[a-z0-9_]+\.sql", migration_rows[0]):
+        raise BackupError("database migration version is unavailable")
     return {
         "lsn": metadata["lsn"],
         "cutoff": metadata["cutoff"],
@@ -415,7 +413,7 @@ def _postgres_contract(
             "database": metadata["database"],
         },
         "schema": {"name": "public", "sha256": _rows_sha256(schema_rows)},
-        "migration_version": _migration_version(),
+        "migration_version": migration_rows[0][:-4],
         "application": application,
     }
 

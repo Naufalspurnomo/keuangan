@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
+import re
 from typing import Any, NoReturn
 from zoneinfo import ZoneInfo
 
@@ -27,7 +28,7 @@ WALLET_COMPANY_PAIRS = frozenset(
     for wallet, companies in DOMPET_COMPANIES.items()
     for company in companies
 )
-PROJECT_EXPENSE_CATEGORIES = frozenset({"Operasional Project", "Bahan Alat", "Gaji", "Lain-lain"})
+PROJECT_EXPENSE_CATEGORIES = frozenset({"Operasional Project", "Bahan Alat", "Gaji", "Lain-lain", "Bahan", "Konsumsi", "Bonus", "Akomodasi", "Alat"})
 PROJECT_INCOME_CATEGORIES = frozenset({"DP", "DP 1", "DP 2", "Pelunasan"})
 OFFICE_CATEGORIES = frozenset(OPERATIONAL_CATEGORIES)
 
@@ -44,13 +45,14 @@ REQUIRED_FIELDS = frozenset(
         "category",
     }
 )
-OPTIONAL_FIELDS = frozenset({"project", "admin_fee"})
+OPTIONAL_FIELDS = frozenset({"project", "admin_fee", "purchased_by"})
 TEXT_LIMITS = {
     "description": 200,
     "wallet": 100,
     "company": 100,
     "category": 100,
     "project": 100,
+    "purchased_by": 100,
 }
 
 
@@ -73,6 +75,7 @@ class TransactionRequest:
     category: str
     project: str | None
     admin_fee: int = 0
+    purchased_by: str | None = None
 
 
 ProjectExists = Callable[[str], bool]
@@ -215,13 +218,20 @@ def validate_transaction_request(
             if direction == "Pemasukan"
             else PROJECT_EXPENSE_CATEGORIES
         )
-        if category not in allowed_categories:
+        is_tendon = direction == "Pemasukan" and re.fullmatch(r"Tendon [1-9][0-9]{0,2}", category) is not None
+        if category not in allowed_categories and not is_tendon:
             _fail("category", "is not valid for this project transaction direction")
     else:
         if "project" in payload:
             _fail("project", "must be omitted for office scope")
         if category not in OFFICE_CATEGORIES:
             _fail("category", "is not an operational office expense category")
+
+    purchased_by = None
+    if "purchased_by" in payload:
+        if scope != "project" or direction != "Pengeluaran" or category != "Bahan":
+            _fail("purchased_by", "is only valid for Bahan project expenses")
+        purchased_by = _validate_text(payload, "purchased_by")
 
     return TransactionRequest(
         idempotency_key=idempotency_key,
@@ -235,4 +245,5 @@ def validate_transaction_request(
         company=company,
         category=category,
         project=project,
+        purchased_by=purchased_by,
     )

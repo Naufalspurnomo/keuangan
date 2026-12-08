@@ -27,7 +27,7 @@ import {
   type ReportFilters,
 } from './financeView'
 
-const dateTimeLabel = (value: string) => new Intl.DateTimeFormat('id-ID', {
+const dateTimeLabel = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) ? dateLabel(value) : new Intl.DateTimeFormat('id-ID', {
   day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta',
 }).format(new Date(value)).replace(/\.(?=\d{2}$)/, ':')
 
@@ -181,7 +181,7 @@ export default function ReportsWorkspace({ workspace }: { workspace: FinanceWork
       <div className="preview-scope" aria-label="Filter aktif">{dataset.scope.map((item) => <span key={item}>{item}</span>)}</div>
       <div className="preview-metrics">{dataset.totals.map(([label, value]) => <article key={label}><small>{label}</small><strong>{value}</strong></article>)}</div>
       <details className="report-provenance"><summary>Detail dataset</summary><p>{dataset.source}</p><p>Dibuat {dateTimeLabel(dataset.generatedAt)} · SHA-256: {datasetHash || 'menghitung…'}</p></details>
-      {invalidRange ? <div className="empty-report"><FileText size={26} /><strong>Rentang tanggal tidak valid.</strong><span>Tanggal mulai harus sama dengan atau sebelum tanggal akhir.</span></div> : dataset.rows.length ? <div className="workspace-table-wrap"><table className="workspace-table preview-table"><thead><tr>{dataset.headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{dataset.rows.map((row, index) => <tr key={`${reportType}-${index}`}>{row.map((cell, cellIndex) => <td key={`${cellIndex}-${cell}`}>{cell}</td>)}</tr>)}</tbody></table></div> : <div className="empty-report"><FileText size={26} /><strong>Tidak ada data pada filter ini.</strong><span>Ubah filter atau tambahkan data untuk cakupan tersebut.</span></div>}
+      {invalidRange ? <div className="empty-report"><FileText size={26} /><strong>Rentang tanggal tidak valid.</strong><span>Tanggal mulai harus sama dengan atau sebelum tanggal akhir.</span></div> : dataset.rows.length ? <><p className="report-table-hint">Geser tabel untuk melihat kolom lainnya <span aria-hidden="true">→</span></p><div className="workspace-table-wrap" role="region" aria-label="Tabel pratinjau laporan" tabIndex={0}><table className="workspace-table preview-table"><thead><tr>{dataset.headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{dataset.rows.map((row, index) => <tr key={`${reportType}-${index}`}>{row.map((cell, cellIndex) => <td key={`${cellIndex}-${cell}`}>{cell}</td>)}</tr>)}</tbody></table></div></> : <div className="empty-report"><FileText size={26} /><strong>Tidak ada data pada filter ini.</strong><span>Ubah filter atau tambahkan data untuk cakupan tersebut.</span></div>}
     </section>
   </section>
 }

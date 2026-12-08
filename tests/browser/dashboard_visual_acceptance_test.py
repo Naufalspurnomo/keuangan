@@ -422,16 +422,35 @@ class DashboardVisualAcceptanceTests(unittest.TestCase):
                     page.get_by_role("button", name="Buka navigasi").click()
                 page.locator(".sidebar nav button").filter(has_text="Project").click()
                 page.get_by_role("heading", name="Umur dan status Project", exact=True).wait_for()
+                overview = page.evaluate("""() => ({
+                  summaries: document.querySelectorAll('[data-company-summary]').length,
+                  canvases: document.querySelectorAll('.project-market-canvas').length,
+                  document: document.documentElement.scrollWidth,
+                  viewport: document.documentElement.clientWidth,
+                })""")
+                self.assertEqual(overview["summaries"], 4)
+                self.assertEqual(overview["canvases"], 0)
+                self.assertLessEqual(overview["document"], overview["viewport"])
+                focus_company = page.evaluate("""() => {
+                  const summaries = [...document.querySelectorAll('[data-company-summary]')];
+                  const withActive = summaries.find(item => Number(item.querySelector('.project-market-overview-status span:first-child b')?.textContent || 0) > 0);
+                  return (withActive || summaries.find(item => Number(item.querySelector('.project-market-overview-count b')?.textContent || 0) > 0))?.dataset.companySummary;
+                }""")
+                self.assertIsNotNone(focus_company)
+                if width <= 700:
+                    page.get_by_role("combobox", name="Perusahaan grafik").select_option(focus_company)
+                else:
+                    page.get_by_role("button", name=f"Lihat timeline {focus_company}").click()
+                page.locator('.project-market-canvas').wait_for()
                 metrics = page.evaluate("""() => {
                   const visible = element => element.offsetParent !== null;
                   const report = document.querySelector('.project-market-report');
                   const controls = document.querySelector('.project-controls');
                   const register = document.querySelector('.project-register');
-                  const targets = [...document.querySelectorAll('.project-market-toolbar button, .project-market-global-toolbar button, .project-register button, .project-ledger-pagination button')]
+                  const targets = [...document.querySelectorAll('.project-market-global-toolbar button, .market-company-select select, .project-register button, .project-ledger-pagination button')]
                     .filter(visible)
                     .map(element => element.getBoundingClientRect().height);
-                  const populatedViewports = [...document.querySelectorAll('.project-market-canvas:not(.is-empty) .project-market-viewport')].filter(visible);
-                  const emptyViewports = [...document.querySelectorAll('.project-market-canvas.is-empty .project-market-viewport')].filter(visible);
+                  const viewportElement = document.querySelector('.project-market-viewport');
                   const completed = [...document.querySelectorAll('.project-market-candle.is-completed')].filter(visible);
                   return {
                     viewport: document.documentElement.clientWidth,
@@ -439,31 +458,35 @@ class DashboardVisualAcceptanceTests(unittest.TestCase):
                     canvases: document.querySelectorAll('.project-market-canvas').length,
                     candles: document.querySelectorAll('.project-market-candle').length,
                     months: document.querySelectorAll('.project-market-month').length,
+                    groups: [...document.querySelectorAll('.project-market-company')].filter(visible).length,
                     completed: completed.length,
                     completedMarkers: document.querySelectorAll('.project-market-completed').length,
-                    maskedAxes: [...document.querySelectorAll('.project-market-axis')].filter(axis => getComputedStyle(axis).backgroundImage !== 'none').length,
+                    axes: document.querySelectorAll('.project-market-axis').length,
                     rows: document.querySelectorAll('.project-register > article').length,
                     quickComplete: document.querySelectorAll('button.complete-project-action[aria-label^="Selesaikan "]').length,
-                    ordered: Boolean(report && controls && register && (report.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING) && (controls.compareDocumentPosition(register) & Node.DOCUMENT_POSITION_FOLLOWING)),
-                    internalHorizontalOverflow: populatedViewports.every(element => element.scrollWidth > element.clientWidth),
-                    emptyChartFits: emptyViewports.every(element => element.scrollWidth <= element.clientWidth),
+                    ordered: Boolean(report && controls && register && (controls.compareDocumentPosition(register) & Node.DOCUMENT_POSITION_FOLLOWING) && (register.compareDocumentPosition(report) & Node.DOCUMENT_POSITION_FOLLOWING)),
+                    internalHorizontalOverflow: Boolean(viewportElement && viewportElement.scrollWidth > viewportElement.clientWidth),
+                    internalVerticalOverflow: Boolean(viewportElement && getComputedStyle(viewportElement).overflowY !== 'hidden'),
                     minTarget: targets.length ? Math.min(...targets) : 0,
                   };
                 }""")
                 self.assertEqual(errors, [])
                 self.assertLessEqual(metrics["document"], metrics["viewport"])
-                self.assertEqual(metrics["canvases"], 4)
+                self.assertEqual(metrics["canvases"], 1)
                 self.assertGreater(metrics["candles"], 0)
-                self.assertEqual(metrics["months"], 48)
-                self.assertGreater(metrics["completed"], 0)
+                self.assertEqual(metrics["months"], 12)
+                self.assertEqual(metrics["groups"], 1)
                 self.assertEqual(metrics["completedMarkers"], metrics["completed"])
-                self.assertEqual(metrics["maskedAxes"], 4)
+                self.assertEqual(metrics["axes"], 1)
                 self.assertGreater(metrics["rows"], 0)
                 self.assertEqual(metrics["quickComplete"], 0)
                 self.assertTrue(metrics["ordered"])
+                self.assertFalse(metrics["internalVerticalOverflow"], metrics)
+                page.locator('.project-market-candle.is-active').first.click()
+                self.assertTrue(page.get_by_role('button', name='Buka Project', exact=True).is_visible())
+                self.assertTrue(page.get_by_role('button', name='Selesaikan Project', exact=True).is_visible())
                 if width <= 760:
                     self.assertTrue(metrics["internalHorizontalOverflow"], metrics)
-                    self.assertTrue(metrics["emptyChartFits"], metrics)
                     self.assertGreaterEqual(metrics["minTarget"], 44)
                 context.close()
 
@@ -589,10 +612,15 @@ class DashboardVisualAcceptanceTests(unittest.TestCase):
         context, page, errors = self.new_page(1440, 1000, "light")
         page.goto(self.base_url, wait_until="domcontentloaded", timeout=90_000)
         page.get_by_role("heading", name="Dashboard", exact=True).wait_for()
+        analytical_selection = page.evaluate("""() => [...document.querySelectorAll('.business-mode-switch button.is-active, .unit-option.is-active')].map(element => ({
+          background: getComputedStyle(element).backgroundColor,
+          color: getComputedStyle(element).color,
+        }))""")
+        self.assertTrue(analytical_selection)
+        self.assertTrue(all(item["background"] in ("rgba(0, 0, 0, 0)", "transparent") for item in analytical_selection), analytical_selection)
         routes = (
             (None, (
                 ".workspace-switch", ".sidebar nav button.active", ".sidebar nav button b",
-                ".business-mode-switch button.is-active", ".unit-option.is-active",
                 ".new-project-button", ".vertical-project-bar",
             )),
             ("Project", (

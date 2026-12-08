@@ -35,9 +35,8 @@ describe('projectAsOf', () => {
     expect(projectYearOptions(workspace)).toContain(2026)
     render(createElement(ProjectCommandCenter, { workspace, onAdd: vi.fn(), onEdit: vi.fn(), onComplete: vi.fn(), onQuickComplete: vi.fn(), onDelete: vi.fn(), onOpen: vi.fn() }))
     expect(screen.getByRole('combobox', { name: 'Project per tahun' })).toHaveValue('2026')
-    for (const company of ['Holla', 'Hojja', 'Texturin Bali', 'Texturin Surabaya']) {
-      expect(screen.getByRole('region', { name: `Chart lifecycle ${company}` })).toBeTruthy()
-    }
+    expect(screen.getByRole('region', { name: 'Ringkasan portfolio 2026' })).toBeTruthy()
+    expect(document.querySelectorAll('[data-company-summary]')).toHaveLength(4)
   })
 
   it('carries projects into every selected year their lifecycle overlaps', () => {
@@ -49,32 +48,33 @@ describe('projectAsOf', () => {
     expect(projectOverlapsYear(carry, 2026, '2026-10-28')).toBe(true)
     render(createElement(ProjectCommandCenter, { workspace, onAdd: vi.fn(), onEdit: vi.fn(), onComplete: vi.fn(), onQuickComplete: vi.fn(), onDelete: vi.fn(), onOpen: vi.fn() }))
     expect(screen.getAllByRole('button', { name: /Carry Over/ }).length).toBeGreaterThanOrEqual(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Lihat timeline Holla' }))
     expect(document.querySelector('[data-project-candle="Carry Over"]')).toBeTruthy()
   })
 
-  it('paginates the project registry independently from the four lifecycle canvases', () => {
+  it('paginates the project registry independently from the shared lifecycle timeline', () => {
     const workspace = seedFinanceWorkspace()
     const onOpen = vi.fn()
     render(createElement(ProjectCommandCenter, { workspace, onAdd: vi.fn(), onEdit: vi.fn(), onComplete: vi.fn(), onQuickComplete: vi.fn(), onDelete: vi.fn(), onOpen }))
 
     expect(screen.getByRole('navigation', { name: 'Pagination Project' })).toBeTruthy()
     expect(screen.getByText('Halaman 1 / 2')).toBeTruthy()
-    expect(screen.getAllByRole('region', { name: /Chart lifecycle/ })).toHaveLength(4)
+    expect(screen.getByRole('region', { name: /Ringkasan portfolio/ })).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Halaman Project berikutnya' }))
     expect(screen.getByText('Halaman 2 / 2')).toBeTruthy()
-    expect(screen.getAllByRole('region', { name: /Chart lifecycle/ })).toHaveLength(4)
+    expect(screen.getByRole('region', { name: /Ringkasan portfolio/ })).toBeTruthy()
   })
 
-  it('places registry filters after the lifecycle chart and directly before the project registry', () => {
+  it('places registry filters and project registry before the lifecycle chart', () => {
     const workspace = seedFinanceWorkspace()
     render(createElement(ProjectCommandCenter, { workspace, onAdd: vi.fn(), onEdit: vi.fn(), onComplete: vi.fn(), onQuickComplete: vi.fn(), onDelete: vi.fn(), onOpen: vi.fn() }))
 
-    const chart = screen.getByRole('region', { name: /Project lifecycle market/ })
+    const chart = screen.getByRole('region', { name: /Lifecycle Project/ })
     const filters = screen.getByRole('region', { name: 'Filter daftar Project' })
     const registry = screen.getByRole('region', { name: /Daftar Project/ })
-    expect(chart.compareDocumentPosition(filters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(filters.compareDocumentPosition(registry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(registry.compareDocumentPosition(chart) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('filters registry rows and count without changing lifecycle candles', () => {
@@ -86,14 +86,14 @@ describe('projectAsOf', () => {
     const expected = yearProjects.filter((project) => project.company === company).length
     render(createElement(ProjectCommandCenter, { workspace, onAdd: vi.fn(), onEdit: vi.fn(), onComplete: vi.fn(), onQuickComplete: vi.fn(), onDelete: vi.fn(), onOpen: vi.fn() }))
 
-    const candleCount = document.querySelectorAll('[data-project-candle]').length
+    const overviewCount = document.querySelectorAll('[data-company-summary]').length
     fireEvent.change(screen.getByRole('combobox', { name: 'Perusahaan' }), { target: { value: company } })
 
     const filters = screen.getByRole('region', { name: 'Filter daftar Project' })
     const registry = screen.getByRole('region', { name: `Daftar Project ${snapshotYear}` })
     expect(filters.textContent).toContain(`${expected} Project`)
     expect(registry.querySelectorAll(':scope > article')).toHaveLength(Math.min(expected, 12))
-    expect(document.querySelectorAll('[data-project-candle]')).toHaveLength(candleCount)
+    expect(document.querySelectorAll('[data-company-summary]')).toHaveLength(overviewCount)
   })
 
   it('gives every registry row and action an explicit accessible label', () => {

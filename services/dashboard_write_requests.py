@@ -159,6 +159,8 @@ def _canonical_request(request: TransactionRequest) -> tuple[str, dict[str, Any]
     if not isinstance(request, TransactionRequest):
         raise TypeError("request must be a validated TransactionRequest")
     values = asdict(request)
+    if values.get("purchased_by") is None:
+        values.pop("purchased_by", None)
     request_date = values.get("date")
     if not isinstance(request_date, date):
         raise TypeError("request date must be datetime.date")

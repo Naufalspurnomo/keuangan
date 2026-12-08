@@ -47,6 +47,20 @@ function snapshot(company: string): DashboardSnapshot {
 }
 
 describe('snapshotFinanceWorkspace', () => {
+  it('retains the stable evidence identity and rejects malformed roots', () => {
+    const source = snapshot('HOLLA')
+    const root = '73e8f651-0bf7-4763-b06c-706f155f3439'
+    source.transactions[0] = { ...source.transactions[0], canonical_transaction_id: 'aa2cfd92-d134-48c4-b069-d903c83fc629', canonical_transaction_root_id: root.toUpperCase(), transaction_version: 2 }
+    expect(snapshotFinanceWorkspace(source).transactions[0].canonical_transaction_root_id).toBe(root)
+    source.transactions[0].canonical_transaction_root_id = 'not-a-uuid'
+    expect(snapshotFinanceWorkspace(source).transactions[0].canonical_transaction_root_id).toBeNull()
+  })
+  it('preserves the material buyer from the authoritative snapshot', () => {
+    const source = snapshot('HOLLA')
+    source.transactions[0] = { ...source.transactions[0], transaction_type: 'Pengeluaran', category: 'Bahan', purchased_by: 'Adit' }
+    expect(snapshotFinanceWorkspace(source).transactions[0]).toMatchObject({ category: 'Bahan', purchased_by: 'Adit' })
+  })
+
   it.each([
     ['HOLLA', 'Holla'],
     ['Hollawall', 'Holla'],

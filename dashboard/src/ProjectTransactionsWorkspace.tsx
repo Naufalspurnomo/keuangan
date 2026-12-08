@@ -50,7 +50,7 @@ export default function ProjectTransactionsWorkspace({ workspace, project: sourc
 
   return <section className="finance-page-stack project-transaction-detail">
     <header className="project-detail-head">
-      <div className="project-detail-identity"><button type="button" className="secondary-button project-detail-back" onClick={onBack}><ArrowLeft size={17} /> Kembali ke Project</button><div className="project-detail-copy"><p className="eyebrow">PROJECT{workspace.mode === 'demo' ? ' · DATA DEMO' : ''}</p><h1>{project.name}</h1><p>{project.company} · {project.wallet} · <span className={`status-chip ${project.status}`}>{projectStatusLabel(project.status)}</span>{project.client ? ` · ${project.client}` : ''}</p></div></div>
+      <div className="project-detail-identity"><button type="button" className="secondary-button project-detail-back" onClick={onBack}><ArrowLeft size={17} /> Kembali ke Project</button><div className="project-detail-copy"><p className="eyebrow">PROJECT</p><h1>{project.name}</h1><p>{project.company} · {project.wallet} · <span className={`status-chip ${project.status}`}>{projectStatusLabel(project.status)}</span>{project.client ? ` · ${project.client}` : ''}</p></div></div>
       {(!readOnly || (canCreateTransactions && project.write_mapping)) && tab === 'transactions' && <div className="project-lifecycle-actions"><button type="button" className="primary-button" onClick={() => onAdd(project)}><Plus size={16} /> Tambah transaksi</button></div>}
     </header>
     {readOnly && canCreateTransactions && !project.write_mapping && <p className="form-error" role="status">Pencatatan belum tersedia untuk Project ini.</p>}
@@ -77,7 +77,7 @@ export default function ProjectTransactionsWorkspace({ workspace, project: sourc
           <span><strong>{rows.length}</strong> transaksi</span>
         </section>
         {rows.length
-          ? <TransactionRows rows={rows} projects={workspace.projects} onEdit={readOnly ? undefined : onEdit} onDelete={readOnly ? undefined : onDelete} />
+          ? <TransactionRows projectContext rows={rows} projects={workspace.projects} onEdit={readOnly ? undefined : onEdit} onDelete={readOnly ? undefined : onDelete} />
           : <div className="project-detail-empty"><strong>Belum ada transaksi untuk {project.name}</strong><span>Tambahkan transaksi pertama untuk memulai ledger Project ini.</span></div>}
       </div>}
   </section>

@@ -10,14 +10,15 @@ import { visibleProjectStatus } from './projectStatus'
 const DEFAULT_PAIR = CANONICAL_WALLET_COMPANY_PAIRS[0]
 
 interface ProjectRecordFormProps {
-  project?: ProjectRecord
+  project?: ProjectRecord & { referral_name?: string }
   clients?: ProjectRecord[]
   saving?: boolean
-  onSave: (project: ProjectDraft) => void | Promise<void>
+  localDemo?: boolean
+  onSave: (project: ProjectDraft & { referral_name?: string }) => void | Promise<void>
   onClose: () => void
 }
 
-export default function ProjectRecordForm({ project, clients = [], saving = false, onSave, onClose }: ProjectRecordFormProps) {
+export default function ProjectRecordForm({ project, clients = [], saving = false, localDemo = false, onSave, onClose }: ProjectRecordFormProps) {
   const submitting = useRef(false)
   const [pending, setPending] = useState(false)
   const busy = saving || pending
@@ -30,6 +31,7 @@ export default function ProjectRecordForm({ project, clients = [], saving = fals
     company: DEFAULT_PAIR.company,
   })
   const [error, setError] = useState('')
+  const [referralName, setReferralName] = useState(project?.referral_name ?? '')
   const [clientQuery, setClientQuery] = useState(draft.client_name)
   const [clientMenuOpen, setClientMenuOpen] = useState(false)
   const [activeClient, setActiveClient] = useState(0)
@@ -45,14 +47,14 @@ export default function ProjectRecordForm({ project, clients = [], saving = fals
     issuer_key: canonicalIssuerKey(current.wallet, company),
   }))
   const clientOptions = [...new Map(clients.filter((item) => item.client_name.trim()).map((item) => [
-    [item.client_name, item.client_company, item.client_contact, item.client_address].join('\u0000'), item,
+    [item.client_name, ...(localDemo ? [] : [item.client_company]), item.client_contact, item.client_address].join('\u0000'), item,
   ])).values()]
   const filteredClients = useMemo(() => {
     const query = clientQuery.trim().toLocaleLowerCase('id-ID')
     if (!query) return []
-    return clientOptions.filter((item) => [item.client_name, item.client_company, item.client_contact, item.client_address]
+    return clientOptions.filter((item) => [item.client_name, ...(localDemo ? [] : [item.client_company]), item.client_contact, item.client_address]
       .some((value) => value.toLocaleLowerCase('id-ID').includes(query))).slice(0, 8)
-  }, [clientOptions, clientQuery])
+  }, [clientOptions, clientQuery, localDemo])
   const reuseClient = (source: ProjectRecord) => {
     if (!source) return
     setClientQuery(source.client_name)
@@ -60,7 +62,7 @@ export default function ProjectRecordForm({ project, clients = [], saving = fals
     setDraft((current) => ({
       ...current,
       client_name: source.client_name,
-      client_company: source.client_company,
+      client_company: localDemo ? current.client_company : source.client_company,
       client_contact: source.client_contact,
       client_address: source.client_address,
     }))
@@ -79,7 +81,7 @@ export default function ProjectRecordForm({ project, clients = [], saving = fals
     setPending(true)
     try {
       setError('')
-      await onSave(validateProjectDraft(draft))
+      await onSave({ ...validateProjectDraft(draft), referral_name: referralName.trim() })
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Project belum dapat disimpan.')
     } finally { submitting.current = false; setPending(false) }
@@ -90,14 +92,14 @@ export default function ProjectRecordForm({ project, clients = [], saving = fals
       {error && <p className="form-error" role="alert">{error}</p>}
       <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0 }}>
       <div className="document-field-grid">
-        <label>Nama Project<input autoFocus value={draft.name} onChange={(event) => change('name', event.target.value)} /></label>
-        <label className="client-autocomplete-label">Nama klien<div className="client-autocomplete"><input role="combobox" aria-autocomplete="list" aria-expanded={clientMenuOpen && filteredClients.length > 0} aria-controls="project-client-options" aria-activedescendant={clientMenuOpen && filteredClients[activeClient] ? `project-client-option-${activeClient}` : undefined} autoComplete="off" value={clientQuery} onFocus={() => setClientMenuOpen(true)} onBlur={(event) => { if (!event.currentTarget.parentElement?.contains(event.relatedTarget as Node | null)) setClientMenuOpen(false) }} onKeyDown={handleClientKeyDown} onChange={(event) => { const value = event.target.value; setClientQuery(value); setClientMenuOpen(true); setActiveClient(0); setDraft((current) => ({ ...current, client_name: value, ...(value === current.client_name ? {} : { client_company: '', client_contact: '', client_address: '' }) })) }} />{clientMenuOpen && filteredClients.length > 0 && <ul id="project-client-options" role="listbox">{filteredClients.map((item, index) => <li key={`${item.id}-${index}`}><button id={`project-client-option-${index}`} type="button" role="option" aria-selected={activeClient === index} onMouseDown={(event) => event.preventDefault()} onMouseEnter={() => setActiveClient(index)} onClick={() => reuseClient(item)}><strong>{item.client_name}</strong><span>{[item.client_company, item.client_contact, item.client_address].filter(Boolean).join(' · ')}</span></button></li>)}</ul>}</div><small className="field-help">Cari klien lama atau masukkan nama baru.</small></label>
-        <label>Perusahaan klien<input value={draft.client_company} onChange={(event) => change('client_company', event.target.value)} /></label>
+        <label><span>Nama Project{localDemo && <span aria-hidden="true"> *</span>}</span><input autoFocus required={localDemo} value={draft.name} onChange={(event) => change('name', event.target.value)} /></label>
+        <label className="client-autocomplete-label"><span>Nama klien{localDemo && <span aria-hidden="true"> *</span>}</span><div className="client-autocomplete"><input required={localDemo} role="combobox" aria-autocomplete="list" aria-expanded={clientMenuOpen && filteredClients.length > 0} aria-controls="project-client-options" aria-activedescendant={clientMenuOpen && filteredClients[activeClient] ? `project-client-option-${activeClient}` : undefined} autoComplete="off" value={clientQuery} onFocus={() => setClientMenuOpen(true)} onBlur={(event) => { if (!event.currentTarget.parentElement?.contains(event.relatedTarget as Node | null)) setClientMenuOpen(false) }} onKeyDown={handleClientKeyDown} onChange={(event) => { const value = event.target.value; setClientQuery(value); setClientMenuOpen(true); setActiveClient(0); setDraft((current) => ({ ...current, client_name: value, ...(value === current.client_name ? {} : { ...(localDemo ? {} : { client_company: '' }), client_contact: '', client_address: '' }) })) }} />{clientMenuOpen && filteredClients.length > 0 && <ul id="project-client-options" role="listbox">{filteredClients.map((item, index) => <li key={`${item.id}-${index}`}><button id={`project-client-option-${index}`} type="button" role="option" aria-selected={activeClient === index} onMouseDown={(event) => event.preventDefault()} onMouseEnter={() => setActiveClient(index)} onClick={() => reuseClient(item)}><strong>{item.client_name}</strong><span>{[...(localDemo ? [] : [item.client_company]), item.client_contact, item.client_address].filter(Boolean).join(' · ')}</span></button></li>)}</ul>}</div>{!localDemo && <small className="field-help">Cari klien lama atau masukkan nama baru.</small>}</label>
+        <label>Kerjasama dengan:<input maxLength={200} value={referralName} onChange={(event) => setReferralName(event.target.value)} /></label>
         <label>Kontak klien<input value={draft.client_contact} onChange={(event) => change('client_contact', event.target.value)} /></label>
-        <label>Dompet pencatatan<select aria-label="Dompet pencatatan" value={draft.wallet} onChange={(event) => changeWallet(event.target.value)}>{CANONICAL_WALLETS.map((wallet) => <option key={wallet} value={wallet}>{wallet}</option>)}</select><small className="field-help">Dompet sumber seluruh transaksi Project ini.</small></label>
-        <label>Unit usaha<select aria-label="Unit usaha" value={draft.company} onChange={(event) => changeCompany(event.target.value)}>{companyOptions.map(({ company }) => <option key={company} value={company}>{company}</option>)}</select><small className="field-help">Hanya unit usaha yang berada di dompet terpilih.</small></label>
-        <label>Tanggal mulai<input type="date" value={draft.started_on} onChange={(event) => change('started_on', event.target.value)} /></label>
-        {(draft.status === 'completed' || draft.completed_on) && <label>Tanggal selesai<input type="date" value={draft.completed_on ?? ''} onChange={(event) => change('completed_on', event.target.value || null)} /></label>}
+        <label><span>Dompet pencatatan{localDemo && <span aria-hidden="true"> *</span>}</span><select required={localDemo} aria-label="Dompet pencatatan" value={draft.wallet} onChange={(event) => changeWallet(event.target.value)}>{CANONICAL_WALLETS.map((wallet) => <option key={wallet} value={wallet}>{wallet}</option>)}</select>{!localDemo && <small className="field-help">Dompet sumber seluruh transaksi Project ini.</small>}</label>
+        <label><span>Unit usaha{localDemo && <span aria-hidden="true"> *</span>}</span><select required={localDemo} aria-label="Unit usaha" value={draft.company} onChange={(event) => changeCompany(event.target.value)}>{companyOptions.map(({ company }) => <option key={company} value={company}>{company}</option>)}</select>{!localDemo && <small className="field-help">Hanya unit usaha yang berada di dompet terpilih.</small>}</label>
+        <label><span>Tanggal mulai{localDemo && <span aria-hidden="true"> *</span>}</span><input required={localDemo} type="date" value={draft.started_on} onChange={(event) => change('started_on', event.target.value)} /></label>
+        {(draft.status === 'completed' || draft.completed_on) && <label><span>Tanggal selesai{localDemo && draft.status === 'completed' && <span aria-hidden="true"> *</span>}</span><input required={localDemo && draft.status === 'completed'} type="date" value={draft.completed_on ?? ''} onChange={(event) => change('completed_on', event.target.value || null)} /></label>}
         <label className="wide">Alamat klien<textarea value={draft.client_address} onChange={(event) => change('client_address', event.target.value)} /></label>
         <label className="wide">Catatan kontrak<textarea value={draft.contract_notes} onChange={(event) => change('contract_notes', event.target.value)} /></label>
       </div>

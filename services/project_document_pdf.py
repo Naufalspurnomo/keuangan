@@ -1524,7 +1524,7 @@ def _draw_texturin_master(canvas: Any, snapshot: Mapping[str, Any], brand: Brand
     title = _document_title(snapshot).title()
     _canvas_text(canvas, brand, title, .068, .188 if brand.key == "texturin-bali" else .174, size=23.25, bold=True)
     meta_top = .222 if brand.key == "texturin-bali" else .201
-    right_meta_top = meta_top if brand.key == "texturin-bali" else meta_top - .018
+    right_meta_top = meta_top - .012 if brand.key == "texturin-bali" else meta_top - .018
     deadline_offset = .046 if brand.key == "texturin-bali" else .041
     _canvas_text(canvas, brand, "TO", .068, meta_top, size=10.5, bold=True)
     _canvas_text(canvas, brand, project.get("client_company") or project.get("client_name"), .16, meta_top, size=10.5)

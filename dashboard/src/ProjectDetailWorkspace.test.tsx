@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import ProjectDetailWorkspace from './ProjectDetailWorkspace'
@@ -44,7 +44,7 @@ describe('ProjectDetailWorkspace', () => {
     expect(onRouteChange).toHaveBeenCalledWith({ tab: 'documents' })
   })
 
-  it('offers lifecycle actions only when project writes are advertised', () => {
+  it('offers lifecycle actions only when project writes are advertised', async () => {
     const onEdit = vi.fn()
     const onStatusChange = vi.fn()
     const onDelete = vi.fn()
@@ -54,17 +54,17 @@ describe('ProjectDetailWorkspace', () => {
 
     rerender(<ProjectDetailWorkspace project={project} tab="documents" onRouteChange={vi.fn()} onBack={vi.fn()} transactions={null} presensi={null} documents={null} capabilities={{ projectWrites: true, documentWrites: true, transactionCorrections: false, transactionReversals: false, hardDelete: true }} onEdit={onEdit} onStatusChange={onStatusChange} onDelete={onDelete} />)
     fireEvent.click(screen.getByRole('button', { name: 'Ubah Project' }))
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     fireEvent.click(screen.getByRole('button', { name: 'Batalkan Project' }))
+    fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Batalkan Project?' })).getByRole('button', { name: 'Batalkan Project' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     fireEvent.click(screen.getByRole('button', { name: 'Hapus Project permanen' }))
     expect(onEdit).toHaveBeenCalledWith(project)
     expect(onStatusChange).toHaveBeenCalledWith('cancelled')
     expect(onDelete).toHaveBeenCalled()
   })
 
-  it('requires cancellation confirmation and lets a cancelled project be reactivated', () => {
+  it('requires cancellation confirmation and lets a cancelled project be reactivated', async () => {
     const onStatusChange = vi.fn()
-    const confirmation = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
     const props = {
       tab: 'overview' as const,
       onRouteChange: vi.fn(),
@@ -78,10 +78,14 @@ describe('ProjectDetailWorkspace', () => {
     const { rerender } = render(<ProjectDetailWorkspace {...props} project={project} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Batalkan Project' }))
+    const dialog = screen.getByRole('alertdialog', { name: 'Batalkan Project?' })
+    expect(dialog).toHaveTextContent(project.name)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Batal' }))
     expect(onStatusChange).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Batalkan Project' }))
-    expect(confirmation).toHaveBeenCalledTimes(2)
+    fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Batalkan Project?' })).getByRole('button', { name: 'Batalkan Project' }))
     expect(onStatusChange).toHaveBeenCalledWith('cancelled')
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
 
     rerender(<ProjectDetailWorkspace {...props} project={{ ...project, status: 'cancelled' }} />)
     fireEvent.click(screen.getByRole('button', { name: 'Aktifkan Project' }))

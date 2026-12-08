@@ -228,6 +228,7 @@ function pd_get_route(string $resource, string $action, array $query, string $pr
     $allowed = [
         'list' => ['action', 'project_id'],
         'payment_summary' => ['action', 'project_id'],
+        'ideal_targets' => ['action', 'project_id'],
         'receipt_options' => ['action', 'project_id'],
         'expense_classifications' => ['action', 'project_id'],
         'quotations' => ['action', 'project_id'],
@@ -240,10 +241,11 @@ function pd_get_route(string $resource, string $action, array $query, string $pr
         pd_error(400, 'invalid_action', 'Unsupported document action.');
     }
     pd_exact_fields($query, $allowed[$action]);
-    if (in_array($action, ['list', 'payment_summary', 'receipt_options', 'expense_classifications', 'quotations'], true)) {
+    if (in_array($action, ['list', 'payment_summary', 'ideal_targets', 'receipt_options', 'expense_classifications', 'quotations'], true)) {
         $id = pd_uuid($query['project_id'] ?? null);
         $suffix = match ($action) {
             'payment_summary' => '/payment-summary',
+            'ideal_targets' => '/ideal-targets',
             'receipt_options' => '/receipt-options',
             'expense_classifications' => '/expense-classifications',
             'quotations' => '/quotations',
@@ -289,6 +291,7 @@ function pd_post_route(string $resource, string $action, array $body, string $pr
         'create_receipt' => ['action', 'project_id', 'idempotency_key', 'invoice_id', 'allocations', 'values'],
         'create_quotation' => ['action', 'project_id', 'idempotency_key', 'values'],
         'classify_expense' => ['action', 'project_id', 'idempotency_key', 'source_key', 'classification', 'expected_source'],
+        'save_ideal_targets' => ['action', 'project_id', 'idempotency_key', 'expected_version', 'targets'],
         'update_quotation' => ['action', 'quotation_id', 'idempotency_key', 'expected_version', 'changes'],
         'revise_quotation' => ['action', 'quotation_id', 'idempotency_key', 'expected_version', 'changes'],
         'deal_quotation' => ['action', 'quotation_id', 'idempotency_key', 'expected_version', 'sales_order_id', 'sales_order_version', 'dp_percent', 'remaining_installments'],
@@ -303,6 +306,21 @@ function pd_post_route(string $resource, string $action, array $body, string $pr
         pd_error(400, 'invalid_action', 'Unsupported document action.');
     }
     pd_exact_fields($body, $fields[$action]);
+    if ($action === 'save_ideal_targets') {
+        $id = pd_uuid($body['project_id'] ?? null);
+        $payload = $body;
+        unset($payload['action'], $payload['project_id']);
+        // PHP decodes JSON objects into associative arrays; preserve empty
+        // category maps as objects when re-encoding the upstream request.
+        if (is_array($payload['targets'] ?? null)) {
+            foreach (['A', 'B', 'C'] as $level) {
+                if (array_key_exists($level, $payload['targets']) && $payload['targets'][$level] === []) {
+                    $payload['targets'][$level] = (object) [];
+                }
+            }
+        }
+        return ['POST', $projectsBase . '/' . $id . '/ideal-targets', $payload];
+    }
     if ($action === 'classify_expense') {
         $id = pd_uuid($body['project_id'] ?? null);
         $payload = $body;
@@ -426,6 +444,13 @@ function pd_proxy(string $method, string $url, array|false $payload, bool $pdf, 
         && ($decoded['api_version'] ?? null) === 'dashboard.v1'
         && array_key_exists('data', $decoded)
         && is_array($decoded['meta']['capabilities'] ?? null)) {
+        if (str_ends_with((string) parse_url($url, PHP_URL_PATH), '/ideal-targets') && is_array($decoded['data']['targets'] ?? null)) {
+            foreach (['A', 'B', 'C'] as $level) {
+                if (array_key_exists($level, $decoded['data']['targets']) && $decoded['data']['targets'][$level] === []) {
+                    $decoded['data']['targets'][$level] = (object) [];
+                }
+            }
+        }
         $capabilities = $decoded['meta']['capabilities'];
         $sanitized = [
             'api_version' => 'dashboard.v1',
@@ -508,7 +533,7 @@ $action = is_string($body['action'] ?? null) ? $body['action'] : '';
 $allowedActions = $resource === 'projects'
     ? ['create', 'update', 'status', 'delete']
     : [
-        'create_invoice', 'create_receipt', 'create_quotation', 'classify_expense', 'update_quotation',
+        'create_invoice', 'create_receipt', 'create_quotation', 'classify_expense', 'save_ideal_targets', 'update_quotation',
         'revise_quotation', 'deal_quotation', 'transition_quotation',
         'update', 'issue', 'void', 'revise',
     ];

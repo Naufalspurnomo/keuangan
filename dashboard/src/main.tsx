@@ -23,8 +23,26 @@ import './finance-workspace-v2.css'
 import './project-lifecycle-market-chart.css'
 import './presensi-dashboard.css'
 import './design-system.css'
+import './finance-refined.css'
+import './project-cash-summary.css'
+import './project-document-shortcuts.css'
+import './pending-write-notice.css'
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 20_000 } } })
+
+class WorkspaceErrorBoundary extends React.Component<React.PropsWithChildren, { error: Error | null }> {
+  state: { error: Error | null } = { error: null }
+  static getDerivedStateFromError(error: Error) { return { error } }
+  render() {
+    if (!this.state.error) return this.props.children
+    return <main role="alert" style={{ maxWidth: 600, margin: '12vh auto', padding: 24 }}>
+      <h1>Data belum dapat dibuka</h1>
+      <p>{this.state.error.message}</p>
+      <p>Data yang tersimpan tidak dihapus. Muat ulang setelah masalah diperbaiki.</p>
+      <button type="button" onClick={() => window.location.reload()}>Muat ulang</button>
+    </main>
+  }
+}
 
 try {
   const storedTheme = localStorage.getItem('hollawall-theme')
@@ -38,7 +56,7 @@ try {
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
-      <App />
+      <WorkspaceErrorBoundary><App /></WorkspaceErrorBoundary>
     </QueryClientProvider>
   </React.StrictMode>,
 )

@@ -1,32 +1,34 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
-  BarChart3,
-  BriefcaseBusiness,
+  ArrowDownUp,
   Building2,
-
-  FileBarChart,
-
-  Landmark,
-  LayoutDashboard,
-  LockKeyhole,
+  DraftingCompass,
+  Gauge,
+  HandCoins,
+  HardHat,
   Menu,
   Moon,
+  NotebookTabs,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   RefreshCw,
   Sun,
   WalletCards,
   X,
+  type LucideIcon,
 } from 'lucide-react'
 
-import { DebtForm, ProjectForm, TransactionForm } from './FinanceForms'
+import { DebtForm, TransactionForm } from './FinanceForms'
+import DeleteConfirmationDialog, { type DeleteConfirmation } from './DeleteConfirmationDialog'
+import { dateLabel, IDR } from './financeView'
 import CanonicalTransactionMutationDialog, { type TransactionMutationDraft } from './CanonicalTransactionMutationDialog'
+import CanonicalDebtMutationDialog, { latestDebtEvent, type DebtMutationDraft } from './CanonicalDebtMutationDialog'
 import { CanonicalDebtCreateForm, CanonicalDebtRepaymentForm, type CanonicalDebtCreateInput } from './CanonicalDebtForms'
 import { actionProps, type ActionId } from './actionRegistry'
 import {
   CashflowWorkspacePage,
   DebtWorkspace,
-  DemoBanner,
-
   OfficeWorkspace,
   OverviewWorkspace,
   TransactionRows,
@@ -35,27 +37,42 @@ import {
 } from './FinancePages'
 import ProjectCommandCenter from './ProjectCommandCenter'
 import ProjectCompleteDialog from './ProjectCompleteDialog'
-import { ProjectAuditPanel, ProjectDebtPanel, ProjectOverviewPanel } from './ProjectContextPanels'
+import { ProjectAuditPanel, ProjectDebtPanel } from './ProjectContextPanels'
 import ProjectDetailWorkspace from './ProjectDetailWorkspace'
-import ProjectDocumentsWorkspace from './ProjectDocumentsWorkspace'
+import ProjectDocumentsWorkspace, { type RecentProjectPayment } from './ProjectDocumentsWorkspace'
 import ProjectPresensiPanel from './ProjectPresensiPanel'
-import ProjectProfitabilityWorkspace from './ProjectProfitabilityWorkspace'
+import ProjectCashSummary from './ProjectCashSummary'
+import ProjectTransactionTable from './ProjectTransactionTable'
 import ProjectRecordForm from './ProjectRecordForm'
-import ProjectTransactionsWorkspace from './ProjectTransactionsWorkspace'
 
 import ReportsWorkspace from './ReportsWorkspace'
 import InboxReviewWorkspace from './InboxReviewWorkspace'
 import type { CompanyId, FinanceDebt, FinanceProject, FinanceTransaction, FinanceWorkspace, ProjectInput, TransactionInput, TransactionFormInput, DebtInput, WalletId } from './financeWorkspace'
-import { snapshotFinanceWorkspace } from './snapshot'
+import { localPaymentAllocations, localPaymentAvailable } from './financeWorkspace'
+import { snapshotFinanceWorkspace, type DashboardSnapshot } from './snapshot'
+import { projectSnapshotIntegrity } from './projectSnapshotIntegrity'
 import { useLiveSnapshot } from './liveSnapshotView'
-import { createCanonicalTransactionMutation, createTransactionWriteAttempt, jakartaToday, loadTransactionWriteSession, sameTransactionPayload, type RecordedTransaction, type TransactionWriteAttempt, type TransactionWritePayload, type TransactionWriteSession } from './transactionApi'
+import { createCanonicalTransactionMutation, createTransactionWriteAttempt, jakartaToday, loadTransactionWriteSession, type RecordedTransaction, type TransactionWritePayload, type TransactionWriteSession } from './transactionApi'
 import { useFinanceWorkspace } from './useFinanceWorkspace'
+import { NotificationProvider, useNotification } from './Notifications'
 import hollawallLogo from './assets/hollawall-logo.png'
 import { createProjectDocumentApi, type ProjectDocumentApi, type ProjectDocumentCommand, type ProjectDocumentSession, type ProjectListResult } from './projectDocumentApi'
 import { createInboxReviewApi, type InboxReviewApi } from './inboxReviewApi'
 import { canonicalDebtIdentity } from './debtRegistry'
 import { normalizeCanonicalPair } from './transactionMappings'
+import { createLocalProjectDocumentApis, localProjectHasDocuments, localTransactionHasReceipt } from './localProjectDocumentApi'
+import { createLocalProjectEvidenceApi } from './localProjectEvidenceApi'
+import { createProjectEvidenceApi } from './projectEvidenceApi'
+import {
+  LocalProjectPresensiPanel,
+  localProjectInput,
+  localProjectRecord,
+  localProjectTransactionContext,
+  localStatusProjectInput,
+} from './localProjectParity'
 import { createDebtAttempt, createDebtCorrectionAttempt, createDebtRepaymentAttempt, createDebtReversalAttempt } from './debtApi'
+import { PendingWriteGuard, canonicalSignature } from './pendingWriteGuard'
+import PendingWriteNotice from './PendingWriteNotice'
 import {
   NO_PROJECT_DOCUMENT_WRITES,
   projectDocumentRoute,
@@ -72,7 +89,7 @@ type Page = 'overview' | 'cashflow' | 'wallets' | 'projects' | 'office' | 'debts
 type Modal =
   | { kind: 'project'; value?: FinanceProject }
   | { kind: 'complete-project'; value: FinanceProject }
-  | { kind: 'transaction'; value?: FinanceTransaction; scope?: 'project' | 'office'; projectId?: string }
+  | { kind: 'transaction'; value?: FinanceTransaction; scope?: 'project' | 'office'; projectId?: string; paymentShortcut?: { invoiceId?: string; invoiceNumber?: string; amount?: number } }
   | { kind: 'debt'; value?: FinanceDebt; projectId?: string; borrower?: string }
   | null
 const MOBILE_NAVIGATION_QUERY = '(max-width: 900px)'
@@ -131,20 +148,32 @@ function useMobileNavigation() {
   return mobile
 }
 
-function Sidebar({ active, open, mobile, live, close, navigate }: { active: Page; open: boolean; mobile: boolean; live: boolean; close: () => void; navigate: (page: Page) => void }) {
+function Sidebar({ active, open, mobile, collapsed, toggleCollapsed, close, navigate }: { active: Page; open: boolean; mobile: boolean; collapsed: boolean; toggleCollapsed: () => void; close: () => void; navigate: (page: Page) => void }) {
   const closeButtonRef = useRef<HTMLButtonElement>(null)
   useEffect(() => { if (mobile && open) closeButtonRef.current?.focus() }, [mobile, open])
-  const items: ReadonlyArray<readonly [Page, string, typeof LayoutDashboard]> = [
-    ['overview', 'Dashboard', LayoutDashboard], ['cashflow', 'Arus Kas', BarChart3], ['wallets', 'Dompet', WalletCards],
-    ['projects', 'Project', BriefcaseBusiness], ['office', 'Operasional Kantor', Building2],
-    ['debts', 'Hutang', Landmark], ['reports', 'Laporan', FileBarChart],
+  const items: ReadonlyArray<readonly [Page, string, LucideIcon, string]> = [
+    ['overview', 'Dashboard', Gauge, 'gauge'],
+    ['cashflow', 'Arus Kas', ArrowDownUp, 'cash-transfer'],
+    ['wallets', 'Dompet', WalletCards, 'wallet'],
+    ['projects', 'Project', DraftingCompass, 'project-plan'],
+    ['office', 'Operasional Kantor', HardHat, 'operations'],
+    ['debts', 'Hutang', HandCoins, 'debt'],
+    ['reports', 'Laporan', NotebookTabs, 'report-book'],
   ]
   const navAction: Record<Exclude<Page, 'inbox-reviews'>, ActionId> = {
     overview: 'nav.dashboard', cashflow: 'nav.cashflow', wallets: 'nav.wallets', projects: 'nav.projects',
     office: 'nav.office', debts: 'nav.debts', reports: 'nav.reports',
   }
   const hidden = mobile && !open
-  return <>{mobile && open && <button type="button" className="mobile-overlay is-open" onClick={close} aria-label="Tutup navigasi" {...actionProps('shell.navigation-close')} />}<aside id="app-navigation" className={`sidebar ${open ? 'is-open' : ''}`} aria-hidden={hidden || undefined}><div className="sidebar-head"><img src={hollawallLogo} alt="Hollawall" /><button ref={closeButtonRef} tabIndex={hidden ? -1 : 0} className="icon-button mobile-only" onClick={close} aria-label="Tutup navigasi" {...actionProps('shell.navigation-close')}><X size={20} /></button></div><div className="workspace-switch"><Building2 size={18} /><span><small>Ruang kerja</small>Hollawall Group</span></div><nav aria-label="Menu utama">{items.map(([key, label, Icon]) => <button type="button" tabIndex={hidden ? -1 : 0} key={key} className={active === key ? 'active' : ''} aria-current={active === key ? 'page' : undefined} onClick={() => { navigate(key); close() }} {...actionProps(navAction[key as Exclude<Page, 'inbox-reviews'>])}><Icon size={18} /><span>{label}</span></button>)}</nav><div className="sidebar-bottom"><div className="profile workspace-profile"><span><LockKeyhole size={15} /></span><div><strong>{live ? 'Keuangan Hollawall' : 'Workspace demo'}</strong><small>{live ? 'Dashboard dan laporan' : 'Data lokal · Teraudit'}</small></div></div></div></aside></>
+  return <>
+    {mobile && open && <button type="button" className="mobile-overlay is-open" onClick={close} aria-label="Tutup navigasi" {...actionProps('shell.navigation-close')} />}
+    <aside id="app-navigation" className={`sidebar ${open ? 'is-open' : ''}`} aria-hidden={hidden || undefined}>
+      <div className="sidebar-head"><img src={hollawallLogo} alt="Hollawall" /><button ref={closeButtonRef} tabIndex={hidden ? -1 : 0} className="icon-button mobile-only" onClick={close} aria-label="Tutup navigasi" {...actionProps('shell.navigation-close')}><X size={20} /></button></div>
+      <div className="workspace-switch" title={collapsed && !mobile ? 'Hollawall Group' : undefined}><Building2 size={18} aria-hidden="true" /><span><small>Ruang kerja</small>Hollawall Group</span></div>
+      <nav aria-label="Menu utama">{items.map(([key, label, Icon, iconName]) => <button type="button" tabIndex={hidden ? -1 : 0} key={key} className={active === key ? 'active' : ''} aria-label={label} title={collapsed && !mobile ? label : undefined} aria-current={active === key ? 'page' : undefined} onClick={() => { navigate(key); close() }} {...actionProps(navAction[key as Exclude<Page, 'inbox-reviews'>])}><Icon className="nav-glyph" size={21} strokeWidth={1.75} absoluteStrokeWidth data-nav-icon={iconName} aria-hidden="true" /><span>{label}</span></button>)}</nav>
+      {!mobile && <div className="sidebar-bottom"><button type="button" className="sidebar-collapse" onClick={toggleCollapsed} aria-label={collapsed ? 'Perluas sidebar' : 'Perkecil sidebar'} aria-expanded={!collapsed} aria-controls="app-navigation" title={collapsed ? 'Perluas sidebar' : 'Perkecil sidebar'}>{collapsed ? <PanelLeftOpen size={19} aria-hidden="true" /> : <PanelLeftClose size={19} aria-hidden="true" />}</button></div>}
+    </aside>
+  </>
 }
 
 function ThemeToggle({ theme, setTheme }: { theme: string; setTheme: (theme: string) => void }) {
@@ -153,7 +182,7 @@ function ThemeToggle({ theme, setTheme }: { theme: string; setTheme: (theme: str
 }
 
 function projectStatusInput(project: FinanceProject, status: 'active' | 'completed', completedOn: string | null): ProjectInput {
-  return { name: project.name, company: project.company, status, started_on: project.started_on, completed_on: completedOn, client: project.client, contract_value: project.contract_value, notes: project.notes }
+  return { name: project.name, company: project.company, status, started_on: project.started_on, completed_on: completedOn, client: project.client, client_company: project.client_company, referral_name: project.referral_name, client_address: project.client_address, client_contact: project.client_contact, contract_value: project.contract_value, notes: project.notes }
 }
 
 function localIsoDate() {
@@ -178,7 +207,8 @@ function productionFinanceProject(project: ProjectRecord): FinanceProject {
     status: project.status,
     started_on: project.started_on,
     completed_on: project.completed_on,
-    client: project.client_company || project.client_name,
+    client: project.client_name,
+    referral_name: project.referral_name,
     contract_value: null,
     notes: project.contract_notes,
     created_at: project.created_at,
@@ -192,15 +222,25 @@ function canonicalProjectWallet(project: ProjectRecord) {
   return normalizeCanonicalPair(project.wallet, project.company)?.wallet ?? null
 }
 
-export function DemoApp({ suppliedWorkspace, liveSnapshotError, liveWriteSession, liveWriteStatus, onCreateLiveTransaction, onMutateLiveTransaction, onCreateLiveDebt, onRepayLiveDebt, onMutateLiveDebt, projectApi, initialProjectLoad, inboxReviewApi }: { suppliedWorkspace?: Readonly<FinanceWorkspace>; liveSnapshotError?: Error | null; liveWriteSession?: TransactionWriteSession; liveWriteStatus?: string; onCreateLiveTransaction?: (input: TransactionFormInput) => Promise<RecordedTransaction>; onMutateLiveTransaction?: (row: FinanceTransaction, action: 'correction' | 'reversal', draft: TransactionMutationDraft) => Promise<{ readbackFailed: boolean }>; onCreateLiveDebt?: (input: CanonicalDebtCreateInput) => Promise<void>; onRepayLiveDebt?: (debt: FinanceDebt, amount: number, occurredOn: string, description: string) => Promise<void>; onMutateLiveDebt?: (debt: FinanceDebt, action: 'correction' | 'reversal') => Promise<void>; projectApi?: ProjectDocumentApi; initialProjectLoad?: Promise<ProjectListResult> | null; inboxReviewApi?: InboxReviewApi } = {}) {
+function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, onRefreshSnapshot, liveWriteSession, liveWriteStatus, onCreateLiveTransaction, onMutateLiveTransaction, onCreateLiveDebt, onRepayLiveDebt, onMutateLiveDebt, projectApi, initialProjectLoad, inboxReviewApi, projectRouteAliases, forceReadOnly = false, topBanner }: { suppliedWorkspace?: Readonly<FinanceWorkspace>; liveSnapshot?: DashboardSnapshot; liveSnapshotError?: Error | null; onRefreshSnapshot?: () => Promise<void>; liveWriteSession?: TransactionWriteSession; liveWriteStatus?: string; onCreateLiveTransaction?: (input: TransactionFormInput) => Promise<RecordedTransaction>; onMutateLiveTransaction?: (row: FinanceTransaction, action: 'correction' | 'reversal', draft: TransactionMutationDraft) => Promise<{ readbackFailed: boolean }>; onCreateLiveDebt?: (input: CanonicalDebtCreateInput) => Promise<{ readbackFailed: boolean }>; onRepayLiveDebt?: (debt: FinanceDebt, amount: number, occurredOn: string, description: string) => Promise<{ readbackFailed: boolean }>; onMutateLiveDebt?: (debt: FinanceDebt, action: 'correction' | 'reversal', draft: DebtMutationDraft) => Promise<{ readbackFailed: boolean }>; projectApi?: ProjectDocumentApi; initialProjectLoad?: Promise<ProjectListResult> | null; inboxReviewApi?: InboxReviewApi; projectRouteAliases?: Readonly<Record<string, string>>; forceReadOnly?: boolean; topBanner?: ReactNode } = {}) {
   const finance = useFinanceWorkspace(suppliedWorkspace)
+  const localWorkspaceRef = useRef(finance.workspace)
+  localWorkspaceRef.current = finance.workspace
+  const localDocuments = useMemo(() => createLocalProjectDocumentApis(() => localWorkspaceRef.current), [])
+  const localEvidence = useMemo(() => createLocalProjectEvidenceApi(), [])
+  const productionEvidence = useMemo(() => createProjectEvidenceApi(), [])
   const readOnly = finance.readOnly
   const canCreateTransactions = readOnly && liveWriteSession?.canonicalWritesEnabled === true && Boolean(onCreateLiveTransaction)
   const initialRoute = useRef(currentRoute()).current
   const [route, setRoute] = useState<AppRoute>(initialRoute)
   const { page: active, projectId: projectFilter } = route
   const [menuOpen, setMenuOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try { return localStorage.getItem('hollawall-sidebar-collapsed') === 'true' } catch { return false }
+  })
   const [modal, setModal] = useState<Modal>(null)
+  const [recentPayment, setRecentPayment] = useState<RecentProjectPayment | null>(null)
+  const contractReturnProject = useRef<string | null>(null)
   const [projectModal, setProjectModal] = useState<ProjectRecord | 'create' | null>(null)
   const [productionProjects, setProductionProjects] = useState<ProjectRecord[]>([])
   const [projectCapabilities, setProjectCapabilities] = useState<ProjectDocumentCapabilities>(NO_PROJECT_DOCUMENT_WRITES)
@@ -216,7 +256,10 @@ export function DemoApp({ suppliedWorkspace, liveSnapshotError, liveWriteSession
   const [transactionLifecycleBusyId, setTransactionLifecycleBusyId] = useState<string | null>(null)
   const [transactionMutationTarget, setTransactionMutationTarget] = useState<{ row: FinanceTransaction; action: 'correction' | 'reversal' } | null>(null)
   const [debtBusy, setDebtBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const [debtMutationTarget, setDebtMutationTarget] = useState<{ debt: FinanceDebt; action: 'correction' | 'reversal' } | null>(null)
+  const [deleteConfirmation, setDeleteConfirmation] = useState<DeleteConfirmation | null>(null)
+  const notify = useNotification()
+  const setNotice = useCallback((message: string) => notify(message, 'success'), [notify])
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
   const mobile = useMobileNavigation()
   const previousMobile = useRef(mobile)
@@ -232,11 +275,14 @@ export function DemoApp({ suppliedWorkspace, liveSnapshotError, liveWriteSession
   const menuButtonRef = useRef<HTMLButtonElement>(null)
   const mainRef = useRef<HTMLElement>(null)
   const meta = pageMeta[active]
-  const selectedProject = projectFilter ? finance.workspace.projects.find((project) => project.id === projectFilter) : undefined
-  const productionProject = projectFilter ? productionProjects.find((project) => project.id === projectFilter) : undefined
+  const resolvedProjectFilter = projectFilter ? projectRouteAliases?.[projectFilter] ?? projectFilter : undefined
+  const selectedProject = resolvedProjectFilter ? finance.workspace.projects.find((project) => project.id === resolvedProjectFilter) : undefined
+  const selectedLocalProjectRecord = selectedProject ? localProjectRecord(selectedProject) : undefined
+  const localProjectRecords = useMemo(() => finance.workspace.projects.map(localProjectRecord), [finance.workspace.projects])
+  const productionProject = resolvedProjectFilter ? productionProjects.find((project) => project.id === resolvedProjectFilter) : undefined
   const projectSession: ProjectDocumentSession = { csrfToken: liveWriteSession?.csrfToken ?? '', capabilities: projectCapabilities }
   const transactionProjects = useMemo(() => {
-    const merged = new Map(finance.workspace.projects.map((project) => [project.id, project]))
+    const merged = new Map(finance.workspace.projects.map((project) => [project.id, localProjectTransactionContext(project)]))
     productionProjects.forEach((project) => merged.set(project.id, productionFinanceProject(project)))
     return [...merged.values()]
   }, [finance.workspace.projects, productionProjects])
@@ -269,7 +315,7 @@ export function DemoApp({ suppliedWorkspace, liveSnapshotError, liveWriteSession
           setProjectModal(null)
           setNotice(pending.creating ? 'Project tersimpan dan berhasil dipulihkan.' : 'Perubahan Project tersimpan dan berhasil dipulihkan.')
         }
-        setProjectCapabilities(result.capabilities)
+        setProjectCapabilities(forceReadOnly ? NO_PROJECT_DOCUMENT_WRITES : result.capabilities)
         setProjectApiAvailable(true)
       })
       .catch((error: unknown) => {
@@ -283,7 +329,7 @@ export function DemoApp({ suppliedWorkspace, liveSnapshotError, liveWriteSession
       })
     activeProjectLoad.current = request
     return request
-  }, [initialProjectLoad, projectApi, readOnly])
+  }, [initialProjectLoad, projectApi, readOnly, forceReadOnly])
 
   useEffect(() => {
     void loadProductionProjects()
@@ -303,6 +349,7 @@ export function DemoApp({ suppliedWorkspace, liveSnapshotError, liveWriteSession
     }
   }, [loadProductionProjects, projectApi, readOnly])
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('hollawall-theme', theme) }, [theme])
+  useEffect(() => { try { localStorage.setItem('hollawall-sidebar-collapsed', String(sidebarCollapsed)) } catch { /* Preference remains available for this session. */ } }, [sidebarCollapsed])
   useEffect(() => { document.title = `${meta.title} — Hollawall` }, [meta.title])
   useEffect(() => {
     const scrollRestoration = window.history.scrollRestoration
@@ -336,7 +383,6 @@ export function DemoApp({ suppliedWorkspace, liveSnapshotError, liveWriteSession
       if (restoreFrame) window.cancelAnimationFrame(restoreFrame)
     }
   }, [route])
-  useEffect(() => { if (!notice) return; const timeout = window.setTimeout(() => setNotice(''), 3500); return () => window.clearTimeout(timeout) }, [notice])
   useEffect(() => {
     if (!mobile || !menuOpen) return
     const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') closeMenu() }
@@ -365,7 +411,6 @@ export function DemoApp({ suppliedWorkspace, liveSnapshotError, liveWriteSession
     if (active !== 'projects' || !projectFilter || projectDataLoading || selectedProject || productionProject) return
     window.history.replaceState({ page: 'projects', scrollY: 0 }, '', routeHash('projects'))
     setRoute({ page: 'projects' })
-    setNotice('Project tidak ditemukan.')
   }, [active, productionProject, projectDataLoading, projectFilter, selectedProject])
 
   const pushRoute = (page: Page, projectId?: string) => {
@@ -375,7 +420,7 @@ export function DemoApp({ suppliedWorkspace, liveSnapshotError, liveWriteSession
     setRoute({ page, projectId })
     window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'auto' }))
   }
-  const navigate = (page: Page) => pushRoute(page)
+  const navigate = (page: Page) => { if (active !== page || projectFilter) pushRoute(page) }
   const openProjectDetail = (projectId: string) => pushRoute('projects', projectId)
   const setProjectDetailRoute = (detail: ProjectDocumentRoute) => {
     const next: AppRoute = { page: 'projects', projectId: detail.projectId, tab: detail.tab, document: detail.document, type: detail.type }
@@ -393,11 +438,24 @@ export function DemoApp({ suppliedWorkspace, liveSnapshotError, liveWriteSession
   }
   const closeMenu = () => { setMenuOpen(false); if (mobile) window.requestAnimationFrame(() => menuButtonRef.current?.focus()) }
   const commit = (action: () => void, success: string) => { if (readOnly) throw new Error('Data ini hanya dapat dilihat.'); action(); setNotice(success) }
-  const safe = (action: () => void, success: string) => { try { commit(action, success) } catch (error) { setNotice(error instanceof Error ? error.message : 'Tindakan belum dapat diproses.') } }
+  const safe = (action: () => void, success: string) => { try { commit(action, success) } catch (error) { notify(error instanceof Error ? error.message : 'Tindakan belum dapat diproses.', 'error') } }
   const saveProject = (input: ProjectInput) => {
     if (modal?.kind === 'project' && modal.value) return commit(() => finance.editProject(modal.value!.id, input), 'Project diperbarui.')
     if (readOnly) throw new Error('Data ini hanya dapat dilihat.')
     const created = finance.addProject(input)
+    setNotice('Project aktif dibuat. Lanjutkan dengan mencatat transaksi Project.')
+    pushRoute('projects', created.id)
+  }
+  const saveLocalProject = (draft: ProjectDraft & { referral_name?: string }) => {
+    if (readOnly) throw new Error('Data ini hanya dapat dilihat.')
+    if (modal?.kind === 'project' && modal.value) {
+      finance.editProject(modal.value.id, localProjectInput(draft, modal.value))
+      setModal(null)
+      setNotice('Project diperbarui.')
+      return
+    }
+    const created = finance.addProject(localProjectInput(draft))
+    setModal(null)
     setNotice('Project aktif dibuat. Lanjutkan dengan mencatat transaksi Project.')
     pushRoute('projects', created.id)
   }
@@ -409,22 +467,47 @@ export function DemoApp({ suppliedWorkspace, liveSnapshotError, liveWriteSession
     safe(() => finance.editProject(project.id, projectStatusInput(project, 'completed', completedOn)), 'Project diselesaikan.')
   }
   const reactivateProject = (project: FinanceProject) => safe(() => finance.editProject(project.id, projectStatusInput(project, 'active', null)), 'Project diaktifkan kembali.')
+  const changeLocalProjectStatus = (status: ProductionProjectStatus) => {
+    if (!selectedProject) return
+    const latestTransaction = finance.workspace.transactions.filter((row) => row.project_id === selectedProject.id).reduce((latest, row) => row.date > latest ? row.date : latest, selectedProject.started_on)
+    const completedOn = status === 'completed' ? [localIsoDate(), selectedProject.started_on, latestTransaction].sort().at(-1)! : null
+    const notice = status === 'completed' ? 'Project diselesaikan.' : status === 'active' ? 'Project diaktifkan kembali.' : 'Project dibatalkan.'
+    safe(() => finance.editProject(selectedProject.id, localStatusProjectInput(selectedProject, status, completedOn)), notice)
+  }
   const saveTransaction = (input: TransactionFormInput) => {
     if (readOnly) {
       if (!canCreateTransactions || !onCreateLiveTransaction) throw new Error('Pencatatan transaksi belum tersedia.')
       return onCreateLiveTransaction(input).then((result) => {
-        setNotice(result.authority === 'postgresql'
+        notify(result.authority === 'postgresql'
           ? `Transaksi tercatat dengan ID ${result.transactionId}. Data sedang diperbarui.`
-          : `Transaksi tercatat di ${result.sheetName}, baris ${result.sheetRow}. Tampilan sedang diperbarui.`)
+          : `Transaksi tercatat di ${result.sheetName}, baris ${result.sheetRow}. Tampilan sedang diperbarui.`, 'info')
         if (result.readback) {
-          void result.readback.catch(() => setNotice('Transaksi sudah tercatat, tetapi data terbaru belum dapat dimuat. Muat ulang halaman; jangan kirim transaksi yang sama lagi.'))
+          void result.readback.catch(() => notify('Transaksi sudah tercatat, tetapi data terbaru belum dapat dimuat. Muat ulang halaman; jangan kirim transaksi yang sama lagi.', 'error', { persistent: true, source: 'transaction-readback' }))
         }
       })
     }
-    const { category: _category, ...demoInput } = input
+    if (modal?.kind === 'transaction' && modal.paymentShortcut && !modal.value) {
+      const savePayment = async () => {
+        let localInput = input
+        if (input.contract_payment?.invoice_id && input.project_id) {
+          const current = await localDocuments.documentApi.getPaymentSummary(input.project_id)
+          const invoice = current.invoices.find((item) => item.invoice_id === input.contract_payment?.invoice_id)
+          if (!invoice || invoice.outstanding <= 0 || current.local_review_needed) throw new Error('Invoice tidak tersedia untuk pembayaran. Tutup formulir dan periksa invoice kembali.')
+          localInput = { ...input, contract_payment: { invoice_id: invoice.invoice_id, invoice_amount: Math.min(input.amount, invoice.outstanding) } }
+        }
+        const next = finance.addTransaction(localInput as TransactionInput)
+        const created = next.transactions.at(-1)
+        if (created?.contract_payment && created.direction === 'income' && created.project_id) setRecentPayment({ projectId: created.project_id, transactionId: created.id, invoiceId: created.contract_payment.invoice_id ?? undefined, amount: created.amount, receiptAmount: created.contract_payment.invoice_amount })
+        setNotice('Transaksi ditambahkan.')
+      }
+      return savePayment()
+    }
+    if (modal?.kind === 'transaction' && modal.value?.project_id && localTransactionHasReceipt(modal.value.project_id, modal.value.id)) {
+      throw new Error('Transaksi ini sudah digunakan pada kuitansi. Batalkan kuitansi terkait sebelum mengubah transaksi.')
+    }
     return modal?.kind === 'transaction' && modal.value
-      ? commit(() => finance.editTransaction(modal.value!.id, demoInput as TransactionInput), 'Transaksi diperbarui.')
-      : commit(() => finance.addTransaction(demoInput as TransactionInput), 'Transaksi ditambahkan.')
+      ? commit(() => finance.editTransaction(modal.value!.id, input as TransactionInput), 'Transaksi diperbarui.')
+      : commit(() => finance.addTransaction(input as TransactionInput), 'Transaksi ditambahkan.')
   }
   const openTransactionMutation = (row: FinanceTransaction, action: 'correction' | 'reversal') => {
     if (!canMutateTransactions || !onMutateLiveTransaction || !row.canonical_transaction_id || !row.transaction_version) return
@@ -438,9 +521,9 @@ export function DemoApp({ suppliedWorkspace, liveSnapshotError, liveWriteSession
     try {
       const result = await onMutateLiveTransaction(target.row, target.action, draft)
       setTransactionMutationTarget(null)
-      setNotice(result.readbackFailed
+      notify(result.readbackFailed
         ? 'Perubahan sudah tersimpan, tetapi pembacaan ulang gagal. Muat ulang data; jangan kirim koreksi atau pembalikan lagi.'
-        : target.action === 'correction' ? 'Koreksi tercatat dan data diperbarui.' : 'Pembalikan tercatat dan data diperbarui.')
+        : target.action === 'correction' ? 'Koreksi tercatat dan data diperbarui.' : 'Pembalikan tercatat dan data diperbarui.', result.readbackFailed ? 'error' : 'success', result.readbackFailed ? { persistent: true, source: 'transaction-mutation-readback' } : undefined)
     } finally {
       setTransactionLifecycleBusyId(null)
     }
@@ -451,17 +534,72 @@ export function DemoApp({ suppliedWorkspace, liveSnapshotError, liveWriteSession
   const saveLiveDebt = async (input: CanonicalDebtCreateInput) => {
     if (!onCreateLiveDebt) throw new Error('Pencatatan hutang belum tersedia.')
     setDebtBusy(true)
-    try { await onCreateLiveDebt(input); setModal(null); setNotice('Hutang tersimpan dan data sudah diperbarui.') }
+    try { const result = await onCreateLiveDebt(input); setModal(null); if (result.readbackFailed) notify('Hutang tersimpan, tetapi data belum dapat diperbarui. Muat ulang sebelum melanjutkan.', 'warning'); else setNotice('Hutang tersimpan dan data sudah diperbarui.') }
     finally { setDebtBusy(false) }
   }
   const repayLiveDebt = async (debt: FinanceDebt, amount: number, occurredOn: string, description: string) => {
     if (!onRepayLiveDebt) throw new Error('Pembayaran hutang belum tersedia.')
     setDebtBusy(true)
-    try { await onRepayLiveDebt(debt, amount, occurredOn, description); setModal(null); setNotice('Pembayaran hutang tersimpan dan data sudah diperbarui.') }
+    try { const result = await onRepayLiveDebt(debt, amount, occurredOn, description); setModal(null); if (result.readbackFailed) notify('Pembayaran tersimpan, tetapi data belum dapat diperbarui. Muat ulang sebelum melanjutkan.', 'warning'); else setNotice('Pembayaran hutang tersimpan dan data sudah diperbarui.') }
     finally { setDebtBusy(false) }
   }
-  const confirmDelete = (label: string, action: () => void) => { if (window.confirm(`Hapus ${label} dari data demo?`)) safe(action, `${label} dihapus.`) }
-  const reset = () => { if (window.confirm('Reset seluruh perubahan dan kembali ke data demo awal?')) { finance.reset(); setNotice('Data demo direset.') } }
+  const submitDebtMutation = async (draft: DebtMutationDraft) => {
+    if (!debtMutationTarget || !onMutateLiveDebt) throw new Error('Hutang yang dipilih sudah tidak tersedia.')
+    setDebtBusy(true)
+    try {
+      const result = await onMutateLiveDebt(debtMutationTarget.debt, debtMutationTarget.action, draft)
+      setDebtMutationTarget(null)
+      if (result.readbackFailed) notify('Perubahan hutang tersimpan, tetapi data belum dapat diperbarui. Muat ulang sebelum melanjutkan.', 'warning')
+      else setNotice(debtMutationTarget.action === 'correction' ? 'Koreksi hutang tersimpan.' : 'Pembalikan hutang tersimpan.')
+    } finally { setDebtBusy(false) }
+  }
+  const openDebtMutation = (debt: FinanceDebt, action: 'correction' | 'reversal') => {
+    if (!debt.version || !latestDebtEvent(debt)) { notify('Riwayat hutang belum lengkap. Muat ulang data sebelum mengubahnya.', 'error'); return }
+    setDebtMutationTarget({ debt, action })
+  }
+  const confirmDeleteTransaction = (row: FinanceTransaction) => {
+    const project = finance.workspace.projects.find((item) => item.id === row.project_id)
+    const hasReceipt = Boolean(row.project_id && localTransactionHasReceipt(row.project_id, row.id))
+    setDeleteConfirmation({
+      title: 'Hapus transaksi?',
+      description: hasReceipt ? 'Transaksi ini sudah digunakan pada kuitansi.' : 'Periksa transaksi yang akan dihapus.',
+      details: [
+        { label: 'Keterangan', value: row.notes },
+        { label: 'Jumlah', value: IDR.format(row.amount) },
+        { label: 'Tanggal', value: dateLabel(row.date) },
+        { label: 'Aktivitas', value: project?.name ?? 'Operasional Kantor' },
+      ],
+      consequence: hasReceipt ? 'Batalkan kuitansi terkait sebelum menghapus transaksi.' : 'Penghapusan akan memperbarui ringkasan dan laporan keuangan.',
+      confirmLabel: 'Hapus transaksi',
+      disabled: hasReceipt,
+      onConfirm: () => safe(() => finance.removeTransaction(row.id), 'Transaksi dihapus.'),
+    })
+  }
+  const confirmDeleteDebt = (debt: FinanceDebt) => setDeleteConfirmation({
+    title: 'Hapus hutang?', description: 'Periksa catatan hutang yang akan dihapus.',
+    details: [
+      { label: 'Keterangan', value: debt.notes },
+      { label: 'Peminjam', value: debt.borrower },
+      { label: 'Pemberi dana', value: debt.lender },
+      { label: 'Saldo terbuka', value: IDR.format(debt.amount - debt.repaid) },
+    ],
+    consequence: 'Saldo hutang internal akan diperbarui.', confirmLabel: 'Hapus hutang',
+    onConfirm: () => safe(() => finance.removeDebt(debt.id), 'Hutang internal dihapus.'),
+  })
+  const confirmDeleteLocalProject = (project: FinanceProject, returnToList = false) => {
+    const transactionCount = finance.workspace.transactions.filter((row) => row.project_id === project.id).length
+    const debtCount = finance.workspace.debts.filter((row) => row.project_id === project.id).length
+    let hasDocuments = false
+    try { hasDocuments = localProjectHasDocuments(project.id) } catch (error) { notify(error instanceof Error ? error.message : 'Dokumen tidak dapat diperiksa.', 'error'); return }
+    const blocked = transactionCount > 0 || debtCount > 0 || hasDocuments
+    setDeleteConfirmation({
+      title: 'Hapus Project?', description: blocked ? 'Project ini belum dapat dihapus.' : 'Project ini akan dihapus dari workspace.',
+      details: [{ label: 'Project', value: project.name }, { label: 'Klien', value: project.client || '—' }, { label: 'Transaksi', value: `${transactionCount} transaksi` }, ...(debtCount ? [{ label: 'Pinjaman', value: `${debtCount} pinjaman` }] : []), ...(hasDocuments ? [{ label: 'Dokumen', value: 'Ada dokumen terkait' }] : [])],
+      consequence: blocked ? 'Project dengan transaksi, pinjaman, atau dokumen terkait tidak dapat dihapus agar riwayatnya tetap tersedia.' : 'Tindakan ini menghapus Project dari daftar.',
+      confirmLabel: 'Hapus Project', disabled: blocked,
+      onConfirm: () => safe(() => { finance.removeProject(project.id); if (returnToList) backToProjects() }, `Project ${project.name} dihapus.`),
+    })
+  }
   const openProject = (project: FinanceProject) => pushRoute('projects', project.id)
   const openProjectByName = (name: string) => {
     const project = finance.workspace.projects.find((item) => item.name === name)
@@ -514,49 +652,49 @@ export function DemoApp({ suppliedWorkspace, liveSnapshotError, liveWriteSession
       setProductionProjects((projects) => projects.map((item) => item.id === current.id ? current : item))
       setNotice('Status Project diperbarui.')
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'Status Project belum dapat diperbarui.')
+      notify(error instanceof Error ? error.message : 'Status Project belum dapat diperbarui.', 'error')
     } finally { setProjectBusy(false) }
   }
   const changeProductionProjectStatus = async (status: ProductionProjectStatus) => {
     if (productionProject) await changeProductionProjectStatusById(productionProject.id, status)
   }
-  const deleteProductionProjectById = async (projectId: string) => {
-    if (!projectApi || !projectCapabilities.hardDelete) return
+  const deleteProductionProjectById = (projectId: string) => {
+    if (!projectApi || !projectCapabilities.hardDelete || projectBusy) return
     const project = productionProjects.find((item) => item.id === projectId)
     if (!project) return
-    const confirmed = window.confirm(
-      `Hapus Project ${project.name} secara permanen? Semua transaksi, dokumen, bukti, quotation, dan audit Project ini ikut dihapus. Tindakan ini tidak dapat dibatalkan dari dashboard.`,
-    )
-    if (!confirmed) return
-    const confirmation = window.prompt(`Ketik "hapus" untuk menghapus Project ${project.name} beserta seluruh datanya.`, '')
-    if (confirmation !== 'hapus') {
-      setNotice('Penghapusan dibatalkan. Ketik "hapus" persis untuk melanjutkan.')
-      return
-    }
-    setProjectBusy(true)
-    try {
-      await projectApi.deleteProject(project.id, confirmation).submit(projectSession)
-      setProductionProjects((projects) => projects.filter((item) => item.id !== project.id))
-      await loadProductionProjects(true)
-      pushRoute('projects')
-      setNotice('Project dan seluruh data turunannya dihapus permanen.')
-    } catch (error) {
-      try {
-        const reconciled = await projectApi.listProjects()
-        const targetStillExists = reconciled.projects.some((item) => item.id === project.id)
-        const projects = reconciled.projects.filter((item) => !item.archived_at)
-        setProductionProjects(projects)
-        setProjectCapabilities(reconciled.capabilities)
-        if (!targetStillExists) {
+    setDeleteConfirmation({
+      title: 'Hapus Project permanen?',
+      description: 'Project dan seluruh data turunannya akan dihapus permanen.',
+      details: [{ label: 'Project', value: project.name }, { label: 'Klien', value: project.client_name || '—' }],
+      consequence: 'Transaksi, dokumen, bukti, quotation, dan audit Project ini ikut dihapus. Tindakan ini tidak dapat dibatalkan dari dashboard.',
+      confirmationWord: 'hapus', confirmLabel: 'Hapus permanen',
+      onConfirm: async () => {
+        setProjectBusy(true)
+        try {
+          await projectApi.deleteProject(project.id, 'hapus').submit(projectSession)
+          setProductionProjects((projects) => projects.filter((item) => item.id !== project.id))
+          await loadProductionProjects(true)
           pushRoute('projects')
           setNotice('Project dan seluruh data turunannya dihapus permanen.')
-          return
-        }
-      } catch {
-        // Preserve the original command error when authoritative reconciliation is unavailable.
-      }
-      setNotice(error instanceof Error ? error.message : 'Project belum dapat dihapus.')
-    } finally { setProjectBusy(false) }
+        } catch (error) {
+          try {
+            const reconciled = await projectApi.listProjects()
+            const targetStillExists = reconciled.projects.some((item) => item.id === project.id)
+            const projects = reconciled.projects.filter((item) => !item.archived_at)
+            setProductionProjects(projects)
+            setProjectCapabilities(reconciled.capabilities)
+            if (!targetStillExists) {
+              pushRoute('projects')
+              setNotice('Project dan seluruh data turunannya dihapus permanen.')
+              return
+            }
+          } catch {
+            // Preserve the original command error when authoritative reconciliation is unavailable.
+          }
+          notify(error instanceof Error ? error.message : 'Project belum dapat dihapus.', 'error')
+        } finally { setProjectBusy(false) }
+      },
+    })
   }
   const deleteProductionProject = async () => {
     if (productionProject) await deleteProductionProjectById(productionProject.id)
@@ -574,43 +712,47 @@ export function DemoApp({ suppliedWorkspace, liveSnapshotError, liveWriteSession
       || (canCreateTransactions && active === 'office'))
 
   const productionFinance = productionProject ? productionFinanceProject(productionProject) : null
-  const productionRows = productionProject
-    ? finance.workspace.transactions.filter((row) => row.project_id === productionProject.id)
-    : []
+  const productionProjectId = productionProject?.id
+  const productionRows = useMemo(() => productionProjectId
+    ? finance.workspace.transactions.filter((row) => row.project_id === productionProjectId)
+    : [], [finance.workspace.transactions, productionProjectId])
   const productionTransactions = productionFinance
-    ? <section className="recent-command"><header><div><p className="eyebrow">TRANSAKSI Project</p><h2>Aktivitas tercatat</h2></div></header><TransactionRows
+    ? <section className="recent-command"><ProjectTransactionTable
+        key={productionFinance.id}
+        project={productionFinance}
         rows={productionRows}
         projects={transactionProjects}
+        evidenceApi={productionEvidence}
+        session={projectSession}
+        canWriteEvidence={projectCapabilities.documentWrites && projectSession.csrfToken.length >= 16}
         onCorrect={canMutateTransactions ? (row) => openTransactionMutation(row, 'correction') : undefined}
         onReverse={canMutateTransactions ? (row) => openTransactionMutation(row, 'reversal') : undefined}
         lifecycleBusyId={transactionLifecycleBusyId}
       /></section>
     : null
-  const productionFinanceWorkspace = productionFinance && projectApi
-    ? <ProjectProfitabilityWorkspace
-        project={productionFinance}
-        rows={productionRows}
-        api={projectApi}
-        session={projectSession}
-        initialView="summary"
-        showProfitability={false}
-      />
+  const productionIntegrity = productionProject ? projectSnapshotIntegrity(productionProject, liveSnapshot, liveSnapshotError) : null
+  const productionOverview = productionFinance && projectApi && productionIntegrity
+    ? productionIntegrity.ok
+      ? <ProjectCashSummary key={productionFinance.id} project={productionFinance} rows={productionRows} api={projectApi} simulationStorage="shared" session={projectSession} onRefresh={onRefreshSnapshot}
+          onReviewDocuments={() => setProjectDetailRoute({ projectId: productionFinance.id, tab: 'documents' })}
+          onOpenContract={() => { void projectApi.listDocuments(productionFinance.id).then(({ documents }) => {
+            const contract = documents.find((item) => item.type === 'sales_order' && item.status === 'issued') ?? documents.find((item) => item.type === 'sales_order' && item.status === 'draft')
+            if (contract) { contractReturnProject.current = productionFinance.id; setProjectDetailRoute({ projectId: productionFinance.id, tab: 'documents', document: contract.id }) }
+            else setProjectDetailRoute({ projectId: productionFinance.id, tab: 'documents' })
+          }).catch(() => notify('Kontrak belum dapat dibuka. Coba lagi.', 'error')) }} />
+      : <section className="application-state application-state-error" role="alert"><div><h2>Rincian kas perlu diperiksa</h2><p>{productionIntegrity.message}</p><button type="button" className="secondary-button" onClick={() => setProjectDetailRoute({ projectId: productionFinance.id, tab: 'transactions' })}>Lihat transaksi</button></div></section>
     : null
-  const productionProfitability = productionFinance?.status === 'completed' && projectApi
-    ? <ProjectProfitabilityWorkspace
-        project={productionFinance}
-        rows={productionRows}
-        api={projectApi}
-        session={projectSession}
-        initialView="profit"
-        showProfitability
-      />
-    : null
-  const productionOverview = productionFinance
-    ? <>
-        <ProjectOverviewPanel project={productionFinance} workspace={finance.workspace} />
-        {productionFinanceWorkspace}
-      </>
+  const localTransactions = selectedProject
+    ? <section className="recent-command"><ProjectTransactionTable
+        key={selectedProject.id}
+        project={selectedProject}
+        rows={finance.workspace.transactions.filter((row) => row.project_id === selectedProject.id)}
+        projects={transactionProjects}
+        evidenceApi={localEvidence}
+        session={localDocuments.session}
+        onEdit={(value) => setModal({ kind: 'transaction', value, projectId: selectedProject.id })}
+        onDelete={confirmDeleteTransaction}
+      /></section>
     : null
 
   const content = active === 'projects' && projectDataLoading && !projectApiAvailable
@@ -621,25 +763,26 @@ export function DemoApp({ suppliedWorkspace, liveSnapshotError, liveWriteSession
       : active === 'wallets' ? <WalletWorkspacePage workspace={finance.workspace} onOpenProject={openProjectByName} />
         : active === 'projects' && productionProject && projectApi ? <ProjectDetailWorkspace
             project={productionProject}
+            localReferralName={productionProject.referral_name}
+            hideClientCompany
+            hideProfitabilityTab
             tab={route.tab ?? 'transactions'}
             onRouteChange={({ tab }) => setProjectDetailRoute({ projectId: productionProject.id, tab })}
             onBack={backToProjects}
             transactions={productionTransactions}
             overview={productionOverview}
             debts={productionFinance ? <ProjectDebtPanel project={productionFinance} workspace={finance.workspace} /> : null}
-            profitability={productionProfitability}
             presensi={<ProjectPresensiPanel project={productionProject} />}
-            documents={<ProjectDocumentsWorkspace project={productionProject} api={projectApi} session={projectSession} route={{ projectId: productionProject.id, tab: route.tab ?? 'documents', document: route.document, type: route.type }} onRouteChange={setProjectDetailRoute} onNotice={setNotice} />}
+            documents={<ProjectDocumentsWorkspace project={productionProject} api={projectApi} session={projectSession} route={{ projectId: productionProject.id, tab: route.tab ?? 'documents', document: route.document, type: route.type }} onRouteChange={setProjectDetailRoute} onCloseDocument={() => { const back = contractReturnProject.current === productionProject.id; contractReturnProject.current = null; setProjectDetailRoute({ projectId: productionProject.id, tab: back ? 'overview' : 'documents' }) }} onNotice={(message, kind = 'success') => notify(message, kind)} />}
             audit={productionFinance ? <ProjectAuditPanel project={productionFinance} workspace={finance.workspace} /> : null}
             capabilities={projectCapabilities}
             onEdit={setProjectModal}
             onAddTransaction={(productionProject.status === 'active' || productionProject.status === 'completed') && canCreateTransactions ? (project) => setModal({ kind: 'transaction', projectId: project.id }) : undefined}
-            onOpenDebt={(project) => {
-              const borrower = canonicalProjectWallet(project)
-              if (!borrower) { setNotice('Dompet Project belum memiliki pemetaan kanonis. Perbarui Project sebelum mencatat hutang.'); return }
+            onOpenDebt={canonicalProjectWallet(productionProject) ? (project) => {
+              const borrower = canonicalProjectWallet(project)!
               navigate('debts')
               setModal({ kind: 'debt', projectId: project.id, borrower })
-            }}
+            } : undefined}
             onStatusChange={changeProductionProjectStatus}
             onDelete={deleteProductionProject}
             busy={projectBusy}
@@ -662,63 +805,138 @@ export function DemoApp({ suppliedWorkspace, liveSnapshotError, liveWriteSession
               headerAction={readOnly ? <div className="project-registry-refresh"><button type="button" className="secondary-button" onClick={() => void loadProductionProjects()} disabled={projectDataLoading} aria-label="Muat ulang Project"><RefreshCw size={16} /> {projectDataLoading ? 'Memuat Project…' : 'Muat ulang Project'}</button>{projectApiError && projectApiAvailable && <span role="alert">Pembaruan Project gagal: {projectApiError}. Registry terakhir tetap ditampilkan sebagai data lama, bukan sumber terbaru yang otoritatif.</span>}</div> : undefined}
             />
             : active === 'projects' && readOnly ? <section className="application-state application-state-error" role="alert"><div><p className="eyebrow">DATA Project</p><h2>Data Project belum tersedia</h2><p>{projectApiError || 'Layanan Project belum siap. Data snapshot tidak dipakai sebagai pengganti.'}</p><button className="primary-button" onClick={() => void loadProductionProjects()}>Coba lagi</button></div></section>
-              : active === 'projects' && selectedProject ? <ProjectTransactionsWorkspace workspace={finance.workspace} project={selectedProject} onBack={backToProjects} onAdd={(project) => setModal({ kind: 'transaction', projectId: project.id })} onEdit={(value) => setModal({ kind: 'transaction', value, projectId: selectedProject.id })} onDelete={(value) => confirmDelete('transaksi', () => finance.removeTransaction(value.id))} onComplete={completeProjectNow} onReactivate={reactivateProject} readOnly={false} canCreateTransactions />
-                : active === 'projects' ? <ProjectCommandCenter workspace={finance.workspace} onAdd={() => setModal({ kind: 'project' })} onEdit={(value) => setModal({ kind: 'project', value })} onComplete={(value) => setModal({ kind: 'complete-project', value })} onQuickComplete={completeProjectNow} onDelete={(value) => confirmDelete(`Project ${value.name}`, () => finance.removeProject(value.id))} onOpen={openProject} readOnly={false} />
-            : active === 'office' ? <OfficeWorkspace workspace={finance.workspace} onAdd={() => setModal({ kind: 'transaction', scope: 'office' })} onEdit={(value) => setModal({ kind: 'transaction', value })} onDelete={(value) => confirmDelete('biaya kantor', () => finance.removeTransaction(value.id))} onCorrect={canMutateTransactions ? (row) => openTransactionMutation(row, 'correction') : undefined} onReverse={canMutateTransactions ? (row) => openTransactionMutation(row, 'reversal') : undefined} lifecycleBusyId={transactionLifecycleBusyId} readOnly={readOnly} canCreateTransactions={canCreateTransactions} />
-              : active === 'debts' ? <DebtWorkspace workspace={finance.workspace} onAdd={() => setModal({ kind: 'debt' })} onEdit={readOnly ? undefined : (value) => setModal({ kind: 'debt', value })} onDelete={readOnly ? undefined : (value) => confirmDelete('hutang internal', () => finance.removeDebt(value.id))} onRepay={readOnly && liveWriteSession?.debtWritesEnabled && onRepayLiveDebt ? (value) => setModal({ kind: 'debt', value }) : undefined} onCorrect={readOnly && liveWriteSession?.debtWritesEnabled && onMutateLiveDebt ? (value) => void onMutateLiveDebt(value, 'correction').then(() => setNotice('Koreksi hutang tersimpan.')).catch((error: unknown) => setNotice(error instanceof Error ? error.message : 'Koreksi hutang gagal.')) : undefined} onReverse={readOnly && liveWriteSession?.debtWritesEnabled && onMutateLiveDebt ? (value) => void onMutateLiveDebt(value, 'reversal').then(() => setNotice('Reversal hutang tersimpan.')).catch((error: unknown) => setNotice(error instanceof Error ? error.message : 'Reversal hutang gagal.')) : undefined} canCreate={!readOnly || Boolean(liveWriteSession?.debtWritesEnabled && onCreateLiveDebt)} />
-                : active === 'inbox-reviews' && inboxReviewApi ? <InboxReviewWorkspace api={inboxReviewApi} csrfToken={liveWriteSession?.csrfToken ?? ''} />
+              : active === 'projects' && selectedProject && selectedLocalProjectRecord ? <ProjectDetailWorkspace
+                  project={selectedLocalProjectRecord}
+                  localReferralName={selectedProject.referral_name}
+                  hideClientCompany
+                  hideProfitabilityTab
+                  tab={route.tab ?? 'transactions'}
+                  onRouteChange={({ tab }) => { contractReturnProject.current = null; setProjectDetailRoute({ projectId: selectedProject.id, tab }) }}
+                  onBack={backToProjects}
+                  transactions={localTransactions}
+                  overview={<ProjectCashSummary key={selectedProject.id} project={selectedProject} rows={finance.workspace.transactions.filter((row) => row.project_id === selectedProject.id)} api={localDocuments.documentApi} onReviewDocuments={() => setProjectDetailRoute({ projectId: selectedProject.id, tab: 'documents' })} onOpenContract={() => { void localDocuments.documentApi.listDocuments(selectedProject.id).then(({ documents }) => {
+                    const contract = documents.find((item) => item.type === 'sales_order' && item.status === 'issued') ?? documents.find((item) => item.type === 'sales_order' && item.status === 'draft')
+                    if (contract) { contractReturnProject.current = selectedProject.id; setProjectDetailRoute({ projectId: selectedProject.id, tab: 'documents', document: contract.id }) }
+                    else notify('Kontrak belum dapat dibuka. Coba lagi.', 'error')
+                  }).catch(() => notify('Kontrak belum dapat dibuka. Coba lagi.', 'error')) }} />}
+                  debts={<ProjectDebtPanel project={selectedProject} workspace={finance.workspace} />}
+                  showProfitabilityInOverview={false}
+                  presensi={<LocalProjectPresensiPanel project={selectedProject} />}
+                  documents={<ProjectDocumentsWorkspace
+                    project={selectedLocalProjectRecord}
+                    api={localDocuments.documentApi}
+                    quotationApi={localDocuments.quotationApi}
+                    session={localDocuments.session}
+                    route={{ projectId: selectedProject.id, tab: route.tab ?? 'documents', document: route.document, type: route.type }}
+                    onRouteChange={setProjectDetailRoute}
+                    onNotice={(message, kind = 'success') => notify(message, kind)}
+                    onRecordPayment={(selectedProject.status === 'active' || selectedProject.status === 'completed') ? (invoice) => setModal({ kind: 'transaction', projectId: selectedProject.id, paymentShortcut: { invoiceId: invoice?.invoice_id, invoiceNumber: invoice?.official_number, amount: invoice?.outstanding } }) : undefined}
+                    recentPayment={recentPayment}
+                    onDismissRecentPayment={() => setRecentPayment(null)}
+                    quickIssueEnabled
+                    paymentRevision={finance.workspace.updated_at}
+                    onCloseDocument={() => {
+                      const returnToOverview = contractReturnProject.current === selectedProject.id
+                      contractReturnProject.current = null
+                      setProjectDetailRoute({ projectId: selectedProject.id, tab: returnToOverview ? 'overview' : 'documents' })
+                    }}
+                    paymentCandidates={finance.workspace.transactions.filter((row) => row.project_id === selectedProject.id && row.direction === 'income' && localPaymentAvailable(row) > 0 && (!localTransactionHasReceipt(selectedProject.id, row.id) || localPaymentAllocations(row).length > 0))}
+                    onLinkPayment={async (invoice, row) => {
+                      try {
+                        const current = finance.workspace.transactions.find((item) => item.id === row.id && item.project_id === selectedProject.id && item.direction === 'income')
+                        if (!current || localPaymentAvailable(current) <= 0 || localPaymentAllocations(current).some((entry) => entry.invoice_id === invoice.invoice_id) || (localTransactionHasReceipt(selectedProject.id, row.id) && localPaymentAllocations(current).length === 0)) throw new Error('Pembayaran tidak lagi tersedia. Periksa transaksi lalu coba lagi.')
+                        const summary = await localDocuments.documentApi.getPaymentSummary(selectedProject.id)
+                        const latest = summary.invoices.find((item) => item.invoice_id === invoice.invoice_id)
+                        if (!latest || latest.outstanding <= 0 || summary.local_review_needed) throw new Error('Invoice tidak tersedia untuk pembayaran. Periksa invoice lalu coba lagi.')
+                        finance.linkProjectPayment(current.id, invoice.invoice_id, Math.min(localPaymentAvailable(current), latest.outstanding))
+                        notify('Pembayaran terhubung ke invoice.', 'success')
+                        return true
+                      } catch (error) {
+                        notify(error instanceof Error ? error.message : 'Pembayaran belum dapat dihubungkan.', 'error')
+                        return false
+                      }
+                    }}
+                  />}
+                  audit={<ProjectAuditPanel project={selectedProject} workspace={finance.workspace} />}
+                  capabilities={localDocuments.session.capabilities}
+                  onEdit={() => setModal({ kind: 'project', value: selectedProject })}
+                  onAddTransaction={(selectedProject.status === 'active' || selectedProject.status === 'completed') ? () => setModal({ kind: 'transaction', projectId: selectedProject.id }) : undefined}
+                  onOpenDebt={() => {
+                    navigate('debts')
+                    setModal({ kind: 'debt', projectId: selectedProject.id, borrower: selectedProject.wallet })
+                  }}
+                  onStatusChange={changeLocalProjectStatus}
+                  onDelete={() => confirmDeleteLocalProject(selectedProject, true)}
+                />
+                : active === 'projects' ? <ProjectCommandCenter workspace={finance.workspace} onAdd={() => setModal({ kind: 'project' })} onEdit={(value) => setModal({ kind: 'project', value })} onComplete={(value) => setModal({ kind: 'complete-project', value })} onQuickComplete={completeProjectNow} onDelete={(value) => confirmDeleteLocalProject(value)} onOpen={openProject} readOnly={false} canAdd={false} iconActions />
+            : active === 'office' ? <OfficeWorkspace workspace={finance.workspace} onAdd={() => setModal({ kind: 'transaction', scope: 'office' })} onEdit={(value) => setModal({ kind: 'transaction', value })} onDelete={confirmDeleteTransaction} onCorrect={canMutateTransactions ? (row) => openTransactionMutation(row, 'correction') : undefined} onReverse={canMutateTransactions ? (row) => openTransactionMutation(row, 'reversal') : undefined} lifecycleBusyId={transactionLifecycleBusyId} readOnly={readOnly} canCreateTransactions={canCreateTransactions} />
+              : active === 'debts' ? <DebtWorkspace workspace={finance.workspace} onAdd={() => setModal({ kind: 'debt' })} onEdit={readOnly ? undefined : (value) => setModal({ kind: 'debt', value })} onDelete={readOnly ? undefined : confirmDeleteDebt} onRepay={readOnly && liveWriteSession?.debtWritesEnabled && onRepayLiveDebt ? (value) => setModal({ kind: 'debt', value }) : undefined} onCorrect={readOnly && liveWriteSession?.debtWritesEnabled && onMutateLiveDebt ? (debt) => openDebtMutation(debt, 'correction') : undefined} onReverse={readOnly && liveWriteSession?.debtWritesEnabled && onMutateLiveDebt ? (debt) => openDebtMutation(debt, 'reversal') : undefined} canCreate={!readOnly || Boolean(liveWriteSession?.debtWritesEnabled && onCreateLiveDebt)} />
+                : active === 'inbox-reviews' && inboxReviewApi ? <InboxReviewWorkspace api={inboxReviewApi} csrfToken={liveWriteSession?.csrfToken ?? ''} readOnly={forceReadOnly} />
                   : <ReportsWorkspace workspace={finance.workspace} />
 
   return (
-    <div className={`app-shell finance-workspace-shell${readOnly ? ' is-readonly' : ''}`}>
-      <Sidebar active={active} open={menuOpen} mobile={mobile} live={readOnly} close={closeMenu} navigate={navigate} />
+    <div className={`app-shell finance-workspace-shell${readOnly ? ' is-readonly' : ''}${sidebarCollapsed && !mobile ? ' sidebar-is-collapsed' : ''}`}>
+      <Sidebar active={active} open={menuOpen} mobile={mobile} collapsed={sidebarCollapsed} toggleCollapsed={() => setSidebarCollapsed((value) => !value)} close={closeMenu} navigate={navigate} />
       <main id="main-content" ref={mainRef} className="main-canvas" aria-hidden={mobile && menuOpen ? true : undefined} tabIndex={-1}>
+        {topBanner}
         <header className="topbar">
           <button ref={menuButtonRef} className="icon-button mobile-only" onClick={() => setMenuOpen(true)} aria-label="Buka navigasi" aria-controls="app-navigation" aria-expanded={mobile ? menuOpen : undefined} {...actionProps('shell.navigation-open')}><Menu size={21} /></button>
           <img className="mobile-header-logo" src={hollawallLogo} alt="Hollawall" />
           <div className="breadcrumbs"><span>Hollawall Group</span><b>/</b><strong>{productionProject?.name ?? selectedProject?.name ?? meta.title}</strong></div>
           <div className="topbar-actions">
 
-            {showTopbarAdd && addAction && <button className="topbar-add" onClick={addAction.run}><Plus size={16} /><span>{addAction.label}</span></button>}
+            {showTopbarAdd && addAction && <button className="topbar-add" aria-label={addAction.label} onClick={addAction.run}><Plus size={16} /><span>{addAction.label}</span></button>}
             <ThemeToggle theme={theme} setTheme={setTheme} />
           </div>
         </header>
         <div className="content">
           {readOnly && liveSnapshotError && <section className="document-state-alert live-data-warning" role="alert"><strong>Data keuangan tidak terverifikasi.</strong> Pembaruan gagal: {liveSnapshotError.message}. Angka yang tampil adalah pembacaan terakhir, bukan data terbaru.</section>}
-          {!readOnly && <p className="demo-mode-label">Mode demo · data browser</p>}
           {readOnly && !canCreateTransactions && active !== 'inbox-reviews' && <p className="form-error">{liveWriteStatus ?? 'Pencatatan transaksi belum tersedia.'}</p>}
-          {!readOnly && <DemoBanner updatedAt={finance.workspace.updated_at} onReset={reset} />}
-          {!['overview', 'projects', 'reports', 'inbox-reviews'].includes(active) && <header className="page-heading"><div><h1>{meta.title}</h1><p>{meta.copy}</p></div>{!readOnly && <span className="demo-badge">DATA DEMO</span>}</header>}
+          {!['overview', 'projects', 'reports', 'inbox-reviews'].includes(active) && <header className="page-heading"><div><h1>{meta.title}</h1><p>{meta.copy}</p></div></header>}
           {content}
         </div>
       </main>
-      {notice && <div className="finance-toast" role="status" aria-live="polite" aria-atomic="true">{notice}</div>}
-      {!readOnly && modal?.kind === 'project' && <ProjectForm project={modal.value} onSave={saveProject} onClose={() => setModal(null)} />}
+      {!readOnly && modal?.kind === 'project' && <ProjectRecordForm localDemo project={modal.value ? localProjectRecord(modal.value) : undefined} clients={localProjectRecords} onSave={saveLocalProject} onClose={() => setModal(null)} />}
       {!readOnly && modal?.kind === 'complete-project' && <ProjectCompleteDialog project={modal.value} onSave={completeProject} onClose={() => setModal(null)} />}
-      {(!readOnly || canCreateTransactions) && modal?.kind === 'transaction' && <TransactionForm projects={transactionProjects} transaction={modal.value} initialScope={modal.scope} lockedProjectId={modal.projectId} onSave={saveTransaction} onClose={() => setModal(null)} liveWrite={readOnly} currentDate={readOnly ? jakartaToday() : undefined} />}
-      {!readOnly && modal?.kind === 'debt' && <DebtForm debt={modal.value} onSave={saveDebt} onClose={() => setModal(null)} />}
+      {(!readOnly || canCreateTransactions) && modal?.kind === 'transaction' && <TransactionForm projects={transactionProjects} transaction={modal.value} initialScope={modal.scope} initialDirection={modal.paymentShortcut ? 'income' : undefined} initialAmount={modal.paymentShortcut?.amount} initialNotes={modal.paymentShortcut?.invoiceNumber ? `Pembayaran ${modal.paymentShortcut.invoiceNumber}` : undefined} initialPaymentInvoiceId={modal.paymentShortcut?.invoiceId} lockedProjectId={modal.projectId} onSave={saveTransaction} onClose={() => setModal(null)} liveWrite={readOnly} canonicalProjectContext={!readOnly && (Boolean(modal.projectId) || modal.value?.scope === 'project' || modal.scope === 'project')} currentDate={readOnly ? jakartaToday() : undefined} />}
+      {!readOnly && modal?.kind === 'debt' && <DebtForm debt={modal.value} project={finance.workspace.projects.find((project) => project.id === modal.projectId)} onSave={saveDebt} onClose={() => setModal(null)} />}
       {readOnly && modal?.kind === 'debt' && !modal.value && <CanonicalDebtCreateForm projects={transactionProjects} initialProjectId={modal.projectId} initialBorrower={modal.borrower} saving={debtBusy} onSave={saveLiveDebt} onClose={() => setModal(null)} />}
       {readOnly && modal?.kind === 'debt' && modal.value && <CanonicalDebtRepaymentForm debt={modal.value} saving={debtBusy} onSave={(amount, occurredOn, description) => repayLiveDebt(modal.value!, amount, occurredOn, description)} onClose={() => setModal(null)} />}
       {readOnly && transactionMutationTarget && <CanonicalTransactionMutationDialog row={transactionMutationTarget.row} action={transactionMutationTarget.action} saving={transactionLifecycleBusyId === transactionMutationTarget.row.id} onSubmit={submitTransactionMutation} onClose={() => { if (!transactionLifecycleBusyId) setTransactionMutationTarget(null) }} />}
+      {readOnly && debtMutationTarget && <CanonicalDebtMutationDialog debt={debtMutationTarget.debt} action={debtMutationTarget.action} saving={debtBusy} onSubmit={submitDebtMutation} onClose={() => { if (!debtBusy) setDebtMutationTarget(null) }} />}
+      {deleteConfirmation && <DeleteConfirmationDialog confirmation={deleteConfirmation} onClose={() => setDeleteConfirmation(null)} />}
       {projectModal && <ProjectRecordForm project={projectModal === 'create' ? undefined : projectModal} clients={productionProjects} saving={projectBusy} onSave={saveProductionProject} onClose={() => setProjectModal(null)} />}
     </div>
   )
 }
 
-export default function App() {
-  return <LiveDashboardApp />
+export function DemoApp(props: Parameters<typeof DemoAppContent>[0] = {}) {
+  return <NotificationProvider><DemoAppContent {...props} /></NotificationProvider>
 }
 
-function LiveDashboardApp() {
+export default function App() {
+  const fixture = new URLSearchParams(window.location.search).get('fixture')
+  if (import.meta.env.DEV && (fixture === 'demo' || fixture === 'stress')) return <DemoApp />
+  return <LiveDashboardApp forceReadOnly={import.meta.env.DEV} />
+}
+
+export function LiveDashboardApp({ forceReadOnly = false }: { forceReadOnly?: boolean } = {}) {
+  return <NotificationProvider><LiveDashboardContent forceReadOnly={forceReadOnly} /></NotificationProvider>
+}
+
+function LiveDashboardContent({ forceReadOnly }: { forceReadOnly: boolean }) {
+  const notify = useNotification()
   const state = useLiveSnapshot({ endpoint: '/admin/api/snapshot.php' })
   const projectApi = useMemo(() => createProjectDocumentApi(), [])
   const inboxReviewApi = useMemo(() => createInboxReviewApi(), [])
   const [initialProjectLoad, setInitialProjectLoad] = useState<Promise<ProjectListResult> | null>(null)
   const [writeSession, setWriteSession] = useState<TransactionWriteSession>()
   const [writeStatus, setWriteStatus] = useState('Memeriksa kemampuan pencatatan transaksi…')
-  const pendingAttempt = useRef<TransactionWriteAttempt | null>(null)
-  const pendingMutation = useRef<{ signature: string; command: ReturnType<typeof createCanonicalTransactionMutation> } | null>(null)
-  const workspace = useMemo(() => state.status === 'ready' ? snapshotFinanceWorkspace(state.data) : null, [state])
+  const pendingTransaction = useRef(new PendingWriteGuard('transaction-create'))
+  const pendingMutation = useRef(new PendingWriteGuard('transaction-mutation'))
+  const pendingDebt = useRef(new PendingWriteGuard('debt'))
+  const currentSnapshot = state.status === 'ready' ? state.data : null
+  const workspace = useMemo(() => currentSnapshot ? snapshotFinanceWorkspace(currentSnapshot) : null, [currentSnapshot])
 
   useEffect(() => {
     const request = projectApi.listProjects()
@@ -727,6 +945,7 @@ function LiveDashboardApp() {
   }, [projectApi])
 
   useEffect(() => {
+    if (forceReadOnly) { setWriteStatus('Mode lokal hanya baca.'); return }
     const controller = new AbortController()
     loadTransactionWriteSession().then((session) => {
       if (controller.signal.aborted) return
@@ -740,7 +959,7 @@ function LiveDashboardApp() {
       setWriteStatus(error instanceof Error ? error.message : 'Pencatatan transaksi belum tersedia.')
     })
     return () => controller.abort()
-  }, [])
+  }, [forceReadOnly])
 
   const createLiveTransaction = async (input: TransactionFormInput) => {
     if (!writeSession?.canonicalWritesEnabled) throw new Error(writeStatus || 'Pencatatan transaksi belum tersedia.')
@@ -759,28 +978,19 @@ function LiveDashboardApp() {
       direction: input.direction === 'income' ? 'Pemasukan' : 'Pengeluaran',
       amount: input.amount,
       admin_fee: input.admin_fee ?? 0,
+      ...(input.purchased_by ? { purchased_by: input.purchased_by } : {}),
       description,
       wallet: input.wallet,
       company: input.company,
       category: input.category,
       ...(input.scope === 'project' ? { project: projectId! } : {}),
     }
-    if (pendingAttempt.current && !sameTransactionPayload(pendingAttempt.current.payload, payload)) {
-      throw new Error('Ada transaksi sebelumnya dengan status belum pasti. Muat ulang data atau coba lagi transaksi yang sama; transaksi berbeda belum dikirim.')
-    }
-    if (!pendingAttempt.current) {
-      pendingAttempt.current = createTransactionWriteAttempt(payload)
-    }
-    try {
-      const result = await pendingAttempt.current.submit(writeSession)
-      pendingAttempt.current = null
-      return { ...result, readback: state.reload({ afterActive: true }).then(() => undefined) }
-    } catch (error) {
-      if (!(error && typeof error === 'object' && 'uncertain' in error && error.uncertain)) {
-        pendingAttempt.current = null
-      }
-      throw error
-    }
+    const result = await pendingTransaction.current.submit(
+      canonicalSignature(payload),
+      (idempotencyKey) => createTransactionWriteAttempt(payload, { keyFactory: () => idempotencyKey }),
+      writeSession,
+    )
+    return { ...result, readback: state.reload({ afterActive: true }).then(() => undefined) }
   }
 
   const mutateLiveTransaction = async (row: FinanceTransaction, action: 'correction' | 'reversal', draft: TransactionMutationDraft) => {
@@ -793,27 +1003,16 @@ function LiveDashboardApp() {
       expectedVersion: row.transaction_version,
       ...draft,
     }
-    const signature = JSON.stringify(input)
-    if (pendingMutation.current && pendingMutation.current.signature !== signature) {
-      throw new Error('Perubahan sebelumnya belum dapat dipastikan. Coba lagi dengan isian yang sama atau muat ulang data sebelum membuat perubahan lain.')
-    }
-    if (!pendingMutation.current) {
-      pendingMutation.current = { signature, command: createCanonicalTransactionMutation(input) }
-    }
+    await pendingMutation.current.submit(
+      canonicalSignature(input),
+      (idempotencyKey) => createCanonicalTransactionMutation(input, { keyFactory: () => idempotencyKey }),
+      writeSession,
+    )
     try {
-      await pendingMutation.current.command.submit(writeSession)
-      pendingMutation.current = null
-      try {
-        await state.reload({ afterActive: true })
-        return { readbackFailed: false }
-      } catch {
-        return { readbackFailed: true }
-      }
-    } catch (error) {
-      if (!(error && typeof error === 'object' && 'uncertain' in error && error.uncertain)) {
-        pendingMutation.current = null
-      }
-      throw error
+      await state.reload({ afterActive: true })
+      return { readbackFailed: false }
+    } catch {
+      return { readbackFailed: true }
     }
   }
 
@@ -821,7 +1020,7 @@ function LiveDashboardApp() {
     if (!writeSession?.debtWritesEnabled) throw new Error('Pencatatan hutang belum tersedia.')
     const lender = canonicalDebtIdentity(input.lender)
     const borrower = canonicalDebtIdentity(input.borrower)
-    const attempt = createDebtAttempt({
+    const payload = {
       lenderWalletId: lender.walletId,
       borrowerWalletId: borrower.walletId,
       lenderBusinessUnitId: lender.businessUnitId,
@@ -831,42 +1030,51 @@ function LiveDashboardApp() {
       occurredAt: `${input.occurredOn}T12:00:00+07:00`,
       dueAt: input.dueOn ? `${input.dueOn}T12:00:00+07:00` : null,
       description: input.description,
-    })
-    await attempt.submit(writeSession)
-    await state.reload({ afterActive: true })
+    }
+    await pendingDebt.current.submit(
+      canonicalSignature({ action: 'create', payload }),
+      (idempotencyKey) => createDebtAttempt(payload, { keyFactory: () => idempotencyKey }),
+      writeSession,
+    )
+    try { await state.reload({ afterActive: true }); return { readbackFailed: false } }
+    catch { return { readbackFailed: true } }
   }
 
   const repayLiveDebt = async (debt: FinanceDebt, amount: number, occurredOn: string, description: string) => {
     if (!writeSession?.debtWritesEnabled || !debt.version) throw new Error('Pembayaran hutang belum tersedia.')
-    const attempt = createDebtRepaymentAttempt({
+    const payload = {
       debtId: debt.id,
       expectedVersion: debt.version,
       amount,
       occurredAt: `${occurredOn}T12:00:00+07:00`,
       description,
-    })
-    await attempt.submit(writeSession)
-    await state.reload({ afterActive: true })
+    }
+    await pendingDebt.current.submit(
+      canonicalSignature({ action: 'repay', payload }),
+      (idempotencyKey) => createDebtRepaymentAttempt(payload, { keyFactory: () => idempotencyKey }),
+      writeSession,
+    )
+    try { await state.reload({ afterActive: true }); return { readbackFailed: false } }
+    catch { return { readbackFailed: true } }
   }
 
-  const mutateLiveDebt = async (debt: FinanceDebt, action: 'correction' | 'reversal') => {
+  const mutateLiveDebt = async (debt: FinanceDebt, action: 'correction' | 'reversal', draft: DebtMutationDraft) => {
     if (!writeSession?.debtWritesEnabled || !debt.version) throw new Error('Lifecycle hutang belum tersedia.')
-    const events = debt.events ?? []
-    const claimed = new Set(events.flatMap((event) => [event.corrects_event_id, event.reverses_event_id].filter(Boolean)))
-    const target = [...events].reverse().find((event) => event.event_type !== 'reversal' && !claimed.has(event.id))
+    const target = latestDebtEvent(debt)
     if (!target) throw new Error('Kejadian hutang yang dapat diubah tidak ditemukan.')
-    const reason = window.prompt(action === 'correction' ? 'Alasan koreksi hutang:' : 'Alasan reversal hutang:')?.trim()
-    if (!reason) return
-    const occurredAt = `${jakartaToday()}T12:00:00+07:00`
-    const input = { debtId: debt.id, eventId: target.id, expectedVersion: debt.version, occurredAt, reason }
-    const attempt = action === 'correction'
-      ? createDebtCorrectionAttempt({ ...input, amount: Number(window.prompt('Nominal pengganti:', String(target.amount))) })
-      : createDebtReversalAttempt(input)
-    await attempt.submit(writeSession)
-    await state.reload({ afterActive: true })
+    const payload = { debtId: debt.id, eventId: target.id, expectedVersion: debt.version, occurredAt: `${draft.occurredOn}T12:00:00+07:00`, reason: draft.reason, ...(action === 'correction' ? { amount: draft.amount } : {}) }
+    await pendingDebt.current.submit(
+      canonicalSignature({ action, payload }),
+      (idempotencyKey) => (action === 'correction'
+        ? createDebtCorrectionAttempt(payload, { keyFactory: () => idempotencyKey })
+        : createDebtReversalAttempt(payload, { keyFactory: () => idempotencyKey })),
+      writeSession,
+    )
+    try { await state.reload({ afterActive: true }); return { readbackFailed: false } }
+    catch { return { readbackFailed: true } }
   }
 
   if (state.status === 'loading') return <main className="application-state" role="status"><span className="application-state-mark" aria-hidden="true" /><div><p className="eyebrow">RUANG FINANSIAL</p><h1>Memuat data keuangan</h1><p>Menyiapkan posisi kas, Project, dan laporan terbaru.</p></div></main>
-  if (state.status === 'error') return <main className="application-state application-state-error" role="alert"><div><p className="eyebrow">DATA PRODUKSI</p><h1>Data belum tersedia</h1><p>Data demo tidak ditampilkan sebagai pengganti. Periksa koneksi, lalu coba lagi.</p><button className="primary-button" onClick={() => void state.reload()}>Coba lagi</button></div></main>
-  return workspace ? <DemoApp suppliedWorkspace={workspace} liveSnapshotError={state.error} liveWriteSession={writeSession} liveWriteStatus={writeStatus} onCreateLiveTransaction={createLiveTransaction} onMutateLiveTransaction={mutateLiveTransaction} onCreateLiveDebt={createLiveDebt} onRepayLiveDebt={repayLiveDebt} onMutateLiveDebt={mutateLiveDebt} projectApi={projectApi} initialProjectLoad={initialProjectLoad} inboxReviewApi={inboxReviewApi} /> : null
+  if (state.status === 'error') return <main className="application-state application-state-error" role="alert"><div><p className="eyebrow">DATA PRODUKSI</p><h1>Data belum tersedia</h1><p>Periksa koneksi, lalu coba lagi.</p><button className="primary-button" onClick={() => void state.reload()}>Coba lagi</button></div></main>
+  return workspace ? <DemoAppContent suppliedWorkspace={workspace} liveSnapshot={state.data} liveSnapshotError={state.error} onRefreshSnapshot={async () => { await state.reload({ afterActive: true }) }} liveWriteSession={writeSession} liveWriteStatus={writeStatus} onCreateLiveTransaction={createLiveTransaction} onMutateLiveTransaction={mutateLiveTransaction} onCreateLiveDebt={createLiveDebt} onRepayLiveDebt={repayLiveDebt} onMutateLiveDebt={mutateLiveDebt} projectApi={projectApi} initialProjectLoad={initialProjectLoad} inboxReviewApi={inboxReviewApi} forceReadOnly={forceReadOnly} topBanner={<PendingWriteNotice />} /> : null
 }

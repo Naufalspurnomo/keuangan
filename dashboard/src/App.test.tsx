@@ -1,13 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
-import { DemoApp } from './App'
+import App from './App'
 import { seedFinanceWorkspace } from './financeWorkspace'
+import { STRESS_FIXTURE_STORAGE_KEY } from './stressFinanceFixture'
+import { createLocalProjectDocumentApis } from './localProjectDocumentApi'
+import { createEmptyDocumentDraft } from './projectDocuments'
 
 beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
-  window.history.replaceState(null, '', '/?source=demo')
+  window.history.replaceState(null, '', '/?fixture=demo')
   vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
   vi.stubGlobal('confirm', vi.fn(() => true))
   vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
@@ -22,16 +25,77 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const renderApp = () => render(<DemoApp />)
+const renderApp = () => render(<App />)
 const nav = (name: string) => fireEvent.click(within(screen.getByRole('navigation', { name: 'Menu utama' })).getByRole('button', { name: new RegExp(`^${name}`) }))
+const openCompanyTimeline = (company: string) => fireEvent.click(screen.getByRole('button', { name: `Lihat timeline ${company}` }))
 
-describe('Hollawall demo finance workspace', () => {
+describe('Hollawall finance workspace', () => {
+  it('asks before deleting a Project transaction and keeps it when cancelled', async () => {
+    const workspace = seedFinanceWorkspace()
+    const row = workspace.transactions.find((item) => item.scope === 'project')!
+    window.history.replaceState(null, '', `/?fixture=demo#projects?project=${row.project_id}&tab=transactions`)
+    renderApp()
+    fireEvent.click((await screen.findAllByRole('button', { name: `Hapus transaksi ${row.notes}` }))[0])
+    let dialog = screen.getByRole('alertdialog', { name: 'Hapus transaksi?' })
+    expect(within(dialog).getByText(row.notes)).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Batal' }))
+    expect(JSON.parse(localStorage.getItem('hollawall-finance-demo-v3')!).transactions.some((item: { id: string }) => item.id === row.id)).toBe(true)
+
+    fireEvent.click(screen.getAllByRole('button', { name: `Hapus transaksi ${row.notes}` })[0])
+    dialog = screen.getByRole('alertdialog', { name: 'Hapus transaksi?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Hapus transaksi' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(JSON.parse(localStorage.getItem('hollawall-finance-demo-v3')!).transactions.some((item: { id: string }) => item.id === row.id)).toBe(false)
+  })
+
+  it('shows Project information before deletion and allows cancellation', () => {
+    renderApp()
+    nav('Project')
+    const button = screen.getAllByRole('button', { name: /^Hapus / })[0]
+    const label = button.getAttribute('aria-label')!
+    fireEvent.click(button)
+    const dialog = screen.getByRole('alertdialog', { name: 'Hapus Project?' })
+    expect(within(dialog).getByText(label.replace(/^Hapus /, ''))).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Batal' }))
+    expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
+  })
+
+  it('shows debt details and leaves the debt intact on cancellation', () => {
+    const debt = seedFinanceWorkspace().debts[0]
+    renderApp()
+    nav('Hutang')
+    fireEvent.click(screen.getByRole('button', { name: `Hapus hutang ${debt.notes}` }))
+    const dialog = screen.getByRole('alertdialog', { name: 'Hapus hutang?' })
+    expect(within(dialog).getByText(debt.notes)).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Batal' }))
+    expect(screen.getByRole('button', { name: `Hapus hutang ${debt.notes}` })).toBeInTheDocument()
+  })
+
+  it('renders the requested Project stress fixture in the website without replacing normal data', () => {
+    window.history.replaceState(null, '', '/?fixture=stress#projects')
+
+    renderApp()
+
+    expect(screen.getByRole('heading', { name: 'Project' })).toBeTruthy()
+    expect(document.querySelector('.project-controls')?.textContent).toContain('238 Project')
+    expect(document.querySelector('[data-company-summary="Holla"]')?.textContent).toContain('39')
+    expect(document.querySelector('[data-company-summary="Hojja"]')?.textContent).toContain('69')
+    expect(document.querySelector('[data-company-summary="Texturin Bali"]')?.textContent).toContain('47')
+    expect(document.querySelector('[data-company-summary="Texturin Surabaya"]')?.textContent).toContain('83')
+    expect(JSON.parse(localStorage.getItem(STRESS_FIXTURE_STORAGE_KEY) ?? 'null')?.projects).toHaveLength(238)
+    expect(localStorage.getItem('hollawall-finance-demo-v3')).toBeNull()
+  })
+
   it('renders the canonical shell with exactly seven owned navigation views', () => {
     renderApp()
     expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeTruthy()
-    expect(screen.getByText(/Data keuangan demo tersimpan di browser ini dan tidak terhubung ke buku besar produksi\. Data Presensi privat dibaca dari server\./)).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/demo/i)
+    expect(screen.queryByRole('button', { name: /Reset data/i })).toBeNull()
     const menu = screen.getByRole('navigation', { name: 'Menu utama' })
     expect(within(menu).getAllByRole('button')).toHaveLength(7)
+    expect([...menu.querySelectorAll<SVGElement>('.nav-glyph')].map((icon) => icon.dataset.navIcon)).toEqual([
+      'gauge', 'cash-transfer', 'wallet', 'project-plan', 'operations', 'debt', 'report-book',
+    ])
     for (const [label, id] of [
       ['Dashboard', 'nav.dashboard'], ['Arus Kas', 'nav.cashflow'], ['Dompet', 'nav.wallets'],
       ['Project', 'nav.projects'], ['Operasional Kantor', 'nav.office'], ['Hutang', 'nav.debts'], ['Laporan', 'nav.reports'],
@@ -91,9 +155,10 @@ describe('Hollawall demo finance workspace', () => {
   it('keeps exports in Reports and preserves project context in the mobile breadcrumb', () => {
     renderApp()
     nav('Project')
+    fireEvent.click(screen.getByRole('button', { name: 'Lihat timeline Holla' }))
     const candle = document.querySelector('button[data-project-candle]')!
     fireEvent.click(candle)
-    fireEvent.click(candle)
+    fireEvent.click(screen.getByRole('button', { name: 'Buka Project' }))
     const projectName = document.querySelector('.project-detail-identity h1')?.textContent
     expect(projectName).toBeTruthy()
     expect(document.querySelector('.breadcrumbs strong')?.textContent).toBe(projectName)
@@ -115,12 +180,13 @@ describe('Hollawall demo finance workspace', () => {
     renderApp()
     expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Arus kas per unit' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Tren kas 12 bulan' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Pergerakan kas' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Sebaran saldo dompet' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Kontribusi Project terbesar' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Saldo per dompet' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Audit data demo' })).toBeTruthy()
-    expect(document.querySelectorAll('.showcase-chart')).toHaveLength(3)
+    expect(screen.getByRole('heading', { name: 'Dompet' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Riwayat perubahan' })).toBeTruthy()
+    expect(document.querySelectorAll('.overview-chart-grid .showcase-chart')).toHaveLength(2)
+    expect(screen.getByRole('region', { name: 'Tren kas 12 bulan' })).toBeTruthy()
   })
 
   it('keeps cashflow as a full analytical workspace instead of one chart', () => {
@@ -156,7 +222,7 @@ describe('Hollawall demo finance workspace', () => {
     expect(screen.getByRole('heading', { name: 'Posisi kas per sumber' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Sebaran saldo semua dompet' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Arus bulanan dompet terpilih' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Jejak sumber' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Jejak sumber' })).toBeNull()
     expect(screen.getByRole('heading', { name: 'Mutasi dompet' })).toBeTruthy()
     expect(screen.getByText('Masuk · seluruh data eksternal')).toBeTruthy()
     expect(screen.getByText('Keluar · seluruh data eksternal')).toBeTruthy()
@@ -167,7 +233,7 @@ describe('Hollawall demo finance workspace', () => {
     expect(screen.getAllByText('Texturin Bali').length).toBeGreaterThanOrEqual(1)
     expect(document.querySelectorAll('.wallet-workspace .showcase-chart')).toHaveLength(2)
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Filter mutasi' })).getByRole('button', { name: 'Internal' }))
-    expect(screen.getByText(/Source demo-debt-1:lender/)).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/demo/i)
 
     nav('Operasional Kantor')
     expect(screen.getAllByRole('heading', { name: 'Operasional Kantor' })).toHaveLength(1)
@@ -175,42 +241,271 @@ describe('Hollawall demo finance workspace', () => {
     expect(screen.queryByText(/Biaya kantor terpisah dari Project/)).toBeNull()
   })
 
-  it('opens Project creation from the dashboard into the writable demo workspace', () => {
+  it('opens Project creation from the dashboard into the writable workspace without environment labels', () => {
     renderApp()
     fireEvent.click(screen.getByRole('button', { name: 'Tambah Project' }))
     expect(screen.getByRole('dialog')).toBeTruthy()
-    expect(within(screen.getByRole('dialog')).getByRole('heading', { name: 'Tambah Project' })).toBeTruthy()
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getByRole('heading', { name: 'Buat Project baru' })).toBeTruthy()
+    for (const label of ['Nama Project', 'Kontak klien', 'Dompet pencatatan', 'Unit usaha', 'Tanggal mulai', 'Alamat klien', 'Catatan kontrak']) {
+      expect(dialog.getByLabelText(new RegExp(`^${label}`))).toBeTruthy()
+    }
+    expect(dialog.getByLabelText('Kerjasama dengan:')).toBeTruthy()
+    expect(dialog.queryByLabelText('Perusahaan klien')).toBeNull()
+    expect(dialog.getByRole('combobox', { name: /Nama klien/ })).toBeTruthy()
+    expect(within(screen.getByRole('dialog')).queryByText(/demo/i)).toBeNull()
+  })
+
+  it('removes environment labels across every route and local transaction dialogs', () => {
+    renderApp()
+    for (const label of ['Dashboard', 'Arus Kas', 'Dompet', 'Project', 'Operasional Kantor', 'Hutang', 'Laporan']) {
+      nav(label)
+      expect(document.body.textContent).not.toMatch(/demo/i)
+      expect(screen.queryByRole('button', { name: /Reset data/i })).toBeNull()
+    }
+    nav('Operasional Kantor')
+    fireEvent.click(screen.getAllByRole('button', { name: /Biaya kantor|Catat biaya/ })[0])
+    expect(within(screen.getByRole('dialog')).queryByText(/demo/i)).toBeNull()
   })
 
   it('creates a project, persists it, and records an audit event', async () => {
     const first = renderApp()
     nav('Project')
-    fireEvent.click(screen.getByRole('button', { name: 'Buat Project' }))
+    expect(screen.queryByRole('button', { name: 'Buat Project' })).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Tambah Project' })).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Tambah Project' }))
     const dialog = screen.getByRole('dialog')
-    fireEvent.change(within(dialog).getByLabelText('Nama Project *'), { target: { value: 'Integrasi Baru' } })
-    fireEvent.change(within(dialog).getByLabelText('Klien'), { target: { value: 'Klien Integrasi' } })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Tambah Project' }))
+    fireEvent.change(within(dialog).getByLabelText(/^Nama Project/), { target: { value: 'Integrasi Baru' } })
+    fireEvent.change(within(dialog).getByRole('combobox', { name: /Nama klien/ }), { target: { value: 'Klien Integrasi' } })
+    fireEvent.change(within(dialog).getByLabelText('Kerjasama dengan:'), { target: { value: 'Pak Adit' } })
+    fireEvent.change(within(dialog).getByLabelText('Kontak klien'), { target: { value: '081234567890' } })
+    fireEvent.change(within(dialog).getByLabelText('Alamat klien'), { target: { value: 'Jl. Integrasi 10, Surabaya' } })
+    fireEvent.change(within(dialog).getByLabelText('Catatan kontrak'), { target: { value: 'Termin sesuai quotation.' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan Project' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(screen.getAllByText('Integrasi Baru').length).toBeGreaterThan(0)
     expect(window.location.hash).toMatch(/^#projects\?project=prj-/)
     expect(screen.getAllByRole('button', { name: 'Tambah transaksi' })).toHaveLength(1)
-    expect(JSON.parse(localStorage.getItem('hollawall-finance-demo-v3')!).projects.at(-1).status).toBe('active')
+    expect(JSON.parse(localStorage.getItem('hollawall-finance-demo-v3')!).projects.at(-1)).toMatchObject({
+      status: 'active',
+      client: 'Klien Integrasi',
+      referral_name: 'Pak Adit',
+      client_contact: '081234567890',
+      client_address: 'Jl. Integrasi 10, Surabaya',
+      notes: 'Termin sesuai quotation.',
+    })
 
     first.unmount()
     renderApp()
-    nav('Project')
     expect(screen.getAllByText('Integrasi Baru').length).toBeGreaterThan(0)
+    expect(screen.getByText(/Kerjasama dengan: Pak Adit/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Ubah Project' }))
+    expect(within(screen.getByRole('dialog')).getByLabelText('Kerjasama dengan:')).toHaveValue('Pak Adit')
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Batal' }))
     nav('Dashboard')
     expect(screen.getByText('Menambah Project Integrasi Baru')).toBeTruthy()
   })
 
+  it('keeps the local demo fixture writable for transaction notification acceptance', async () => {
+    window.history.replaceState(null, '', '/?fixture=demo#projects?project=p25-umbara&tab=transactions')
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: 'Umbara Headquarters' })).toBeTruthy()
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Ringkasan', 'Transaksi', 'Pinjaman', 'Presensi', 'Quotation & Invoice', 'Audit'])
+    fireEvent.click(screen.getByRole('button', { name: 'Tambah transaksi' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).queryByLabelText('Dompet Project')).toBeNull()
+    expect(within(dialog).queryByLabelText('Unit usaha Project')).toBeNull()
+    expect(within(dialog).getByLabelText('Kategori *')).toHaveValue('Bahan')
+    fireEvent.change(within(dialog).getByLabelText('Dibeli oleh'), { target: { value: 'Naufal' } })
+    fireEvent.change(within(dialog).getByLabelText('Jumlah *'), { target: { value: '500000' } })
+    fireEvent.change(within(dialog).getByLabelText('Keterangan *'), { target: { value: 'Uji notifikasi transaksi' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tambah Transaksi' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(JSON.parse(localStorage.getItem('hollawall-finance-demo-v3')!).transactions.at(-1)).toMatchObject({ category: 'Bahan', purchased_by: 'Naufal', wallet: 'CV HB', company: 'Holla', project_id: 'p25-umbara' })
+    expect(screen.getByText('Dibeli oleh Naufal')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Ubah transaksi Uji notifikasi transaksi' }))
+    expect(within(screen.getByRole('dialog')).getByLabelText('Dibeli oleh')).toHaveValue('Naufal')
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Batal' }))
+    expect(within(screen.getByRole('region', { name: 'Notifikasi' })).getByText('Transaksi ditambahkan.')).toBeTruthy()
+    expect(window.location.search).toBe('?fixture=demo')
+    expect(window.location.hash).toBe('#projects?project=p25-umbara&tab=transactions')
+  })
+
+  it.each(['active', 'completed'] as const)('opens Ringkasan instead of a separate Laba Rugi tab for a local %s project', async (status) => {
+    const project = seedFinanceWorkspace().projects.find((item) => item.status === status && item.company === 'Holla')!
+    window.history.replaceState(null, '', `/?fixture=demo#projects?project=${project.id}&tab=profitability`)
+    render(<App />)
+    const statement = await screen.findByRole('region', { name: 'Rincian kas berdasarkan kategori' })
+    expect(screen.queryByRole('tab', { name: 'Laba Rugi' })).toBeNull()
+    expect(screen.getByRole('tab', { name: 'Ringkasan' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(statement).getByText('Bagian investor (5% dari laba)')).toBeTruthy()
+    expect(within(statement).getByText('Laba bersih setelah investor')).toBeTruthy()
+  })
+
+  it('records a payment from documents and offers a preselected receipt without duplicating cash', async () => {
+    const workspace = seedFinanceWorkspace()
+    const paidBefore = workspace.transactions.filter((item) => item.project_id === 'p25-umbara' && item.direction === 'income').reduce((sum, item) => sum + item.amount, 0)
+    localStorage.setItem('hollawall-finance-demo-v3', JSON.stringify(workspace))
+    window.history.replaceState(null, '', '/?fixture=demo#projects?project=p25-umbara&tab=documents')
+    renderApp()
+    fireEvent.click(await screen.findByRole('button', { name: 'Catat pembayaran' }))
+    const dialog = screen.getByRole('dialog', { name: 'Tambah transaksi' })
+    expect(within(dialog).getByRole('radio', { name: 'Pemasukan' })).toBeChecked()
+    expect(within(dialog).queryByRole('checkbox', { name: 'Pembayaran klien untuk Project' })).toBeNull()
+    fireEvent.change(within(dialog).getByLabelText('Jumlah *'), { target: { value: '3000000' } })
+    fireEvent.change(within(dialog).getByLabelText('Keterangan *'), { target: { value: 'Pembayaran cepat QA' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tambah Transaksi' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const next = screen.getByRole('region', { name: 'Pemasukan baru tercatat' })
+    expect(next).toHaveTextContent('Rp 3.000.000')
+    await waitFor(() => expect(screen.getByText('Sudah dibayar').parentElement).toHaveTextContent(new Intl.NumberFormat('id-ID').format(paidBefore + 3_000_000)))
+    const storedPayment = JSON.parse(localStorage.getItem('hollawall-finance-demo-v3')!).transactions.find((item: { notes: string }) => item.notes === 'Pembayaran cepat QA')
+    expect(storedPayment.contract_payment).toEqual({ invoice_id: null })
+    const before = JSON.parse(localStorage.getItem('hollawall-finance-demo-v3')!).transactions.length
+    fireEvent.click(within(next).getByRole('button', { name: 'Buat kuitansi' }))
+    const checkbox = await screen.findByRole('checkbox', { name: /Pembayaran cepat QA/ })
+    expect(checkbox).toBeChecked()
+    expect(screen.getByLabelText('Nominal kuitansi Pembayaran cepat QA')).toHaveValue('Rp 3.000.000')
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1)
+    expect(screen.queryByLabelText(/Disiapkan oleh/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Keterangan tambahan' }))
+    expect(screen.getByLabelText(/Disiapkan oleh/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Pilih pembayaran lain/ }))
+    expect(screen.getAllByRole('checkbox').length).toBeGreaterThan(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan & terbitkan' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Unduh PDF' })).toBeTruthy())
+    const records = JSON.parse(localStorage.getItem('hollawall-finance-local-project-documents-v1')!).documents
+    expect(records.filter((item: { type: string; status: string }) => item.type === 'receipt' && item.status === 'issued')).toHaveLength(1)
+    expect(JSON.parse(localStorage.getItem('hollawall-finance-demo-v3')!).transactions.length).toBe(before)
+  })
+
+  it('offers a direct payment action when there is no transaction for a receipt', async () => {
+    const workspace = seedFinanceWorkspace()
+    const project = workspace.projects.find((item) => item.status === 'active')!
+    workspace.transactions = workspace.transactions.filter((item) => item.project_id !== project.id)
+    localStorage.setItem('hollawall-finance-demo-v3', JSON.stringify(workspace))
+    window.history.replaceState(null, '', `/?fixture=demo#projects?project=${project.id}&tab=documents`)
+    renderApp()
+    fireEvent.click(await screen.findByRole('button', { name: 'Buat kuitansi' }))
+    expect(await screen.findByRole('heading', { name: 'Kuitansi belum bisa dibuat' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Catat pembayaran' }))
+    const dialog = screen.getByRole('dialog', { name: 'Tambah transaksi' })
+    expect(within(dialog).getByRole('radio', { name: 'Pemasukan' })).toBeChecked()
+    expect(within(dialog).queryByRole('checkbox', { name: 'Pembayaran klien untuk Project' })).toBeNull()
+  })
+
+  it('opens the missing contract from Ringkasan and returns there when closed', async () => {
+    window.history.replaceState(null, '', '/?fixture=demo#projects?project=p25-umbara&tab=overview')
+    renderApp()
+    fireEvent.click(await screen.findByRole('button', { name: 'Isi nilai kontrak' }))
+    expect(await screen.findByRole('heading', { name: 'Ubah sales order' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Tutup penyusun dokumen' }))
+    expect(await screen.findByRole('region', { name: /Ringkasan kas/ })).toBeInTheDocument()
+  })
+
+  it('counts existing project income towards the contract without connecting or duplicating it', async () => {
+    const workspace = seedFinanceWorkspace()
+    const income = workspace.transactions.find((item) => item.project_id && item.direction === 'income')!
+    const project = workspace.projects.find((item) => item.id === income.project_id)!
+    workspace.transactions = workspace.transactions.filter((item) => item.project_id !== project.id || item.direction !== 'income' || item.id === income.id)
+    localStorage.setItem('hollawall-finance-demo-v3', JSON.stringify(workspace))
+    const { documentApi, session } = createLocalProjectDocumentApis(() => workspace)
+    const contract = createEmptyDocumentDraft(project.id, 'sales_order', project.started_on)
+    contract.lines[0] = { ...contract.lines[0], description: 'Pekerjaan', unit_price: income.amount * 2 }
+    const order = await documentApi.createDocument(contract).submit(session)
+    await documentApi.issueDocument(order.id, order.lock_version).submit(session)
+    window.history.replaceState(null, '', `/?fixture=demo#projects?project=${project.id}&tab=overview`)
+    renderApp()
+    await waitFor(() => expect(screen.getByText('Sisa nilai kontrak').parentElement).toHaveTextContent(new Intl.NumberFormat('id-ID').format(income.amount)))
+    expect(screen.queryByText('Hubungkan pembayaran')).toBeNull()
+    expect(JSON.parse(localStorage.getItem('hollawall-finance-demo-v3')!).transactions).toHaveLength(workspace.transactions.length)
+  }, 30_000)
+
+  it('persists an invoice payment immediately without requiring a receipt', async () => {
+    const workspace = seedFinanceWorkspace()
+    const project = workspace.projects.find((item) => item.status === 'active')!
+    workspace.transactions = workspace.transactions.filter((item) => item.project_id !== project.id || item.direction !== 'income')
+    localStorage.setItem('hollawall-finance-demo-v3', JSON.stringify(workspace))
+    const { documentApi, session } = createLocalProjectDocumentApis(() => workspace)
+    const contract = createEmptyDocumentDraft(project.id, 'sales_order', project.started_on)
+    contract.lines[0] = { ...contract.lines[0], description: 'Pekerjaan', unit_price: 100_000_000 }
+    const order = await documentApi.createDocument(contract).submit(session)
+    await documentApi.issueDocument(order.id, order.lock_version).submit(session)
+    const draft = createEmptyDocumentDraft(project.id, 'invoice', project.started_on)
+    draft.lines[0] = { ...draft.lines[0], description: 'DP', unit_price: 40_000_000 }
+    const invoice = await documentApi.createDocument(draft).submit(session)
+    const issued = await documentApi.issueDocument(invoice.id, invoice.lock_version).submit(session)
+    window.history.replaceState(null, '', `/?fixture=demo#projects?project=${project.id}&tab=documents`)
+    const rendered = renderApp()
+    fireEvent.click(await screen.findByRole('button', { name: `Catat pembayaran ${issued.number}` }))
+    const dialog = screen.getByRole('dialog', { name: 'Tambah transaksi' })
+    fireEvent.change(within(dialog).getByLabelText('Jumlah *'), { target: { value: '30000000' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tambah Transaksi' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(screen.getByText('Sudah dibayar').parentElement).toHaveTextContent('Rp 30.000.000'))
+    expect(screen.getByText('Belum dibayar').parentElement).toHaveTextContent('Rp 70.000.000')
+    const stored = JSON.parse(localStorage.getItem('hollawall-finance-demo-v3')!)
+    expect(stored.transactions.at(-1).contract_payment).toEqual({ invoice_id: invoice.id, invoice_amount: 30_000_000 })
+    rendered.unmount()
+    renderApp()
+    await waitFor(() => expect(screen.getByText('Sudah dibayar').parentElement).toHaveTextContent('Rp 30.000.000'))
+    expect(screen.getByText(/Rp 10.000.000 tersisa/)).toBeInTheDocument()
+  }, 30_000)
+
+  it('allocates the remainder of one payment to another invoice without another cash entry', async () => {
+    const workspace = seedFinanceWorkspace()
+    const project = workspace.projects.find((item) => item.status === 'active')!
+    workspace.transactions = workspace.transactions.filter((item) => item.project_id !== project.id || item.direction !== 'income')
+    localStorage.setItem('hollawall-finance-demo-v3', JSON.stringify(workspace))
+    const { documentApi, session } = createLocalProjectDocumentApis(() => workspace)
+    const createInvoice = async (amount: number) => {
+      const draft = createEmptyDocumentDraft(project.id, 'invoice', project.started_on)
+      draft.lines[0] = { ...draft.lines[0], description: 'Termin', unit_price: amount }
+      const saved = await documentApi.createDocument(draft).submit(session)
+      return documentApi.issueDocument(saved.id, saved.lock_version).submit(session)
+    }
+    const first = await createInvoice(80_000_000)
+    const second = await createInvoice(70_000_000)
+    window.history.replaceState(null, '', `/?fixture=demo#projects?project=${project.id}&tab=documents`)
+    renderApp()
+    fireEvent.click(await screen.findByRole('button', { name: `Catat pembayaran ${first.number}` }))
+    const dialog = screen.getByRole('dialog', { name: 'Tambah transaksi' })
+    fireEvent.change(within(dialog).getByLabelText('Jumlah *'), { target: { value: '150000000' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tambah Transaksi' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const transactionsBefore = JSON.parse(localStorage.getItem('hollawall-finance-demo-v3')!).transactions
+    const payment = transactionsBefore.at(-1)
+    expect(payment.contract_payment).toMatchObject({ invoice_id: first.id, invoice_amount: 80_000_000 })
+    fireEvent.click(within(screen.getByRole('region', { name: 'Pemasukan baru tercatat' })).getByRole('button', { name: 'Buat kuitansi' }))
+    const receiptAmount = await screen.findByLabelText(`Nominal kuitansi Pembayaran ${first.number}`)
+    expect(receiptAmount).toHaveValue('Rp 80.000.000')
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan & terbitkan' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Tutup dokumen' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Pakai pemasukan tercatat' }))
+    fireEvent.change(screen.getByLabelText('Pilih pemasukan'), { target: { value: payment.id } })
+    fireEvent.click(screen.getByRole('button', { name: 'Hubungkan' }))
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('hollawall-finance-demo-v3')!).transactions.at(-1).contract_payment.additional_allocations).toEqual([{ invoice_id: second.id, amount: 70_000_000 }]))
+    expect(JSON.parse(localStorage.getItem('hollawall-finance-demo-v3')!).transactions).toHaveLength(transactionsBefore.length)
+    await waitFor(() => expect(screen.getByText('Sudah dibayar').parentElement).toHaveTextContent('Rp 150.000.000'))
+    fireEvent.click(await screen.findByRole('button', { name: `Buat kuitansi ${second.number}` }))
+    const secondReceiptAmount = await screen.findByLabelText(`Nominal kuitansi Pembayaran ${first.number}`)
+    expect(secondReceiptAmount).toHaveValue('Rp 70.000.000')
+    expect(screen.getByRole('checkbox', { name: /Pembayaran INV/ })).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan & terbitkan' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Tutup dokumen' }))
+    await waitFor(() => expect(screen.getByText('Sudah dibayar').parentElement).toHaveTextContent('Rp 150.000.000'))
+    expect(screen.queryByText(/Data kontrak atau pembayaran perlu diperiksa/)).toBeNull()
+  }, 30_000)
+
   it('keeps invalid project submission open without mutating storage', () => {
     renderApp()
     nav('Project')
-    fireEvent.click(screen.getByRole('button', { name: 'Buat Project' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Tambah Project' }))
     const before = localStorage.getItem('hollawall-finance-demo-v3')
     const dialog = screen.getByRole('dialog')
-    fireEvent.submit(within(dialog).getByRole('button', { name: 'Tambah Project' }).closest('form')!)
+    fireEvent.submit(within(dialog).getByRole('button', { name: 'Simpan Project' }).closest('form')!)
     expect(screen.getByRole('dialog')).toBeTruthy()
     expect(localStorage.getItem('hollawall-finance-demo-v3')).toBe(before)
   })
@@ -223,6 +518,7 @@ describe('Hollawall demo finance workspace', () => {
     localStorage.setItem('hollawall-finance-demo-v3', JSON.stringify(workspace))
     renderApp()
     nav('Project')
+    openCompanyTimeline(project.company)
 
     fireEvent.click(screen.getByRole('button', { name: `Selesaikan ${project.name}` }))
     const dialog = screen.getByRole('dialog')
@@ -231,7 +527,7 @@ describe('Hollawall demo finance workspace', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Selesaikan Project' }))
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(screen.getByRole('status').textContent).toBe('Project diselesaikan.')
+    expect(within(screen.getByRole('region', { name: 'Notifikasi' })).getByText('Project diselesaikan.')).toBeTruthy()
     expect(document.querySelector('.status-chip.completed')?.textContent).toBe('Selesai')
     expect(document.querySelector('.project-market-completed')?.textContent).toContain('Selesai')
     expect(screen.queryByRole('button', { name: `Selesaikan ${project.name}` })).toBeNull()
@@ -239,7 +535,7 @@ describe('Hollawall demo finance workspace', () => {
     expect(screen.getByText(`Memperbarui Project ${project.name}`)).toBeTruthy()
   }, 30_000)
 
-  it('quick-completes an active project from the candle context menu without opening a dialog', async () => {
+  it('quick-completes an active project from the selection dock without opening a dialog', async () => {
     const workspace = seedFinanceWorkspace()
     const project = workspace.projects.find((item) => item.status === 'active' && item.started_on.startsWith('2026'))!
     workspace.projects = [project]
@@ -247,11 +543,12 @@ describe('Hollawall demo finance workspace', () => {
     localStorage.setItem('hollawall-finance-demo-v3', JSON.stringify(workspace))
     renderApp()
     nav('Project')
+    openCompanyTimeline(project.company)
 
-    fireEvent.contextMenu(document.querySelector(`[data-project-id="${project.id}"]`)!)
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Selesaikan Project' }))
+    fireEvent.click(document.querySelector(`[data-project-id="${project.id}"]`)!)
+    fireEvent.click(screen.getByRole('button', { name: 'Selesaikan Project' }))
 
-    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Project diselesaikan.'))
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Notifikasi' })).getByText('Project diselesaikan.')).toBeTruthy())
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.querySelector(`[data-project-id="${project.id}"]`)?.classList.contains('is-completed')).toBe(true)
     expect(JSON.parse(localStorage.getItem('hollawall-finance-demo-v3')!).projects[0].status).toBe('completed')
@@ -265,13 +562,14 @@ describe('Hollawall demo finance workspace', () => {
     localStorage.setItem('hollawall-finance-demo-v3', JSON.stringify(workspace))
     renderApp()
     nav('Project')
+    openCompanyTimeline(project.company)
     const candle = document.querySelector(`[data-project-id="${project.id}"]`)!
     fireEvent.click(candle)
-    fireEvent.click(candle)
+    fireEvent.click(screen.getByRole('button', { name: 'Buka Project' }))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Aktifkan kembali' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Aktifkan Project' }))
 
-    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Project diaktifkan kembali.'))
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Notifikasi' })).getByText('Project diaktifkan kembali.')).toBeTruthy())
     expect(screen.getByRole('region', { name: 'Status Project' }).textContent).toContain('Aktif')
     const stored = JSON.parse(localStorage.getItem('hollawall-finance-demo-v3')!).projects[0]
     expect(stored.status).toBe('active')
@@ -284,7 +582,7 @@ describe('Hollawall demo finance workspace', () => {
     const year = screen.getByRole('combobox', { name: 'Project per tahun' })
     for (const value of ['2024', '2025', '2026']) expect(within(year).getByRole('option', { name: value })).toBeTruthy()
     fireEvent.change(year, { target: { value: '2025' } })
-    expect(screen.getByText('Hasil filter · 12/15')).toBeTruthy()
+    expect(screen.getByText('Selesai · 12/15')).toBeTruthy()
     expect(screen.getByLabelText('Status Project tahun 2025')).toBeTruthy()
   })
 
@@ -293,10 +591,12 @@ describe('Hollawall demo finance workspace', () => {
     nav('Project')
     fireEvent.change(screen.getByLabelText('Perusahaan'), { target: { value: 'Holla' } })
     const summary = screen.getByLabelText('Status Project tahun 2026')
-    expect(within(summary).getByText(/Hasil filter · \d+\/5/)).toBeTruthy()
-    expect(document.querySelectorAll('.project-market-canvas')).toHaveLength(4)
+    expect(within(summary).getByText(/Selesai · \d+\/5/)).toBeTruthy()
+    expect(document.querySelectorAll('.project-market-canvas')).toHaveLength(0)
+    expect(document.querySelectorAll('[data-company-summary]')).toHaveLength(4)
     expect(screen.getByText('10 / 18 aktif')).toBeTruthy()
-    expect(screen.getByText('Garis putih = rentang transaksi')).toBeTruthy()
+    openCompanyTimeline('Holla')
+    expect(screen.getByText('Rentang transaksi')).toBeTruthy()
     expect(screen.getAllByRole('button', { name: /transaksi pertama .* transaksi terakhir/ }).length).toBeGreaterThan(0)
   })
 
@@ -306,9 +606,10 @@ describe('Hollawall demo finance workspace', () => {
     nav('Project')
     fireEvent.change(screen.getByRole('combobox', { name: 'Project per tahun' }), { target: { value: '2025' } })
     fireEvent.change(screen.getByLabelText('Perusahaan'), { target: { value: 'Holla' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Lihat timeline Holla' }))
     const candle = document.querySelector('button[data-project-candle]')!
     fireEvent.click(candle)
-    fireEvent.click(candle)
+    fireEvent.click(screen.getByRole('button', { name: 'Buka Project' }))
     expect(window.location.hash).toMatch(/^#projects\?project=/)
     fireEvent.click(screen.getByRole('button', { name: 'Kembali ke Project' }))
     await waitFor(() => expect(window.location.hash).toBe('#projects'))
@@ -324,9 +625,10 @@ describe('Hollawall demo finance workspace', () => {
     expect(window.location.hash).toBe('#projects')
     fireEvent.change(screen.getByRole('combobox', { name: 'Project per tahun' }), { target: { value: '2025' } })
     fireEvent.change(screen.getByLabelText('Perusahaan'), { target: { value: 'Holla' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Lihat timeline Holla' }))
     const candle = document.querySelector('button[data-project-candle]')!
     fireEvent.click(candle)
-    fireEvent.click(candle)
+    fireEvent.click(screen.getByRole('button', { name: 'Buka Project' }))
     expect(window.location.hash).toMatch(/^#projects\?project=/)
     expect(screen.getByRole('button', { name: 'Kembali ke Project' })).toBeTruthy()
 
@@ -349,6 +651,18 @@ describe('Hollawall demo finance workspace', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(screen.getByText('Listrik kantor QA')).toBeTruthy()
     expect(screen.getAllByText('TX Bali').length).toBeGreaterThan(0)
+  })
+
+  it('edits an office expense without introducing Project-only canonical fields', async () => {
+    renderApp()
+    nav('Operasional Kantor')
+    fireEvent.click(screen.getAllByRole('button', { name: /^Ubah transaksi / })[0])
+    const dialog = screen.getByRole('dialog')
+
+    expect(within(dialog).getByLabelText('Dompet *')).toBeTruthy()
+    expect(within(dialog).getByLabelText('Kategori *')).toBeTruthy()
+    expect(within(dialog).queryByLabelText('Dompet Project')).toBeNull()
+    expect(within(dialog).queryByText('Operasional Project', { selector: 'option' })).toBeNull()
   })
 
   it('filters report preview using the same seven visible scope labels and complete row set', () => {

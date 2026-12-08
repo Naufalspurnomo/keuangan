@@ -1,7 +1,8 @@
-import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, LabelList, Legend, Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, LabelList, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
 import type { CashTrendPoint, DebtSnapshot, ProjectSummary, WalletSnapshot } from './snapshot'
 import type { Transaction } from './types'
+import { cashIn, cashOut } from './transactionFlows'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 const compact = new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 })
@@ -27,7 +28,7 @@ function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: 
 function ProjectNameTick({ x = 0, y = 0, payload }: { x?: number; y?: number; payload?: { value?: string | number } }) {
   const name = String(payload?.value ?? '')
   const label = name.length > 19 ? `${name.slice(0, 17)}…` : name
-  return <g transform={`translate(${x},${y})`}><title>{name}</title><text x={0} y={0} dy={4} textAnchor="end" fill="var(--text-secondary)" fontSize={10}>{label}</text></g>
+  return <g transform={`translate(${x},${y})`}><title>{name}</title><text x={0} y={0} dy={4} textAnchor="end" fill="var(--text-secondary)" fontSize={11}>{label}</text></g>
 }
 
 export default function FinancialChart({ kind, cashTrend = [], cashLabel = 'Saldo kas', projects = [], wallets = [], debts = [], transactions = [] }: {
@@ -42,18 +43,11 @@ export default function FinancialChart({ kind, cashTrend = [], cashLabel = 'Sald
   if (kind === 'cash') {
     return <ResponsiveContainer width="100%" height="100%">
       <ComposedChart data={cashTrend} margin={{ top: 18, right: 18, bottom: 0, left: 0 }}>
-        <defs>
-          <linearGradient id="cashGradient" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--chart-primary)" stopOpacity={0.32} />
-            <stop offset="100%" stopColor="var(--chart-primary)" stopOpacity={0} />
-          </linearGradient>
-        </defs>
         <CartesianGrid stroke="var(--border-subtle)" vertical={false} />
         <XAxis dataKey="month" tickFormatter={monthLabel} axisLine={false} tickLine={false} tick={{ fill: 'var(--text-secondary)', fontSize: 11 }} />
-        <YAxis width={58} axisLine={false} tickLine={false} tick={{ fill: 'var(--text-secondary)', fontSize: 10 }} tickFormatter={(value) => compact.format(value)} />
+        <YAxis width={58} axisLine={false} tickLine={false} tick={{ fill: 'var(--text-secondary)', fontSize: 11 }} tickFormatter={(value) => compact.format(value)} />
         <Tooltip content={<ChartTooltip />} />
-        <Area type="monotone" dataKey="balance" name={cashLabel} connectNulls isAnimationActive={false} stroke="none" fill="url(#cashGradient)" />
-        <Line type="monotone" dataKey="balance" name={cashLabel} connectNulls isAnimationActive={false} dot={{ r: 3, fill: 'var(--surface)', stroke: 'var(--chart-primary)', strokeWidth: 2 }} activeDot={{ r: 5 }} stroke="var(--chart-primary)" strokeWidth={2.5} />
+        <Area type="monotone" dataKey="balance" name={cashLabel} connectNulls isAnimationActive={false} dot={{ r: 3, fill: 'var(--surface)', stroke: 'var(--chart-primary)', strokeWidth: 2 }} activeDot={{ r: 5 }} stroke="var(--chart-primary)" strokeWidth={2.5} fill="var(--chart-primary)" fillOpacity={0.1} />
       </ComposedChart>
     </ResponsiveContainer>
   }
@@ -62,12 +56,12 @@ export default function FinancialChart({ kind, cashTrend = [], cashLabel = 'Sald
     const rows = [...projects].sort((a, b) => Math.abs(b.net_cashflow) - Math.abs(a.net_cashflow)).slice(0, 5)
     return <ResponsiveContainer width="100%" height="100%">
       <BarChart data={rows} layout="vertical" margin={{ top: 8, right: 74, bottom: 18, left: 0 }}>
-        <XAxis type="number" axisLine={false} tickLine={false} tick={{ fill: 'var(--text-secondary)', fontSize: 10 }} tickFormatter={(value) => compact.format(value)} />
+        <XAxis type="number" axisLine={false} tickLine={false} tick={{ fill: 'var(--text-secondary)', fontSize: 11 }} tickFormatter={(value) => compact.format(value)} />
         <YAxis type="category" dataKey="name" width={148} axisLine={false} tickLine={false} tick={<ProjectNameTick />} />
         <Tooltip cursor={{ fill: 'var(--surface-muted)' }} content={<ChartTooltip />} />
         <Bar dataKey="net_cashflow" name="Arus kas bersih" radius={[0, 5, 5, 0]} barSize={18}>
           {rows.map((row, index) => <Cell key={row.name} fill={row.net_cashflow < 0 ? 'var(--negative)' : index === 0 ? 'var(--chart-primary)' : 'var(--chart-secondary)'} />)}
-          <LabelList dataKey="net_cashflow" position="right" formatter={(value) => compact.format(Number(value ?? 0))} fill="var(--text-secondary)" fontSize={9} />
+          <LabelList dataKey="net_cashflow" position="right" formatter={(value) => compact.format(Number(value ?? 0))} fill="var(--text-secondary)" fontSize={11} />
         </Bar>
       </BarChart>
     </ResponsiveContainer>
@@ -135,8 +129,8 @@ export default function FinancialChart({ kind, cashTrend = [], cashLabel = 'Sald
       const rows = transactions.filter((t) => t.transaction_date.startsWith(key))
       return {
         month: key,
-        masuk: rows.filter((t) => t.transaction_type === 'Pemasukan').reduce((sum, t) => sum + t.amount, 0),
-        keluar: rows.filter((t) => t.transaction_type === 'Pengeluaran').reduce((sum, t) => sum + t.amount, 0),
+        masuk: rows.reduce((sum, t) => sum + cashIn(t), 0),
+        keluar: rows.reduce((sum, t) => sum + cashOut(t), 0),
         empty: rows.length === 0,
       }
     })
@@ -152,7 +146,7 @@ export default function FinancialChart({ kind, cashTrend = [], cashLabel = 'Sald
           </defs>
           <CartesianGrid stroke="var(--border-subtle)" vertical={false} />
           <XAxis dataKey="month" tickFormatter={monthLabel} axisLine={false} tickLine={false} tick={{ fill: 'var(--text-secondary)', fontSize: 11 }} />
-          <YAxis width={58} axisLine={false} tickLine={false} tick={{ fill: 'var(--text-secondary)', fontSize: 10 }} tickFormatter={(value) => compact.format(value)} />
+          <YAxis width={58} axisLine={false} tickLine={false} tick={{ fill: 'var(--text-secondary)', fontSize: 11 }} tickFormatter={(value) => compact.format(value)} />
           <Tooltip cursor={{ fill: 'var(--surface-muted)' }} content={<ChartTooltip />} />
           <Legend verticalAlign="top" align="right" height={26} iconType="circle" iconSize={8} formatter={(value: unknown) => <span className="chart-legend-label">{String(value)}</span>} />
           <Bar dataKey="masuk" name="Pemasukan" fill="var(--positive)" radius={[3, 3, 0, 0]} barSize={18} />
@@ -178,8 +172,8 @@ export default function FinancialChart({ kind, cashTrend = [], cashLabel = 'Sald
 
   if (kind === 'waterfall') {
     const totals = transactions.reduce((acc, t) => {
-      const type = t.transaction_type === 'Pemasukan' ? 'income' : 'expense'
-      acc[type] += t.amount
+      acc.income += cashIn(t)
+      acc.expense += cashOut(t)
       return acc
     }, { income: 0, expense: 0 })
     const net = totals.income - totals.expense

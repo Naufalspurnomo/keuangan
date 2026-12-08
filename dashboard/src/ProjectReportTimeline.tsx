@@ -103,8 +103,8 @@ function SectionTimeline({ portfolio, projects, window, selected, onSelect, onNe
 
   return <section className={`vertical-project-section ${portfolio.toLocaleLowerCase('id-ID')}`} aria-label={`Timeline Project ${portfolio}`}>
     <header>
-      <div><p>{portfolio.toUpperCase()} SECTION</p><h3>{mobile ? 'Project periode ini' : `Rentang Project ${portfolio}`}</h3></div>
-      <button type="button" hidden={!onNew} className="new-project-button" aria-label={`Tambah Project ${portfolio}`} onClick={onNew}><Plus size={15} />Project Baru</button>
+      <div><h3>{mobile ? `Project ${portfolio}` : `Rentang Project ${portfolio}`}</h3></div>
+      <button type="button" hidden={!onNew} className="new-project-button" aria-label={`Tambah Project ${portfolio}`} onClick={onNew}><Plus size={15} />Project baru</button>
     </header>
     {items.length > 0 && <div className="project-lane-navigation" aria-label={`Navigasi Project ${portfolio}`}>
       <span>{visibleRange.start}–{Math.min(visibleRange.end, items.length)} dari {items.length} Project</span>
@@ -134,8 +134,9 @@ function SectionTimeline({ portfolio, projects, window, selected, onSelect, onNe
           style={style ?? undefined}
           className={`vertical-project-bar ${accent} ${selected === project.name ? 'is-selected' : ''}`}
           onClick={() => onSelect(project)}
-          aria-label={`Buka Project ${project.name} dari timeline`}
-        ><strong>{project.name}</strong><small>{project.lifecycle_status === 'completed' ? 'Selesai' : 'Aktif'}</small></button>)}
+          aria-label={`Buka Project ${project.name}, ${project.lifecycle_status === 'completed' ? 'selesai' : 'aktif'}, dari timeline`}
+          title={`${project.name} · ${project.lifecycle_status === 'completed' ? 'Selesai' : 'Aktif'}`}
+        ><strong>{project.name}</strong></button>)}
         {!items.length && <div className="vertical-timeline-empty"><strong>Belum ada Project pada kuartal ini</strong><small>Timeline mengikuti marker Start/Selesai dan aktivitas sumber.</small></div>}
         </div>
       </div>
@@ -143,7 +144,7 @@ function SectionTimeline({ portfolio, projects, window, selected, onSelect, onNe
   </section>
 }
 
-export default function ProjectReportTimeline({ transactions, projects, asOf, dataThrough, onAddProject, showSourceDetails = false }: { transactions: Transaction[]; projects: ProjectSummary[]; asOf?: string | null; dataThrough?: string | null; onAddProject?: () => void; showSourceDetails?: boolean }) {
+export default function ProjectReportTimeline({ transactions, projects, asOf, dataThrough, onAddProject }: { transactions: Transaction[]; projects: ProjectSummary[]; asOf?: string | null; dataThrough?: string | null; onAddProject?: () => void }) {
   const window = useMemo(() => quarterWindow(asOf), [asOf])
   const revenueAnchor = parseDate(dataThrough) ?? window.anchor
   const [selected, setSelected] = useState<ProjectSummary | null>(null)
@@ -195,7 +196,6 @@ export default function ProjectReportTimeline({ transactions, projects, asOf, da
       <header><div><p className="eyebrow">Project TERPILIH</p><h3>{selected.name}</h3><span>{selected.portfolio} · {selected.transaction_count ?? selectedTransactions.length} transaksi</span></div><button type="button" className="icon-button" aria-label="Tutup detail Project" onClick={() => setSelected(null)}><X size={17} /></button></header>
       <div className="project-detail-dates"><span><small>Mulai</small><strong>{dateLabel(selected.started_on ?? selected.first_activity_on)}</strong></span><span><small>Selesai</small><strong>{selected.lifecycle_status === 'active' ? 'Masih aktif' : dateLabel(selected.completed_on ?? selected.last_activity_on)}</strong></span><span><small>Aktivitas terakhir</small><strong>{dateLabel(selected.last_activity_on)}</strong></span></div>
       <div className="project-detail-money"><span><ArrowDownRight size={17} /><small>Masuk</small><strong className="positive">{IDR.format(incoming)}</strong></span><span><ArrowUpRight size={17} /><small>Keluar</small><strong className="negative">{IDR.format(outgoing)}</strong></span><span><small>Bersih</small><strong>{IDR.format(incoming - outgoing)}</strong></span></div>
-      {showSourceDetails && <small className="project-source-key">{selected.source_key_latest ?? 'source key belum tersedia'}</small>}
     </aside>}
 
     {readOnlyNotice && <div className="readonly-modal" role="dialog" aria-modal="true" aria-label="Informasi Project">

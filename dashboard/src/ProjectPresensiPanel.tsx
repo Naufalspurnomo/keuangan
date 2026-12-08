@@ -70,7 +70,7 @@ function EvidenceCard({ label, employee, evidence }: { label: string; employee: 
   const coordinate = hasLocation ? `${evidence.latitude},${evidence.longitude}` : ''
   const locationLabel = hasLocation ? `${evidence.latitude!.toFixed(6)}, ${evidence.longitude!.toFixed(6)}` : ''
   return <article className="presensi-evidence">
-    <img src={evidence.photo_url} alt={`Selfie ${label.toLocaleLowerCase('id-ID')} ${employee}`} loading="lazy" />
+    {evidence.photo_url ? <img src={evidence.photo_url} alt={`Selfie ${label.toLocaleLowerCase('id-ID')} ${employee}`} loading="lazy" /> : <div className="presensi-photo-placeholder" aria-label="Foto tidak tersedia"><UserRoundCheck size={24} /></div>}
     <div>
       <small>{label}</small>
       <strong>{DATE_TIME.format(new Date(evidence.occurred_at))} WIB</strong>
@@ -84,7 +84,7 @@ function EvidenceCard({ label, employee, evidence }: { label: string; employee: 
   </article>
 }
 
-export default function ProjectPresensiPanel({ project }: { project: { id?: string; name: string } }) {
+export default function ProjectPresensiPanel({ project, local = false }: { project: { id?: string; name: string }; local?: boolean }) {
   const [query, setQuery] = useState('')
   const [records, setRecords] = useState<PresensiRecord[]>([])
   const [loading, setLoading] = useState(true)
@@ -93,6 +93,16 @@ export default function ProjectPresensiPanel({ project }: { project: { id?: stri
 
   const loadRecords = useCallback((clear = false) => {
     if (!project.id) { setLoading(false); return }
+    if (local) {
+      const evidence = (id: string, occurred_at: string): PresensiEvidence => ({ id, occurred_at, accuracy_m: 0, latitude: null, longitude: null, photo_url: '', whatsapp_delivery: { status: 'unknown' } })
+      setRecords([
+        { id: `${project.id}-local-1`, employee_id: 'local-1', employee_name: 'Andi Pratama', project_id: project.id, project_name: project.name, check_in: evidence('in-1', '2026-11-30T01:00:00Z'), check_out: evidence('out-1', '2026-11-30T09:00:00Z'), status: 'completed', duration_minutes: 480 },
+        { id: `${project.id}-local-2`, employee_id: 'local-2', employee_name: 'Rina Putri', project_id: project.id, project_name: project.name, check_in: evidence('in-2', '2026-12-01T01:15:00Z'), check_out: null, status: 'active', duration_minutes: null },
+      ])
+      setError(false)
+      setLoading(false)
+      return
+    }
     activeController.current?.abort()
     const controller = new AbortController()
     activeController.current = controller
@@ -110,7 +120,7 @@ export default function ProjectPresensiPanel({ project }: { project: { id?: stri
       })
       .catch((reason: unknown) => { if (!(reason instanceof DOMException && reason.name === 'AbortError')) setError(true) })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
-  }, [project.id])
+  }, [project.id, project.name, local])
 
   useEffect(() => {
     loadRecords(true)
@@ -135,7 +145,7 @@ export default function ProjectPresensiPanel({ project }: { project: { id?: stri
 
   return <div className="project-presensi-panel" aria-busy={loading}>
     <div className="presensi-panel-actions">
-      <span role="status" aria-live="polite">{loading ? 'Memperbarui data…' : 'Data presensi terbaru'}</span>
+      <span role="status" aria-live="polite">{loading ? 'Memperbarui data…' : local ? 'Data contoh lokal' : 'Data presensi terbaru'}</span>
       <button type="button" className="secondary-button" onClick={() => loadRecords()} disabled={loading}><RefreshCw size={15} /> Perbarui presensi</button>
     </div>
     <section className="project-detail-summary presensi-summary" aria-label={`Ringkasan presensi ${project.name}`}>

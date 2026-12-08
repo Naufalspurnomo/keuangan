@@ -57,9 +57,9 @@ def goto_page(page, name):
 
 def assert_showcase(page, viewport, nav):
     expected = {
-        'Ringkasan': (3, ['Pusat kendali keuangan Hollawall', 'Arus kas per unit', 'Tren kas 12 bulan', 'Sebaran saldo dompet', 'Kontribusi proyek terbesar', 'Omzet dan rentang proyek', 'Audit data demo']),
+        'Ringkasan': (3, ['Pusat kendali keuangan Hollawall', 'Arus kas per unit', 'Tren kas 12 bulan', 'Sebaran saldo dompet', 'Kontribusi proyek terbesar', 'Omzet dan rentang proyek', 'Riwayat perubahan']),
         'Arus Kas': (2, ['Aliran kas, bukan sekadar saldo', 'Masuk vs keluar bulanan', 'Tren arus kas tercatat', 'Kontribusi bersih per perusahaan', 'Ledger transaksi']),
-        'Dompet': (2, ['Posisi kas per sumber', 'Sebaran saldo semua dompet', 'Arus bulanan dompet terpilih', 'Jejak sumber', 'Mutasi dompet']),
+        'Dompet': (2, ['Posisi kas per sumber', 'Sebaran saldo semua dompet', 'Arus bulanan dompet terpilih', 'Mutasi dompet']),
     }
     count, headings = expected[nav]
     page.wait_for_timeout(500)
@@ -102,10 +102,9 @@ def matrix(browser, viewports):
                     page.screenshot(path=str(OUT/f"{name}-{nav.lower().replace(' ','-')}.png"), full_page=True)
             if nav == 'Proyek' and width <= 760:
                 project_viewports=page.locator('.project-market-viewport')
-                assert project_viewports.count() == 4, f'{name}: expected four project lifecycle viewports'
-                for index in range(project_viewports.count()):
-                    reach=project_viewports.nth(index).evaluate("e=>{e.scrollLeft=e.scrollWidth;const bodies=[...e.querySelectorAll('.project-market-body')].map(node=>node.getBoundingClientRect());const box=e.getBoundingClientRect();return {max:e.scrollWidth-e.clientWidth,left:e.scrollLeft,last:Math.max(...bodies.map(body=>body.right)),edge:box.right}}")
-                    assert reach['max'] > 0 and reach['left'] > 0 and reach['last'] <= reach['edge'] + 2, f'{name}: candle end unreachable {index} {reach}'
+                assert project_viewports.count() == 1, f'{name}: expected one shared project lifecycle viewport'
+                reach=project_viewports.evaluate("e=>{e.scrollLeft=e.scrollWidth;const bodies=[...e.querySelectorAll('.project-market-body')].map(node=>node.getBoundingClientRect());const box=e.getBoundingClientRect();return {max:e.scrollWidth-e.clientWidth,left:e.scrollLeft,last:Math.max(...bodies.map(body=>body.right)),edge:box.right,overflowY:getComputedStyle(e).overflowY}}")
+                assert reach['max'] > 0 and reach['left'] > 0 and reach['last'] <= reach['edge'] + 2 and reach['overflowY'] == 'hidden', f'{name}: portfolio tape unreachable {reach}'
         page.screenshot(path=str(OUT/f'{name}-reports.png'))
         assert not errors, f'{name}: {errors}'
         results.append({'viewport':name,'pages':7,'showcase':showcase,'errors':0})

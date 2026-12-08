@@ -9,6 +9,7 @@ from flask import Flask
 from dashboard_api import register_dashboard
 from services.project_document_repository import (
     ProjectDocumentConflict,
+    ProjectPaymentReconciliationRequired,
     ProjectDocumentNotFound,
     ProjectDocumentUnavailable,
 )
@@ -118,6 +119,14 @@ class FakeProjectDocumentRepository:
             "payment_status": "PARTIALLY_PAID",
             "invoices": [],
         }
+
+    def get_project_ideal_targets(self, project_id):
+        self.calls.append(("get_project_ideal_targets", project_id))
+        return {"project_id": project_id, "targets": {"A": {}, "B": {}, "C": {}}, "lock_version": 0}
+
+    def save_project_ideal_targets(self, project_id, targets, **kwargs):
+        self.calls.append(("save_project_ideal_targets", project_id, targets, kwargs))
+        return {"project_id": project_id, "targets": targets, "lock_version": 1}
 
     def list_receipt_candidates(self, project_id):
         self._raise()
@@ -597,6 +606,7 @@ class ProjectDocumentRouteTests(unittest.TestCase):
         for error, status, code in [
             (ProjectDocumentNotFound("secret detail"), 404, "project_document_not_found"),
             (ProjectDocumentConflict("secret detail"), 409, "project_document_conflict"),
+            (ProjectPaymentReconciliationRequired("secret detail"), 409, "project_payment_reconciliation_required"),
             (ProjectDocumentUnavailable("secret detail"), 503, "project_document_unavailable"),
             (ValueError("secret detail"), 422, "invalid_project_document_request"),
         ]:
@@ -646,6 +656,21 @@ class ProjectDocumentRouteTests(unittest.TestCase):
         self.assertIn(("get_project_payment_summary", PROJECT_ID), repository.calls)
         self.assertIn(("list_receipt_candidates", PROJECT_ID), repository.calls)
         self.assertIn("no-store", summary_response.headers["Cache-Control"])
+
+    def test_ideal_targets_are_owner_scoped_and_guarded_by_csrf_and_version(self):
+        app, repository = self.make_app(enabled=True)
+        client = app.test_client()
+        url = f"/api/dashboard/v1/projects/{PROJECT_ID}/ideal-targets"
+        self.assertEqual(client.get(url).status_code, 401)
+        self.login(client)
+        self.assertEqual(client.get(url).get_json()["data"]["lock_version"], 0)
+        body = {"idempotency_key": IDEMPOTENCY_KEY, "expected_version": 0, "targets": {"A": {}, "B": {"Gaji": "10"}, "C": {}}}
+        self.assertEqual(client.post(url, headers={k: v for k, v in self.write_headers(version='"0"').items() if k != "X-CSRF-Token"}, json=body).status_code, 403)
+        self.assertEqual(client.post(url, headers=self.write_headers(version='"1"'), json=body).status_code, 412)
+        response = client.post(url, headers=self.write_headers(version='"0"'), json=body)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["data"]["targets"]["B"]["Gaji"], "10")
+        self.assertEqual(repository.calls[-1][0], "save_project_ideal_targets")
 
     def test_receipt_route_forwards_invoice_target(self):
         app, repository = self.make_app(enabled=True)

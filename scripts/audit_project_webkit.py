@@ -52,10 +52,7 @@ with sync_playwright() as p:
         assert page.locator("[data-project-candle]").count() == 1
         assert page.locator(".project-ledger-row").count() == 1
         page.locator('input[placeholder="Cari nama proyek…"]').fill("")
-        page.get_by_role("button", name="Data aktual", exact=True).click()
-        page.get_by_text("Umur proyek dari snapshot", exact=True).wait_for()
-        page.get_by_role("button", name="Demo variasi", exact=True).click()
-        page.get_by_text("Variasi warna untuk uji visual", exact=True).wait_for()
+        assert page.get_by_text("demo", exact=False).count() == 0
 
         assert not console_errors, (label, console_errors)
         assert not page_errors, (label, page_errors)

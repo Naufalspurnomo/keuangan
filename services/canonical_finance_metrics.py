@@ -200,6 +200,8 @@ def calculate_metrics(
         postings = _validated_postings(record)
         accounts = {str(posting["account_class"]) for posting in postings}
         cashflow = 0
+        cash_in = 0
+        cash_out = 0
         revenue = 0
         cost = 0
         for posting in postings:
@@ -209,6 +211,8 @@ def calculate_metrics(
             if account == "cash" and wallet_id:
                 wallets[str(wallet_id)]["cash_balance"] += amount
                 cashflow += amount
+                cash_in += max(amount, 0)
+                cash_out += max(-amount, 0)
             elif account == "revenue":
                 revenue += -amount
             elif account == "expense":
@@ -220,10 +224,8 @@ def calculate_metrics(
             or bool(accounts & INTERNAL_ACCOUNT_CLASSES)
         )
         if not is_internal:
-            if cashflow > 0:
-                external_inflow += cashflow
-            elif cashflow < 0:
-                external_outflow += -cashflow
+            external_inflow += cash_in
+            external_outflow += cash_out
 
         project_id = record.get("project_id")
         if project_id:

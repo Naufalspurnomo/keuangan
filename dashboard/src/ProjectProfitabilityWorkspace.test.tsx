@@ -41,6 +41,24 @@ const api = {
 } as unknown as ProjectDocumentApi
 
 describe('ProjectProfitabilityWorkspace', () => {
+  it.each(['active', 'completed', 'cancelled'] as const)('shows investor and net profit for a local %s project', async (status) => {
+    render(<ProjectProfitabilityWorkspace project={{ ...project, status }} rows={rows} api={api} evidenceApi={evidenceApi} initialView="profit" showProfitability localReview />)
+    await waitFor(() => expect(api.getPaymentSummary).toHaveBeenCalledWith(project.id))
+    const profit = within(screen.getByRole('region', { name: 'Laba rugi proyek' }))
+    expect(profit.getByText('Potongan investor').parentElement).toHaveTextContent(/5\.000/)
+    expect(profit.getByText('Laba bersih').parentElement).toHaveTextContent(/95\.000/)
+    expect(profit.queryByText(/setelah Project berstatus Selesai/)).toBeNull()
+  })
+  it('includes income admin fees as expenses in the monthly cashflow', async () => {
+    const incomeWithFee = row({ id: 'income-fee', date: '2026-11-01', direction: 'income', amount: 400_000, admin_fee: 10_000, notes: 'DP' })
+    render(<ProjectProfitabilityWorkspace project={project} rows={[incomeWithFee]} api={api} evidenceApi={evidenceApi} />)
+    await waitFor(() => expect(api.getPaymentSummary).toHaveBeenCalledWith(project.id))
+    fireEvent.click(screen.getByRole('button', { name: 'Arus Kas' }))
+    const monthly = screen.getByRole('table', { name: 'Data tren bulanan' })
+    expect(monthly).toHaveTextContent(/400\.000/)
+    expect(monthly).toHaveTextContent(/10\.000/)
+    expect(monthly).toHaveTextContent(/390\.000/)
+  })
   it('keeps the profitability workspace within a mobile project viewport', () => {
     expect(financeWorkspaceCss).toContain('@media (max-width: 760px)')
     expect(financeWorkspaceCss).toMatch(/\.project-profitability\s*>\s*\*\s*\{\s*min-width:\s*0/)

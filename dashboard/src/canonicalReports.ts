@@ -1,4 +1,4 @@
-import { projectProfitAndLoss, transactionTotal, type FinanceWorkspace } from './financeWorkspace'
+import { projectProfitAndLoss, transactionCash, transactionTotal, type FinanceWorkspace } from './financeWorkspace'
 import type { ReportModel } from './financeView'
 
 export type CanonicalReportType =
@@ -44,7 +44,7 @@ function transactionRows(model: ReportModel) {
     row.project ?? '—',
     row.direction === 'income' ? 'Pemasukan' : 'Pengeluaran',
     row.notes,
-    money(transactionTotal(row)),
+    money(row.direction === 'income' ? row.amount : transactionTotal(row)),
     money(row.admin_fee ?? 0),
   ])
 }
@@ -53,8 +53,8 @@ export function buildCanonicalReportDataset(workspace: FinanceWorkspace, model: 
   const base = {
     type,
     generatedAt: model.generatedAt,
-    dataThrough: workspace.live_data_through ?? null,
-    source: workspace.live_source ?? (workspace.mode === 'live' ? 'PostgreSQL canonical ledger' : 'Data demo lokal'),
+    dataThrough: workspace.live_data_through ?? (workspace.mode === 'demo' ? workspace.transactions.reduce((latest, row) => row.date > latest ? row.date : latest, '') || null : null),
+    source: workspace.live_source ?? (workspace.mode === 'live' ? 'PostgreSQL canonical ledger' : 'Pencatatan keuangan'),
     scope: model.scopeText,
   }
   if (type === 'wallet-position') {
@@ -63,8 +63,8 @@ export function buildCanonicalReportDataset(workspace: FinanceWorkspace, model: 
   }
   if (type === 'project-profitability') {
     const rows = workspace.projects.map((project) => {
-      const pnl = projectProfitAndLoss(project, workspace.transactions)
-      return [project.id, project.name, project.company, project.wallet, status(project.status), money(pnl.income), money(pnl.expense), money(pnl.net), project.status === 'completed' ? money(pnl.investorShare) : '—', project.status === 'completed' ? money(pnl.netAfterInvestor ?? 0) : '—']
+      const pnl = projectProfitAndLoss(project, workspace.transactions, workspace.mode === 'demo')
+      return [project.id, project.name, project.company, project.wallet, status(project.status), money(pnl.income), money(pnl.expense), money(pnl.net), pnl.netAfterInvestor === null ? '—' : money(pnl.investorShare), pnl.netAfterInvestor === null ? '—' : money(pnl.netAfterInvestor)]
     })
     return { ...base, title: 'Laba Rugi Project', headers: ['UUID', 'Project', 'Unit', 'Dompet', 'Status', 'Pemasukan', 'Pengeluaran', 'Laba sebelum investor', 'Investor 5%', 'Laba bersih'], rows, totals: [['Jumlah Project', String(rows.length)]] }
   }
@@ -88,8 +88,8 @@ export function buildCanonicalReportDataset(workspace: FinanceWorkspace, model: 
   }
   const scoped = type === 'office-operations' ? { ...model, rows: model.rows.filter((row) => row.scope === 'office') } : model
   const rows = transactionRows(scoped)
-  const income = scoped.rows.filter((row) => row.direction === 'income').reduce((sum, row) => sum + transactionTotal(row), 0)
-  const expense = scoped.rows.filter((row) => row.direction === 'expense').reduce((sum, row) => sum + transactionTotal(row), 0)
+  const income = scoped.rows.reduce((sum, row) => sum + transactionCash(row).income, 0)
+  const expense = scoped.rows.reduce((sum, row) => sum + transactionCash(row).expense, 0)
   return {
     ...base,
     title: type === 'office-operations' ? 'Operasional Kantor' : 'Arus Kas',

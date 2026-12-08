@@ -4,6 +4,7 @@ import { ArrowDownRight, ArrowUpRight, Building2, WalletCards } from 'lucide-rea
 const FinancialChart = lazy(() => import('./FinancialChart'))
 import type { WalletSnapshot } from './snapshot'
 import type { Transaction } from './types'
+import { cashIn, cashOut } from './transactionFlows'
 
 type Mode = 'company' | 'wallet'
 type Portfolio = 'Hollawall' | 'Texturin'
@@ -49,7 +50,7 @@ function UnitGroup({ portfolio, mode, active, onSelect }: { portfolio: Portfolio
   const units = (mode === 'company' ? COMPANY_UNITS : WALLET_UNITS).filter((unit) => unit.portfolio === portfolio)
   return <section className="unit-group" aria-label={`${portfolio} ${mode === 'company' ? 'perusahaan' : 'dompet'}`}>
     <div className="unit-group-label">
-      <h3>{portfolio} Section</h3>
+      <h3>{portfolio}</h3>
       <span>{units.length} {mode === 'company' ? 'perusahaan' : 'dompet'}</span>
     </div>
     <div className="unit-options">
@@ -96,8 +97,8 @@ export default function BusinessSectionReport({ transactions, wallets }: { trans
   const chartPeriod = chartStart && lastDate
     ? `${chartStart.toLocaleDateString('id-ID', { month: 'short' })}–${lastDate.toLocaleDateString('id-ID', { month: 'short', year: 'numeric' })}`
     : 'belum ada periode'
-  const incoming = filtered.filter((row) => row.transaction_type === 'Pemasukan').reduce((sum, row) => sum + row.amount, 0)
-  const outgoing = filtered.filter((row) => row.transaction_type === 'Pengeluaran').reduce((sum, row) => sum + row.amount, 0)
+  const incoming = filtered.reduce((sum, row) => sum + cashIn(row), 0)
+  const outgoing = filtered.reduce((sum, row) => sum + cashOut(row), 0)
   const net = incoming - outgoing
   const headlineValue = mode === 'wallet' && wallet ? wallet.balance : net
 
@@ -148,7 +149,7 @@ export default function BusinessSectionReport({ transactions, wallets }: { trans
       <aside className="activity-stream" aria-label={`Aktivitas ${activeUnit.label}`}>
         <header><div><p className="eyebrow">AKTIVITAS</p><h3>Terbaru</h3></div><span>{filtered.length}</span></header>
         <div className="business-ledger-list">
-          {filtered.slice(0, 6).map((row) => <div key={row.id} className="business-ledger-row">
+          {[...filtered].sort((a, b) => b.transaction_date.localeCompare(a.transaction_date)).slice(0, 6).map((row) => <div key={row.id} className="business-ledger-row">
             <span className={row.transaction_type === 'Pemasukan' ? 'income' : 'expense'}>{row.transaction_type === 'Pemasukan' ? <ArrowDownRight size={15} /> : <ArrowUpRight size={15} />}</span>
             <div><strong>{row.project || row.notes || 'Transaksi'}</strong><small>{row.notes || row.wallet} · {new Date(row.transaction_date).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })}</small></div>
             <b className={row.transaction_type === 'Pemasukan' ? 'positive' : 'negative'}>{row.transaction_type === 'Pemasukan' ? '+' : '−'}{compact.format(row.amount)}</b>

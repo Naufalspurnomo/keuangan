@@ -58,7 +58,7 @@ _PROJECT_IMAGE_URL = re.compile(
 _SELECT_PROJECT = """
     id, name, client_name, client_company, client_address, client_contact,
     issuer_key, wallet, company, status, start_date, completion_date,
-    contract_notes, lock_version, created_by, updated_by, created_at, updated_at
+    contract_notes, lock_version, created_by, updated_by, created_at, updated_at, referral_name
 """
 _SELECT_DOCUMENT = """
     id, project_id, issuer_key, document_type, invoice_kind, applies_to_invoice_id, status,
@@ -93,6 +93,10 @@ class ProjectDocumentUnavailable(ProjectDocumentError):
 
 class ProjectDocumentConflict(ProjectDocumentError):
     """Stored state conflicts with the requested command or version."""
+
+
+class ProjectPaymentReconciliationRequired(ProjectDocumentConflict):
+    """Issued receipts cannot be reconciled with current project income."""
 
 
 class ProjectDocumentNotFound(ProjectDocumentError):
@@ -335,11 +339,43 @@ SELECT
             )) = '554960263fb3c9ef58f7ad818f59019b'
             FROM information_schema.columns
             WHERE table_schema = 'public'
+              AND NOT (table_name = 'projects' AND column_name = 'referral_name')
               AND table_name IN (
                   'project_issuer_profiles', 'projects', 'project_documents',
                   'project_document_number_counters', 'project_document_artifacts',
                   'project_document_events'
               )
+        )
+        AND EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'projects'
+              AND column_name = 'referral_name' AND udt_name = 'text' AND is_nullable = 'YES'
+        )
+        AND (
+            SELECT ARRAY_AGG(column_name || ':' || udt_name || ':' || is_nullable ORDER BY ordinal_position) = ARRAY[
+                'project_id:uuid:NO', 'targets:jsonb:NO', 'lock_version:int4:NO',
+                'updated_by:jsonb:NO', 'updated_at:timestamptz:NO'
+            ]::text[]
+            FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'project_ideal_targets'
+        )
+        AND EXISTS (
+            SELECT 1 FROM pg_constraint
+            WHERE conrelid = to_regclass('public.project_ideal_targets') AND contype = 'p'
+              AND pg_get_constraintdef(oid, TRUE) = 'PRIMARY KEY (project_id)'
+        )
+        AND EXISTS (
+            SELECT 1 FROM pg_constraint
+            WHERE conrelid = to_regclass('public.project_ideal_targets') AND contype = 'f'
+              AND pg_get_constraintdef(oid, TRUE) = 'FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE'
+        )
+        AND (
+            SELECT ARRAY_AGG(pg_get_constraintdef(oid, TRUE) ORDER BY conname) = ARRAY[
+                'CHECK (lock_version > 0)',
+                'CHECK (jsonb_typeof(targets) = ''object''::text)',
+                'CHECK (jsonb_typeof(updated_by) = ''object''::text)'
+            ]::text[]
+            FROM pg_constraint WHERE conrelid = to_regclass('public.project_ideal_targets') AND contype = 'c'
         )
         AND EXISTS (
             SELECT 1 FROM information_schema.columns
@@ -900,6 +936,11 @@ def ensure_project_document_schema(dsn: str | None = None) -> dict[str, bool]:
         "028_quotation_deposit_percent.sql",
         "029_texturin_payment_profiles.sql",
         "030_texturin_finance_safe_profile_backfill.sql",
+        # The current readiness contract requires the additive 033/034 project
+        # schema. The canonical ledger runner targets 30/32 at startup, so apply
+        # these two idempotent migrations here before the schema readback.
+        "033_project_referral_name.sql",
+        "034_project_ideal_targets.sql",
         "000_project_expense_classification.sql",
     ]
     # Migration 031 is a numbered contract migration owned by the canonical
@@ -1246,6 +1287,9 @@ class ProjectDocumentRepository:
         issuer_key = str(command.get("issuer_key") or "").strip()
         wallet = str(command.get("wallet") or "").strip()
         company = str(command.get("company") or "").strip()
+        referral_name = str(command.get("referral_name") or "").strip()
+        if len(referral_name) > 200 or any(ord(char) < 32 or ord(char) == 127 for char in referral_name):
+            raise ValueError("referral_name must be at most 200 characters without control characters")
         if not name or not client_name or not issuer_key or not wallet or not company:
             raise ValueError(
                 "name, client_name, issuer_key, wallet, and company are required"
@@ -1281,11 +1325,11 @@ class ProjectDocumentRepository:
                             id, name, client_name, client_company, client_address,
                             client_contact, issuer_key, wallet, company, status,
                             start_date, completion_date, contract_notes,
-                            created_by, updated_by
+                            created_by, updated_by, referral_name
                         ) VALUES (
                             %s, %s, %s, NULLIF(%s, ''), NULLIF(%s, ''),
                             NULLIF(%s, ''), %s, NULLIF(%s, ''), NULLIF(%s, ''),
-                            %s, %s, %s, NULLIF(%s, ''), %s::jsonb, %s::jsonb
+                            %s, %s, %s, NULLIF(%s, ''), %s::jsonb, %s::jsonb, NULLIF(%s, '')
                         ) RETURNING """ + _SELECT_PROJECT,  # nosec B608 -- selected columns are module constants
                         (
                             project_id, name, client_name,
@@ -1299,7 +1343,7 @@ class ProjectDocumentRepository:
                             persisted_command.get("start_date"),
                             persisted_command.get("completion_date"),
                             str(command.get("contract_notes") or "").strip(),
-                            actor_json, actor_json,
+                            actor_json, actor_json, referral_name,
                         ),
                     )
                     project = _row_dict(cursor, _PROJECT_COLUMNS, cursor.fetchone()) or {}
@@ -2751,6 +2795,84 @@ class ProjectDocumentRepository:
             )
             return self._complete(cursor, key_hash, {"source_key": source_key, "classification": classification, **source})
 
+    @staticmethod
+    def _validated_ideal_targets(value: Mapping[str, Any]) -> dict[str, dict[str, str]]:
+        if not isinstance(value, Mapping) or set(value) != {"A", "B", "C"}:
+            raise ValueError("ideal targets must contain A, B and C")
+        result: dict[str, dict[str, str]] = {}
+        for level in ("A", "B", "C"):
+            categories = value[level]
+            if not isinstance(categories, Mapping) or len(categories) > 50:
+                raise ValueError("invalid ideal target categories")
+            result[level] = {}
+            seen: set[str] = set()
+            for category, rate in categories.items():
+                if (not isinstance(category, str) or not category or category != category.strip()
+                        or len(category) > 100 or any(ord(char) < 32 for char in category)
+                        or category.casefold() in {"__proto__", "constructor", "prototype"}
+                        or category.casefold() in seen):
+                    raise ValueError("invalid ideal target category")
+                if not isinstance(rate, str) or (rate and not re.fullmatch(r"(?:0|[1-9][0-9]{0,2})(?:\.[0-9]{1,4})?", rate)):
+                    raise ValueError("invalid ideal target percentage")
+                if rate and Decimal(rate) > 100:
+                    raise ValueError("ideal target percentage exceeds 100")
+                seen.add(category.casefold())
+                result[level][category] = rate
+        return result
+
+    def get_project_ideal_targets(self, project_id: str) -> dict[str, Any]:
+        try:
+            with self._connect() as connection, connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT targets.targets, targets.lock_version FROM projects project "
+                    "LEFT JOIN project_ideal_targets targets ON targets.project_id = project.id WHERE project.id = %s",
+                    (project_id,),
+                )
+                row = cursor.fetchone()
+                if not row:
+                    raise ProjectDocumentNotFound("project not found")
+                targets = self._validated_ideal_targets(_safe_json_object(row[0])) if row[0] is not None else {"A": {}, "B": {}, "C": {}}
+                return {"project_id": str(project_id), "targets": targets, "lock_version": int(row[1] or 0)}
+        except (ProjectDocumentError, ValueError):
+            raise
+        except Exception as exc:
+            raise ProjectDocumentUnavailable(f"Project ideal targets unavailable: {type(exc).__name__}") from exc
+
+    def save_project_ideal_targets(self, project_id: str, targets: Mapping[str, Any], *, expected_version: int, idempotency_key: str, actor: Mapping[str, Any]) -> dict[str, Any]:
+        normalized = self._validated_ideal_targets(targets)
+        if type(expected_version) is not int or expected_version < 0:
+            raise ValueError("invalid ideal target version")
+        actor_json, _ = _actor(actor)
+        request = {"project_id": project_id, "targets": normalized, "expected_version": expected_version}
+        try:
+            with self._connect() as connection, connection.cursor() as cursor:
+                key_hash, _, replay = self._claim(cursor, "project.ideal_targets", idempotency_key, request)
+                if replay is not None:
+                    return replay
+                cursor.execute("SELECT id FROM projects WHERE id = %s FOR SHARE", (project_id,))
+                if not cursor.fetchone():
+                    raise ProjectDocumentNotFound("project not found")
+                if expected_version == 0:
+                    cursor.execute(
+                        "INSERT INTO project_ideal_targets (project_id, targets, lock_version, updated_by) VALUES (%s, %s::jsonb, 1, %s::jsonb) ON CONFLICT (project_id) DO NOTHING RETURNING lock_version",
+                        (project_id, json.dumps(normalized), actor_json),
+                    )
+                else:
+                    cursor.execute(
+                        "UPDATE project_ideal_targets SET targets = %s::jsonb, lock_version = lock_version + 1, updated_by = %s::jsonb, updated_at = NOW() WHERE project_id = %s AND lock_version = %s RETURNING lock_version",
+                        (json.dumps(normalized), actor_json, project_id, expected_version),
+                    )
+                version = cursor.fetchone()
+                if not version:
+                    raise ProjectDocumentConflict("optimistic lock version conflict")
+                result = {"project_id": str(project_id), "targets": normalized, "lock_version": int(version[0])}
+                self._event(cursor, project_id=project_id, event_type="project.ideal_targets_updated", actor_json=actor_json, data={"targets": normalized, "lock_version": result["lock_version"]})
+                return self._complete(cursor, key_hash, result)
+        except (ProjectDocumentError, ValueError, TypeError):
+            raise
+        except Exception as exc:
+            raise ProjectDocumentUnavailable(f"Project ideal targets unavailable: {type(exc).__name__}") from exc
+
     def list_transaction_evidence(self, project_id: str) -> list[dict[str, Any]]:
         try:
             with self._connect() as connection:
@@ -2789,6 +2911,11 @@ class ProjectDocumentRepository:
         name = str(original_name or "").strip()
         if not source_key or len(source_key) > 512 or not name or len(name) > 255:
             raise ValueError("invalid evidence identity")
+        if source_key.startswith("canonical:"):
+            try:
+                source_key = f"canonical:{uuid.UUID(source_key.removeprefix('canonical:'))}"
+            except ValueError as exc:
+                raise ProjectDocumentConflict("evidence transaction identity is invalid") from exc
         if not isinstance(image_bytes, bytes) or not 0 < len(image_bytes) <= 5 * 1024 * 1024:
             raise ValueError("invalid evidence size")
         magic_ok = (
@@ -2824,15 +2951,44 @@ class ProjectDocumentRepository:
                         "SELECT status FROM projects WHERE id = %s FOR SHARE", (project_id,)
                     )
                     project = cursor.fetchone()
-                    if not project or str(project[0]) != "active":
-                        raise ProjectDocumentConflict("evidence project must be active")
-                    cursor.execute(
-                        "SELECT project_id, is_valid FROM financial_ledger WHERE source_key = %s FOR SHARE",
-                        (source_key,),
-                    )
-                    ledger = cursor.fetchone()
-                    if not ledger or str(ledger[0] or "") != project_id or ledger[1] is not True:
-                        raise ProjectDocumentConflict("evidence transaction does not match canonical project")
+                    if not project or str(project[0]) not in {"active", "completed"}:
+                        raise ProjectDocumentConflict("evidence project must be active or completed")
+                    if source_key.startswith("canonical:"):
+                        try:
+                            root_id = str(uuid.UUID(source_key.removeprefix("canonical:")))
+                        except ValueError as exc:
+                            raise ProjectDocumentConflict("evidence transaction identity is invalid") from exc
+                        cursor.execute(
+                            """
+                            WITH RECURSIVE chain AS (
+                                SELECT id FROM financial_transactions
+                                WHERE id = %s AND revision_of_id IS NULL AND reversal_of_id IS NULL
+                                UNION ALL
+                                SELECT successor.id FROM chain
+                                JOIN financial_transactions successor
+                                  ON successor.revision_of_id = chain.id OR successor.reversal_of_id = chain.id
+                            )
+                            SELECT current.project_id, current.status
+                            FROM chain JOIN financial_transactions current ON current.id = chain.id
+                            WHERE NOT EXISTS (
+                                SELECT 1 FROM financial_transactions successor
+                                WHERE successor.revision_of_id = current.id OR successor.reversal_of_id = current.id
+                            )
+                            FOR SHARE OF current
+                            """,
+                            (root_id,),
+                        )
+                        latest = cursor.fetchall()
+                        if len(latest) != 1 or str(latest[0][0] or "") != project_id or latest[0][1] == "reversal":
+                            raise ProjectDocumentConflict("evidence transaction does not match canonical project")
+                    else:
+                        cursor.execute(
+                            "SELECT project_id, is_valid FROM financial_ledger WHERE source_key = %s FOR SHARE",
+                            (source_key,),
+                        )
+                        ledger = cursor.fetchone()
+                        if not ledger or str(ledger[0] or "") != project_id or ledger[1] is not True:
+                            raise ProjectDocumentConflict("evidence transaction does not match canonical project")
                     cursor.execute(
                         """
                         INSERT INTO project_transaction_evidence (
@@ -2959,7 +3115,11 @@ class ProjectDocumentRepository:
     def get_project_payment_summary(self, project_id: str) -> dict[str, Any]:
         try:
             with self._connect() as connection:
-                connection.autocommit = True
+                # Keep documents, authority, income and receipt checks on one
+                # database snapshot even while another admin records a payment.
+                connection.autocommit = False
+                with connection.cursor() as isolation_cursor:
+                    isolation_cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
                 with connection.pipeline():
                     project_cursor = connection.cursor()
                     project_cursor.execute(
@@ -2998,6 +3158,32 @@ class ProjectDocumentRepository:
                         """,
                         (project_id,),
                     )
+                    canonical_cursor = connection.cursor()
+                    canonical_cursor.execute(
+                        """
+                        SELECT authority.authority,
+                          COALESCE((SELECT SUM(transaction.amount)
+                            FROM financial_transactions transaction
+                            WHERE transaction.project_id = %s
+                              AND transaction.scope = 'project'
+                              AND transaction.transaction_type = 'inflow'
+                              AND transaction.flow_class = 'external'
+                              AND transaction.status <> 'reversal'
+                              AND NOT EXISTS (
+                                SELECT 1 FROM financial_transactions successor
+                                WHERE successor.revision_of_id = transaction.id
+                                   OR successor.reversal_of_id = transaction.id
+                              )
+                              AND transaction.evidence->'is_acceptance_test' IS DISTINCT FROM 'true'::jsonb
+                              AND transaction.evidence->'quarantined' IS DISTINCT FROM 'true'::jsonb
+                              AND transaction.evidence->'excluded_from_canonical_totals' IS DISTINCT FROM 'true'::jsonb
+                              AND COALESCE(transaction.evidence->>'test_namespace', '') = ''
+                              AND COALESCE(transaction.evidence->>'review_status', 'approved') = 'approved'
+                          ), 0)
+                        FROM finance_authority_state authority WHERE authority.singleton = TRUE
+                        """,
+                        (project_id,),
+                    )
 
                 if not project_cursor.fetchone():
                     raise ProjectDocumentNotFound("project not found")
@@ -3019,6 +3205,52 @@ class ProjectDocumentRepository:
                     str(invoice_id) if invoice_id is not None else None: int(amount or 0)
                     for invoice_id, amount in payments_cursor.fetchall()
                 }
+                authority_row = canonical_cursor.fetchone()
+                if not authority_row or str(authority_row[0]) not in {"postgresql", "google_sheets"}:
+                    raise ProjectDocumentUnavailable("finance authority is unavailable")
+                authority, canonical_income = str(authority_row[0]), int(authority_row[1])
+                if authority == "postgresql" and paid_by_invoice:
+                    with connection.cursor() as source_cursor:
+                        source_cursor.execute(
+                            """
+                            WITH RECURSIVE allocations AS (
+                              SELECT allocation.ledger_source_key AS source_key, SUM(allocation.amount) AS allocated
+                              FROM project_documents receipt
+                              JOIN project_document_allocations allocation ON allocation.document_id = receipt.id
+                              WHERE receipt.project_id = %s AND receipt.document_type = 'receipt' AND receipt.status = 'issued'
+                              GROUP BY allocation.ledger_source_key
+                            ), chain AS (
+                              SELECT allocation.source_key, root.id
+                              FROM allocations allocation
+                              JOIN financial_transactions root ON allocation.source_key = 'canonical:' || root.id::text
+                              WHERE root.revision_of_id IS NULL AND root.reversal_of_id IS NULL
+                              UNION ALL
+                              SELECT chain.source_key, successor.id FROM chain
+                              JOIN financial_transactions successor ON successor.revision_of_id = chain.id OR successor.reversal_of_id = chain.id
+                            ), leaves AS (
+                              SELECT chain.source_key, current.* FROM chain
+                              JOIN financial_transactions current ON current.id = chain.id
+                              WHERE NOT EXISTS (SELECT 1 FROM financial_transactions successor
+                                WHERE successor.revision_of_id = current.id OR successor.reversal_of_id = current.id)
+                            )
+                            SELECT COUNT(*) FROM allocations allocation
+                            WHERE (SELECT COUNT(*) FROM leaves WHERE leaves.source_key = allocation.source_key) <> 1
+                               OR NOT EXISTS (
+                                 SELECT 1 FROM leaves current WHERE current.source_key = allocation.source_key
+                                   AND current.project_id = %s AND current.scope = 'project'
+                                   AND current.transaction_type = 'inflow' AND current.flow_class = 'external'
+                                   AND current.status <> 'reversal' AND current.amount >= allocation.allocated
+                                   AND current.evidence->'is_acceptance_test' IS DISTINCT FROM 'true'::jsonb
+                                   AND current.evidence->'quarantined' IS DISTINCT FROM 'true'::jsonb
+                                   AND current.evidence->'excluded_from_canonical_totals' IS DISTINCT FROM 'true'::jsonb
+                                   AND COALESCE(current.evidence->>'test_namespace', '') = ''
+                                   AND COALESCE(current.evidence->>'review_status', 'approved') = 'approved'
+                               )
+                            """,
+                            (project_id, project_id),
+                        )
+                        if int(source_cursor.fetchone()[0]):
+                            raise ProjectPaymentReconciliationRequired("receipt source reconciliation required")
             invoices = []
             issued_invoice_ids: set[str] = set()
             invoiced_total = 0
@@ -3063,6 +3295,11 @@ class ProjectDocumentRepository:
             paid_total = bounded_idr(
                 applied_total + unapplied_total, field="project paid total"
             )
+            if authority == "postgresql":
+                paid_total = bounded_idr(canonical_income, field="project paid total")
+                if applied_total > paid_total:
+                    raise ProjectPaymentReconciliationRequired("issued invoice payments exceed recorded project income; reconciliation required")
+                unapplied_total = paid_total - applied_total
             contract_outstanding = (
                 max(contract_total - paid_total, 0)
                 if contract_total is not None
@@ -3136,9 +3373,14 @@ class ProjectDocumentRepository:
         allowed = {
             "name", "client_name", "client_company", "client_address", "client_contact",
             "issuer_key", "wallet", "company", "status", "start_date", "completion_date",
-            "contract_notes",
+            "contract_notes", "referral_name",
         }
         supplied = dict(changes)
+        if "referral_name" in supplied:
+            referral_name = str(supplied["referral_name"] or "").strip()
+            if len(referral_name) > 200 or any(ord(char) < 32 or ord(char) == 127 for char in referral_name):
+                raise ValueError("referral_name must be at most 200 characters without control characters")
+            supplied["referral_name"] = referral_name or None
         unknown = set(supplied) - allowed
         if unknown or not supplied:
             raise ValueError("project changes are empty or unsupported")

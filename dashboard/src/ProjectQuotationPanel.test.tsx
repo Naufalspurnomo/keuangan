@@ -124,6 +124,8 @@ describe('ProjectQuotationPanel', () => {
     expect(remove.textContent).toBe('')
     expect(remove.querySelector('svg')).toBeTruthy()
     fireEvent.click(remove)
+    expect(screen.getByLabelText('Deskripsi item 2')).toBeTruthy()
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Hapus item' }))
     expect(screen.queryByLabelText('Deskripsi item 2')).toBeNull()
   })
 
@@ -149,7 +151,7 @@ describe('ProjectQuotationPanel', () => {
     fireEvent.change(screen.getByLabelText('HARGA/M² item 1 *'), { target: { value: '5000000' } })
     fireEvent.change(screen.getByLabelText('Perusahaan penerima'), { target: { value: 'PT Pelanggan Baru' } })
     fireEvent.change(screen.getByLabelText('Nama Project'), { target: { value: 'Showroom Timur' } })
-    const proof = screen.getByText(/BUKTI KERTAS/).parentElement!
+    const proof = screen.getByRole('region', { name: 'Pratinjau quotation' })
     expect(proof).toHaveTextContent('PT Pelanggan Baru')
     expect(proof).toHaveTextContent('Showroom Timur')
     expect(proof).not.toHaveTextContent('PT Klien')
@@ -171,7 +173,7 @@ describe('ProjectQuotationPanel', () => {
     fireEvent.change(screen.getByLabelText('PPM item 1 *'), { target: { value: '250000' } })
     fireEvent.change(screen.getByLabelText(/^DP Project \(%\)/), { target: { value: '45' } })
 
-    const proof = screen.getByText(/BUKTI KERTAS/).parentElement!
+    const proof = screen.getByRole('region', { name: 'Pratinjau quotation' })
     expect(proof).toHaveTextContent('45% signature fee')
     expect(proof).not.toHaveTextContent('30% signature fee')
   })

@@ -72,16 +72,12 @@ def dense_snapshot() -> dict[str, Any]:
     return data
 
 
-def open_projects(page: Page, demo: bool = True) -> None:
+def open_projects(page: Page) -> None:
     if page.get_by_role("button", name="Buka navigasi").is_visible():
         page.get_by_role("button", name="Buka navigasi").click()
     page.get_by_role("button", name="Proyek", exact=True).click()
     page.get_by_role("heading", name="Timeline kalender proyek aktif").wait_for()
-    if demo:
-        demo_button = page.get_by_role("button", name="Demo variasi", exact=True)
-        if demo_button.get_attribute("aria-pressed") != "true":
-            demo_button.click()
-            page.get_by_text("Variasi warna untuk uji visual", exact=True).wait_for()
+    assert page.get_by_text("demo", exact=False).count() == 0
 
 
 def assert_no_document_overflow(page: Page, label: str) -> None:
@@ -97,7 +93,7 @@ def assert_no_document_overflow(page: Page, label: str) -> None:
 def assert_key_blocks_inside_viewport(page: Page, label: str) -> None:
     selectors = [
         ".topbar", ".page-heading", ".snapshot-context", ".project-register-head",
-        ".project-explorer", ".candle-demo-control", ".active-project-age-report",
+        ".project-explorer", ".active-project-age-report",
         ".project-ledger-results",
     ]
     failures = page.evaluate("""(selectors) => {
@@ -183,15 +179,6 @@ def run_interactions(page: Page, label: str) -> None:
         cue.click()
         page.wait_for_timeout(100)
         assert viewport.evaluate("el => el.scrollLeft") > 0, (label, "pan cue did not move chart")
-
-    # Source mode toggles must change copy and preserve real project targets.
-    page.get_by_role("button", name="Data aktual", exact=True).click()
-    page.get_by_text("Umur proyek dari snapshot", exact=True).wait_for()
-    actual_style = page.locator("[data-project-candle]").nth(9).get_attribute("style")
-    page.get_by_role("button", name="Demo variasi", exact=True).click()
-    page.get_by_text("Variasi warna untuk uji visual", exact=True).wait_for()
-    demo_style = page.locator("[data-project-candle]").nth(9).get_attribute("style")
-    assert actual_style != demo_style, (label, "demo/actual mode produced same candle style")
 
     # Query filters both candles and actual ledger rows.
     search = page.locator('input[placeholder="Cari nama proyek…"]')

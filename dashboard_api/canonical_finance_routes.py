@@ -12,6 +12,7 @@ from dashboard_api.auth import actor_identity, owner_required
 from services.canonical_finance import (
     FinanceConflict,
     FinanceNotFound,
+    FinanceReconciliationRequired,
     FinanceValidationError,
 )
 
@@ -73,6 +74,8 @@ def _run(operation: Callable[[], Any], *, created: bool = True):
         result = operation()
     except FinanceValidationError:
         return _error("invalid_finance_command", "Finance command is invalid", 422)
+    except FinanceReconciliationRequired:
+        return _error("cash_reconciliation_required", "Nominal belum dapat dikoreksi karena jurnal kas lama tidak cocok. Periksa transaksi dan biaya admin terlebih dahulu.", 409)
     except FinanceConflict:
         return _error("finance_conflict", "Finance command conflicts with current state", 409)
     except FinanceNotFound:

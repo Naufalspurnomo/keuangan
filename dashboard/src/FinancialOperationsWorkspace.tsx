@@ -3,6 +3,7 @@ import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Landmark, Search, WalletCa
 
 import type { CashTrendPoint, WalletSnapshot } from './snapshot'
 import type { Transaction } from './types'
+import { cashIn, cashOut } from './transactionFlows'
 
 const FinancialChart = lazy(() => import('./FinancialChart'))
 const IDR = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 })
@@ -14,7 +15,7 @@ type MovementScope = 'all' | 'external' | 'internal' | 'income' | 'expense'
 function amount(value: number) { return `Rp ${IDR.format(value)}` }
 function day(value: string) { return new Intl.DateTimeFormat('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(`${value.slice(0, 10)}T12:00:00Z`)) }
 function isInternal(row: Transaction) { return row.internal_movement === true || row.transfer_scope === 'internal' }
-function signed(row: Transaction) { return row.transaction_type === 'Pemasukan' ? row.amount : -row.amount }
+function signed(row: Transaction) { return cashIn(row) - cashOut(row) }
 function latest(rows: Transaction[]) { return [...rows].sort((a, b) => b.transaction_date.localeCompare(a.transaction_date) || b.id - a.id) }
 function recentMonths(rows: Transaction[], count = 6) {
   const anchor = latest(rows)[0]?.transaction_date
@@ -71,8 +72,8 @@ function BalanceSheet({ wallets, internalOpen }: { wallets: WalletSnapshot[]; in
 }
 
 function FlowMetrics({ rows, internalOpen }: { rows: Transaction[]; internalOpen: number | null }) {
-  const inflow = rows.filter((row) => row.transaction_type === 'Pemasukan').reduce((sum, row) => sum + row.amount, 0)
-  const outflow = rows.filter((row) => row.transaction_type === 'Pengeluaran').reduce((sum, row) => sum + row.amount, 0)
+  const inflow = rows.reduce((sum, row) => sum + cashIn(row), 0)
+  const outflow = rows.reduce((sum, row) => sum + cashOut(row), 0)
   const net = inflow - outflow
   const metrics = [
     { label: 'Kas masuk eksternal', value: inflow, icon: ArrowDownLeft, tone: 'positive' },
@@ -87,7 +88,7 @@ function FlowMetrics({ rows, internalOpen }: { rows: Transaction[]; internalOpen
   </div>
 }
 
-function MovementLedger({ rows, onOpenProject, showSourceDetails = false }: { rows: Transaction[]; onOpenProject?: (name: string) => void; showSourceDetails?: boolean }) {
+function MovementLedger({ rows, onOpenProject }: { rows: Transaction[]; onOpenProject?: (name: string) => void }) {
   const PAGE_SIZE = 8
   const [page, setPage] = useState(0)
   const ordered = latest(rows)
@@ -100,12 +101,12 @@ function MovementLedger({ rows, onOpenProject, showSourceDetails = false }: { ro
       <div><strong>{row.notes || row.project || 'Transaksi umum'}</strong><span>{[row.company, row.wallet].filter((value, index, all) => value && all.indexOf(value) === index).join(' · ')}</span></div>
       {row.project && !['-', 'Operasional Kantor', 'Hutang internal'].includes(row.project) ? <button type="button" onClick={() => onOpenProject?.(row.project!)}>{row.project}</button> : <span>{isInternal(row) ? 'Hutang internal' : 'Tanpa Project'}</span>}
       <em className={row.transaction_type === 'Pemasukan' ? 'positive' : 'negative'}>{row.transaction_type === 'Pemasukan' ? '+' : '−'}{amount(row.amount)}</em>
-      <small>{isInternal(row) ? 'Internal' : 'Eksternal'}{showSourceDetails ? ` · Source ${row.source_key || `ID ${row.id}`}` : ''}</small>
+      <small>{isInternal(row) ? 'Internal' : 'Eksternal'}</small>
     </article>)}
   </div>{pages > 1 && <nav className="ops-pagination" aria-label="Halaman mutasi"><button type="button" disabled={page === 0} onClick={() => setPage((value) => Math.max(0, value - 1))}>Sebelumnya</button><span>Halaman {page + 1} dari {pages} · {rows.length} transaksi</span><button type="button" disabled={page >= pages - 1} onClick={() => setPage((value) => Math.min(pages - 1, value + 1))}>Berikutnya</button></nav>}</>
 }
 
-export function CashflowWorkspace({ transactions, cashTrend, wallets = [], internalOpen = 0, dataThrough, onOpenProject, showSourceDetails = false }: { transactions: Transaction[]; cashTrend: CashTrendPoint[]; wallets?: WalletSnapshot[]; internalOpen?: number; dataThrough?: string | null; onOpenProject: (name: string) => void; showSourceDetails?: boolean }) {
+export function CashflowWorkspace({ transactions, cashTrend, wallets = [], internalOpen = 0, dataThrough, onOpenProject }: { transactions: Transaction[]; cashTrend: CashTrendPoint[]; wallets?: WalletSnapshot[]; internalOpen?: number; dataThrough?: string | null; onOpenProject: (name: string) => void }) {
   const [period, setPeriod] = useState<PeriodKey>('90')
   const [company, setCompany] = useState('Semua unit')
   const [projectId, setProjectId] = useState('all')
@@ -123,21 +124,21 @@ export function CashflowWorkspace({ transactions, cashTrend, wallets = [], inter
     const grouped = new Map<string, { incoming: number; outgoing: number; count: number }>()
     for (const row of scoped.filter((item) => !isInternal(item))) {
       const item = grouped.get(row.company) ?? { incoming: 0, outgoing: 0, count: 0 }
-      if (row.transaction_type === 'Pemasukan') item.incoming += row.amount
-      else item.outgoing += row.amount
+      item.incoming += cashIn(row)
+      item.outgoing += cashOut(row)
       item.count += 1
       grouped.set(row.company, item)
     }
     return [...grouped].map(([name, value]) => ({ name, ...value, net: value.incoming - value.outgoing })).sort((a, b) => Math.abs(b.net) - Math.abs(a.net))
   }, [scoped])
-  const inflow = operating.filter((row) => row.transaction_type === 'Pemasukan').reduce((sum, row) => sum + row.amount, 0)
-  const outflow = operating.filter((row) => row.transaction_type === 'Pengeluaran').reduce((sum, row) => sum + row.amount, 0)
+  const inflow = operating.reduce((sum, row) => sum + cashIn(row), 0)
+  const outflow = operating.reduce((sum, row) => sum + cashOut(row), 0)
 
   return <section className="financial-ops cashflow-workspace">
-    <div className="ops-asof"><span>Data sampai</span><strong>{dataThrough ? day(dataThrough) : '—'}</strong></div>
     <div className="ops-filter-block">
       <div className="ops-filter-row"><label>Tahun<select aria-label="Tahun arus kas" value={year} onChange={(event) => setYear(event.target.value)}><option value="all">Semua tahun</option>{years.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><nav aria-label="Periode arus kas">{PERIODS.map((item) => <button type="button" className={period === item.key ? 'active' : ''} key={item.key} onClick={() => setPeriod(item.key)}>{item.label}</button>)}</nav></div>
       <label>Project <select aria-label="Filter Project arus kas" value={projectId} onChange={(event) => setProjectId(event.target.value)}><option value="all">Semua Project dan operasional</option><option value="office">Operasional</option>{projects.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+      <div className="ops-asof"><span>Data sampai</span><strong>{dataThrough ? day(dataThrough) : '—'}</strong></div>
       <nav className="ops-unit-filters" aria-label="Perusahaan"><button type="button" className={company === 'Semua unit' ? 'active' : ''} onClick={() => setCompany('Semua unit')}>Semua perusahaan</button>{companies.map((name) => <button type="button" className={company === name ? 'active' : ''} key={name} onClick={() => setCompany(name)}>{name}</button>)}</nav>
       <p className="ops-scope">Lingkup aktif: <strong>{company}</strong> · {year === 'all' ? 'semua tahun' : year} · {rangeLabel(operating)}. Hutang internal ditampilkan sebagai posisi terbuka dan tidak masuk arus bersih.</p>
     </div>
@@ -151,11 +152,11 @@ export function CashflowWorkspace({ transactions, cashTrend, wallets = [], inter
       <article className="ops-ratio-panel"><p className="eyebrow">TEKANAN KAS</p><h3>{inflow > 0 ? `${((outflow / inflow) * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%` : '—'}</h3><span>pengeluaran terhadap pemasukan</span><div><i style={{ width: `${Math.min(inflow > 0 ? (outflow / inflow) * 100 : 0, 100)}%` }} /></div><p>{inflow === 0 ? 'Tidak ada pemasukan pada lingkup ini.' : outflow > inflow ? 'Kas keluar melampaui kas masuk pada periode ini.' : 'Kas masuk masih menutup kas keluar pada periode ini.'}</p></article>
       <section className="ops-unit-section"><header><div><p className="eyebrow">KONTRIBUSI BERSIH</p><h3>Kontribusi bersih per perusahaan</h3></div></header><div className="ops-unit-list">{unitRows.map((row) => <button type="button" key={row.name} onClick={() => setCompany(row.name)}><span><strong>{row.name}</strong><small>{row.count} transaksi</small></span><i><b style={{ width: `${Math.max(4, Math.min(Math.abs(row.net) / Math.max(...unitRows.map((item) => Math.abs(item.net)), 1) * 100, 100))}%` }} className={row.net >= 0 ? 'positive' : 'negative'} /></i><em className={row.net >= 0 ? 'positive' : 'negative'}>{amount(row.net)}</em></button>)}</div></section>
     </div>
-    <section className="ops-ledger-section"><header><div><p className="eyebrow">MUTASI TERBARU</p><h3>Ledger transaksi</h3><p className="ops-ledger-scope">{company} · {year === 'all' ? 'semua tahun' : year} · {PERIODS.find((item) => item.key === period)?.label}</p></div><span>{scoped.length} transaksi</span></header><MovementLedger key={`${year}-${period}-${company}-${projectId}`} rows={scoped} onOpenProject={onOpenProject} showSourceDetails={showSourceDetails} /></section>
+    <section className="ops-ledger-section"><header><div><p className="eyebrow">MUTASI TERBARU</p><h3>Ledger transaksi</h3><p className="ops-ledger-scope">{company} · {year === 'all' ? 'semua tahun' : year} · {PERIODS.find((item) => item.key === period)?.label}</p></div><span>{scoped.length} transaksi</span></header><MovementLedger key={`${year}-${period}-${company}-${projectId}`} rows={scoped} onOpenProject={onOpenProject} /></section>
   </section>
 }
 
-export function WalletWorkspace({ transactions, wallets, dataThrough, onOpenProject, showSourceDetails = false }: { transactions: Transaction[]; wallets: WalletSnapshot[]; dataThrough?: string | null; onOpenProject: (name: string) => void; showSourceDetails?: boolean }) {
+export function WalletWorkspace({ transactions, wallets, dataThrough, onOpenProject }: { transactions: Transaction[]; wallets: WalletSnapshot[]; dataThrough?: string | null; onOpenProject: (name: string) => void }) {
   const [selectedName, setSelectedName] = useState(wallets[0]?.name ?? '')
   const [query, setQuery] = useState('')
   const [scope, setScope] = useState<MovementScope>('all')
@@ -165,29 +166,24 @@ export function WalletWorkspace({ transactions, wallets, dataThrough, onOpenProj
   const external = rows.filter((row) => !isInternal(row))
   const internal = rows.filter(isInternal)
   const chartRows = recentMonths(external)
-  const inflow = external.filter((row) => row.transaction_type === 'Pemasukan').reduce((sum, row) => sum + row.amount, 0)
-  const outflow = external.filter((row) => row.transaction_type === 'Pengeluaran').reduce((sum, row) => sum + row.amount, 0)
+  const inflow = external.reduce((sum, row) => sum + cashIn(row), 0)
+  const outflow = external.reduce((sum, row) => sum + cashOut(row), 0)
   const gross = wallets.reduce((sum, wallet) => sum + Math.abs(wallet.balance), 0)
   const deficitCount = wallets.filter((wallet) => wallet.balance < 0).length
   const lastMovement = latest(rows)[0]
-  const internalIn = internal.filter((row) => row.transaction_type === 'Pemasukan').reduce((sum, row) => sum + row.amount, 0)
-  const internalOut = internal.filter((row) => row.transaction_type === 'Pengeluaran').reduce((sum, row) => sum + row.amount, 0)
   const scopedVisible = visible.filter((row) => scope === 'all' || scope === 'external' && !isInternal(row) || scope === 'internal' && isInternal(row) || scope === 'income' && row.transaction_type === 'Pemasukan' || scope === 'expense' && row.transaction_type === 'Pengeluaran')
   const selectedIndex = Math.max(0, wallets.findIndex((wallet) => wallet.name === selected?.name))
 
   return <section className="financial-ops wallet-workspace">
     <header className="ops-heading"><div><h2>Posisi kas per sumber</h2><p>Pilih satu dompet untuk menelusuri saldo, perusahaan pemilik, tren, mutasi, dan sumber pencatatannya.</p></div><div className="ops-asof"><span>Data hingga</span><strong>{dataThrough ? day(dataThrough) : '—'}</strong></div></header>
     <div className="wallet-summary-line"><span><WalletCards size={17} />{wallets.length} dompet terhubung</span><strong className={deficitCount ? 'negative' : 'positive'}>{deficitCount} saldo negatif · {wallets.length - deficitCount} saldo positif</strong></div>
-    <article className="wallet-distribution showcase-chart"><header><div><p className="eyebrow">KONSOLIDASI DOMPET</p><h3>Sebaran saldo semua dompet</h3></div><span>Total bersih {amount(wallets.reduce((sum, wallet) => sum + wallet.balance, 0))}</span></header><div className="wallet-distribution-chart"><Suspense fallback={<div className="chart-skeleton" />}><FinancialChart kind="wallets" wallets={wallets} /></Suspense></div></article>
     <div className="wallet-rail-context"><span>Dompet {selectedIndex + 1} dari {wallets.length}</span><b><span className="desktop-wallet-hint">Pilih dompet lain</span><span className="mobile-wallet-hint">Geser untuk dompet lain →</span></b></div>
-    <nav className="wallet-rail" aria-label="Pilih dompet">{wallets.map((wallet) => <button type="button" key={wallet.source_key} className={wallet.name === selected?.name ? 'active' : ''} onClick={() => { setSelectedName(wallet.name); setScope('all'); setQuery('') }}><span>{wallet.name}</span><small>{walletCompanies(wallet.name)}</small><strong className={wallet.balance >= 0 ? 'positive' : 'negative'}>{amount(wallet.balance)}</strong>{showSourceDetails && <small>Jejak · {wallet.source_key}</small>}</button>)}</nav>
+    <nav className="wallet-rail" aria-label="Pilih dompet">{wallets.map((wallet) => <button type="button" key={wallet.source_key} className={wallet.name === selected?.name ? 'active' : ''} onClick={() => { setSelectedName(wallet.name); setScope('all'); setQuery('') }}><span>{wallet.name}</span><small>{walletCompanies(wallet.name)}</small><strong className={wallet.balance >= 0 ? 'positive' : 'negative'}>{amount(wallet.balance)}</strong></button>)}</nav>
     {selected && <>
       <section className="wallet-position"><div><p className="eyebrow">SALDO DOMPET TERPILIH</p><h3>{selected.name}</h3><p className="wallet-company-line">{walletCompanies(selected.name)}</p><strong className={selected.balance >= 0 ? 'positive' : 'negative'}>{amount(selected.balance)}</strong><span>{selected.balance >= 0 ? 'Saldo positif' : 'Saldo negatif'} · {gross ? `${((Math.abs(selected.balance) / gross) * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}% dari total absolut saldo semua dompet` : 'tanpa saldo'}</span></div><dl><div><dt>Masuk · seluruh data eksternal</dt><dd className="positive">{amount(inflow)}</dd></div><div><dt>Keluar · seluruh data eksternal</dt><dd className="negative">{amount(outflow)}</dd></div><div><dt>Arus bersih · seluruh data eksternal</dt><dd className={inflow - outflow >= 0 ? 'positive' : 'negative'}>{amount(inflow - outflow)}</dd></div><div><dt>Aktivitas terakhir</dt><dd>{lastMovement ? day(lastMovement.transaction_date) : '—'}</dd></div></dl></section>
-      <div className="wallet-analysis-grid">
-        <article className="ops-chart-panel showcase-chart"><header><div><p className="eyebrow">POLA DOMPET</p><h3>Arus bulanan dompet terpilih</h3></div><span>6 bulan terakhir · {chartRows.length} transaksi eksternal</span></header><div className="ops-chart"><Suspense fallback={<div className="chart-skeleton" />}><FinancialChart kind="monthly" transactions={chartRows} /></Suspense></div></article>
-        {showSourceDetails && <article className="wallet-source-panel"><p className="eyebrow">TRANSPARANSI DATA DEMO</p><h3>Jejak sumber</h3><code>{selected.source_key}</code><dl><div><dt>Transaksi eksternal</dt><dd>{external.length.toLocaleString('id-ID')}</dd></div><div><dt>Masuk eksternal</dt><dd>{external.filter((row) => row.transaction_type === 'Pemasukan').length} · {amount(inflow)}</dd></div><div><dt>Keluar eksternal</dt><dd>{external.filter((row) => row.transaction_type === 'Pengeluaran').length} · {amount(outflow)}</dd></div><div><dt>Transfer internal terbuka</dt><dd>{internal.length} · masuk {amount(internalIn)} · keluar {amount(internalOut)}</dd></div></dl><p>Ringkasan posisi memakai transaksi eksternal. Transfer internal ditampilkan terpisah. Grafik menampilkan enam bulan terakhir. Semuanya berasal dari workspace demo yang sama.</p></article>}
-      </div>
-      <section className="ops-ledger-section"><header><div><p className="eyebrow">RIWAYAT DOMPET</p><h3>Mutasi dompet</h3><p className="ops-ledger-scope">{selected.name} · {scopedVisible.length} hasil</p></div><label className="ops-search"><Search size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari mutasi…" aria-label="Cari mutasi dompet" /></label></header><nav className="movement-filters" aria-label="Filter mutasi">{([['all','Semua'],['external','Eksternal'],['internal','Internal'],['income','Masuk'],['expense','Keluar']] as Array<[MovementScope,string]>).map(([key,label]) => <button type="button" key={key} className={scope === key ? 'active' : ''} onClick={() => setScope(key)}>{label}</button>)}</nav><MovementLedger key={`${selected.name}-${scope}-${query}`} rows={scopedVisible} onOpenProject={onOpenProject} showSourceDetails={showSourceDetails} /></section>
+      <article className="ops-chart-panel showcase-chart"><header><div><p className="eyebrow">POLA DOMPET</p><h3>Arus bulanan dompet terpilih</h3></div><span>6 bulan terakhir · {chartRows.length} transaksi eksternal</span></header><div className="ops-chart"><Suspense fallback={<div className="chart-skeleton" />}><FinancialChart kind="monthly" transactions={chartRows} /></Suspense></div></article>
+      <section className="ops-ledger-section"><header><div><p className="eyebrow">RIWAYAT DOMPET</p><h3>Mutasi dompet</h3><p className="ops-ledger-scope">{selected.name} · {scopedVisible.length} hasil</p></div><label className="ops-search"><Search size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari mutasi…" aria-label="Cari mutasi dompet" /></label></header><nav className="movement-filters" aria-label="Filter mutasi">{([['all','Semua'],['external','Eksternal'],['internal','Internal'],['income','Masuk'],['expense','Keluar']] as Array<[MovementScope,string]>).map(([key,label]) => <button type="button" key={key} className={scope === key ? 'active' : ''} onClick={() => setScope(key)}>{label}</button>)}</nav><MovementLedger key={`${selected.name}-${scope}-${query}`} rows={scopedVisible} onOpenProject={onOpenProject} /></section>
     </>}
+    <article className="wallet-distribution showcase-chart"><header><div><p className="eyebrow">KONSOLIDASI DOMPET</p><h3>Sebaran saldo semua dompet</h3></div><span>Total bersih {amount(wallets.reduce((sum, wallet) => sum + wallet.balance, 0))}</span></header><div className="wallet-distribution-chart"><Suspense fallback={<div className="chart-skeleton" />}><FinancialChart kind="wallets" wallets={wallets} /></Suspense></div></article>
   </section>
 }

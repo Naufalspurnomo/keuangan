@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent,
 import { Plus, Trash2 } from 'lucide-react'
 
 import { useModalDialog } from './CanonicalDebtForms'
+import DeleteConfirmationDialog, { type DeleteConfirmation } from './DeleteConfirmationDialog'
 import ProjectDocumentPreview from './ProjectDocumentPreview'
 import RupiahAmountInput from './RupiahAmountInput'
 import { commercialPolicy, normalizeCommercialLine } from './commercialDocumentPolicy'
@@ -166,7 +167,9 @@ function QuotationEditor({ project, state, busy, onCancel, onSave }: {
 }) {
   const [values, setValues] = useState(state.values)
   const [error, setError] = useState('')
+  const [showCalculationError, setShowCalculationError] = useState(false)
   const [imageProcessing, setImageProcessing] = useState(false)
+  const [deleteConfirmation, setDeleteConfirmation] = useState<DeleteConfirmation | null>(null)
   const policy = commercialPolicy(values.template_key || projectTemplateKey(project))
   const calculation = useMemo(() => {
     try { return { value: calculatedValues(project, values), error: '' } }
@@ -203,6 +206,7 @@ function QuotationEditor({ project, state, busy, onCancel, onSave }: {
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (imageProcessing || busy) return
+    setShowCalculationError(true)
     setError('')
     try {
       if (!values.recipient_name.trim()) throw new Error('Nama penerima wajib diisi.')
@@ -241,7 +245,7 @@ function QuotationEditor({ project, state, busy, onCancel, onSave }: {
         <label>Berlaku sampai<input value={`Ditetapkan ${policy.default_validity_days} hari dari tanggal kirim`} readOnly aria-readonly="true" /></label>
         <label>Gambar Project (PNG/JPEG)<input aria-label="Gambar Project" type="file" accept="image/png,image/jpeg" required={!values.project_image_url} onChange={uploadImage} />{imageProcessing && <small role="status">Memproses gambar…</small>}</label>
       </div>
-      {values.project_image_url && <div className="quotation-image-preview"><img src={values.project_image_url} alt="Pratinjau gambar Project" /><button type="button" onClick={() => field('project_image_url', null)}>Hapus gambar</button></div>}
+      {values.project_image_url && <div className="quotation-image-preview"><img src={values.project_image_url} alt="Pratinjau gambar Project" /><button type="button" onClick={() => setDeleteConfirmation({ title: 'Hapus gambar Project?', description: 'Gambar akan dihapus dari quotation yang sedang diedit.', consequence: 'Unggah gambar lain sebelum menyimpan quotation.', confirmLabel: 'Hapus gambar', onConfirm: () => field('project_image_url', null) })}>Hapus gambar</button></div>}
     </fieldset>
 
     <fieldset disabled={busy}>
@@ -266,7 +270,7 @@ function QuotationEditor({ project, state, busy, onCancel, onSave }: {
           </>}
             <RupiahAmountInput label={`${policy.labels.unit_price} item ${index + 1}`} value={line.unit_price} disabled={busy || imageProcessing} onChange={(amount) => lineField(index, 'unit_price', amount ?? 0)} />
           {policy.pricing_mode !== 'fixed_artwork' && <label>Diskon item {index + 1} (%)<input type="number" min="0" max="100" step="0.01" value={line.discount_percent} onChange={(event) => lineField(index, 'discount_percent', event.target.value)} /></label>}
-          {values.lines.length > 1 && <button type="button" className="icon-button danger" aria-label={`Hapus item ${index + 1}`} onClick={() => setValues((current) => ({ ...current, lines: current.lines.filter((_, lineIndex) => lineIndex !== index) }))}><Trash2 size={17} /></button>}
+          {values.lines.length > 1 && <button type="button" className="icon-button danger" aria-label={`Hapus item ${index + 1}`} onClick={() => setDeleteConfirmation({ title: 'Hapus item quotation?', description: 'Item ini akan dihapus dari quotation yang sedang diedit.', details: [{ label: 'Item', value: line.description.trim() || `Item ${index + 1}` }], consequence: 'Total quotation akan dihitung ulang.', confirmLabel: 'Hapus item', onConfirm: () => setValues((current) => ({ ...current, lines: current.lines.filter((item) => item.id !== line.id) })) })}><Trash2 size={17} /></button>}
         </article>)}
       </div>
       <button type="button" className="icon-button quotation-add-item" aria-label="Tambah item" onClick={() => setValues((current) => ({ ...current, lines: [...current.lines, newLine(project, current.lines.length)] }))}><Plus size={18} /></button>
@@ -286,7 +290,7 @@ function QuotationEditor({ project, state, busy, onCancel, onSave }: {
         <label className="wide">Catatan quotation<textarea value={values.content_notes} onChange={(event) => field('content_notes', event.target.value)} /></label>
       </div>
     </fieldset>
-    {(error || calculation.error) && <p className="document-state-alert" role="alert">{error || calculation.error}</p>}
+    {(error || (showCalculationError && calculation.error)) && <p className="document-state-alert" role="alert">{error || calculation.error}</p>}
     </div>
     <aside className="quotation-summary" aria-label="Ringkasan quotation">
       <div><span className="eyebrow">RINGKASAN NILAI</span><strong>{calculation.value ? IDR.format(calculation.value.totals.total) : '—'}</strong><small>Total quotation</small></div>
@@ -296,12 +300,13 @@ function QuotationEditor({ project, state, busy, onCancel, onSave }: {
         <div><dt>Pajak</dt><dd>{calculation.value ? IDR.format(calculation.value.totals.tax) : '—'}</dd></div>
       </dl>
       <p>Nilai berubah otomatis saat item, diskon, atau pajak diedit.</p>
-      {calculation.value && <div className="quotation-paper-proof"><span className="eyebrow">BUKTI KERTAS · {policy.page_size}</span><ProjectDocumentPreview project={paperProject} document={quotationDraft(project, calculation.value.values)} title="Quotation" /></div>}
     </aside></div>
+    {calculation.value && <section className="quotation-paper-proof" aria-label="Pratinjau quotation"><header><h3>Pratinjau quotation</h3><span>{policy.page_size}</span></header><p>Geser pratinjau untuk melihat seluruh dokumen pada layar kecil.</p><div className="quotation-paper-scroll" role="region" aria-label="Dokumen quotation" tabIndex={0}><ProjectDocumentPreview project={paperProject} document={quotationDraft(project, calculation.value.values)} title="Quotation" /></div></section>}
     <footer className="quotation-actions quotation-save-bar">
       <span>{state.mode === 'revise' ? 'Versi sebelumnya tetap tersimpan.' : 'Simpan draf sebelum mengunduh PDF.'}</span>
-      <div><button type="button" className="secondary" onClick={onCancel} disabled={busy || imageProcessing}>Batal</button><button type="submit" disabled={busy || imageProcessing}>{imageProcessing ? 'Memproses gambar…' : busy ? 'Menyimpan…' : state.mode === 'revise' ? 'Simpan sebagai revisi' : 'Simpan draf'}</button></div>
+      <div><button type="button" className="secondary-button" onClick={onCancel} disabled={busy || imageProcessing}>Batal</button><button type="submit" className="primary-button" disabled={busy || imageProcessing}>{imageProcessing ? 'Memproses gambar…' : busy ? 'Menyimpan…' : state.mode === 'revise' ? 'Simpan sebagai revisi' : 'Simpan draf'}</button></div>
     </footer>
+    {deleteConfirmation && <DeleteConfirmationDialog confirmation={deleteConfirmation} onClose={() => setDeleteConfirmation(null)} />}
   </form>
 }
 
@@ -348,7 +353,7 @@ function DealDialog({ item, busy, onCancel, onConfirm }: {
   </div>
 }
 
-export default function ProjectQuotationPanel({ project, salesOrder, session, api: suppliedApi, onApplied, onNotice, additionalCreateActions }: {
+export default function ProjectQuotationPanel({ project, salesOrder, session, api: suppliedApi, onApplied, onNotice, additionalCreateActions, compactIntro = false }: {
   project: ProjectRecord
   salesOrder?: ProjectDocumentRecord
   session: ProjectDocumentSession
@@ -356,6 +361,7 @@ export default function ProjectQuotationPanel({ project, salesOrder, session, ap
   onApplied: (documentId: string) => void | Promise<void>
   onNotice?: (message: string) => void
   additionalCreateActions?: ReactNode
+  compactIntro?: boolean
 }) {
   const api = useMemo(() => suppliedApi ?? createProjectQuotationApi(), [suppliedApi])
   const [items, setItems] = useState<ProjectQuotation[]>([])
@@ -477,11 +483,11 @@ export default function ProjectQuotationPanel({ project, salesOrder, session, ap
   </section>
 
   return <section className="quotation-panel" aria-labelledby="quotation-title">
-    <header><div><span className="eyebrow">DOKUMEN</span><h3 id="quotation-title">Buat dokumen</h3><p>Quotation dan invoice tidak mencatat kas. Kuitansi memakai transaksi pemasukan yang sudah tercatat.</p></div><div><span className="status-pill">Template {commercialPolicy(projectTemplateKey(project)).template_key.toUpperCase()}</span><button type="button" className="primary-button" onClick={() => setEditor({ mode: 'create', source: null, values: projectValues(project) })} disabled={busy || loading}>Buat quotation</button>{additionalCreateActions}</div></header>
+    <header><div><h3 id="quotation-title">Penawaran & pembayaran</h3>{!compactIntro && <p>Quotation dan invoice tidak mencatat kas. Kuitansi memakai transaksi pemasukan yang sudah tercatat.</p>}</div><div><button type="button" className="primary-button" onClick={() => setEditor({ mode: 'create', source: null, values: projectValues(project) })} disabled={busy || loading || !session.capabilities.documentWrites}>Buat quotation</button>{additionalCreateActions}</div></header>
     {error && <p className="document-state-alert" role="alert">{error} <button type="button" className="secondary" onClick={() => void load()}>Muat ulang</button></p>}
     {notice && <p className="document-state-notice" role="status">{notice}</p>}
 
-    {loading ? <p role="status">Memuat riwayat quotation…</p> : items.length === 0 ? <p className="empty-state">Belum ada quotation. Buat draf terstruktur pertama untuk Project ini.</p> : <div className="quotation-history" aria-label="Riwayat versi quotation">
+    {loading ? <p role="status">Memuat riwayat quotation…</p> : items.length === 0 ? <p className="empty-state">{compactIntro ? 'Belum ada quotation.' : 'Belum ada quotation. Buat draf terstruktur pertama untuk Project ini.'}</p> : <div className="quotation-history" aria-label="Riwayat versi quotation">
       {items.map((item) => <article key={item.id} className={item.status === 'accepted' ? 'accepted' : ''}>
         <div className="quotation-version"><strong>Versi {item.version}</strong><span className={`status-pill status-${item.status}`}>{labels[item.status]}</span></div>
         <div><span>{item.subject || `Quotation ${project.name}`}</span><strong>{IDR.format(item.accepted_snapshot?.amount ?? item.amount)}</strong></div>
@@ -491,11 +497,11 @@ export default function ProjectQuotationPanel({ project, salesOrder, session, ap
           {item.lines?.length && item.project_image_url
             ? <button type="button" className="secondary" aria-label={`Unduh PDF versi ${item.version}`} onClick={() => void download(item)} disabled={busy}>Unduh PDF</button>
             : null}
-          {item.status === 'draft' && <button type="button" className="secondary" aria-label={`Edit versi ${item.version}`} onClick={() => setEditor({ mode: 'edit', source: item, values: valuesFromItem(project, item) })} disabled={busy || Boolean(editor)}>Edit</button>}
-          {(item.status === 'draft' || item.status === 'sent') && <button type="button" className="secondary" aria-label={`Buat revisi versi ${item.version}`} onClick={() => setEditor({ mode: 'revise', source: item, values: valuesFromItem(project, item) })} disabled={busy || Boolean(editor)}>Buat revisi</button>}
-          {item.status === 'draft' && <button type="button" className="secondary" onClick={() => void transition(item, 'sent')} disabled={busy}>Catat sudah dikirim</button>}
-          {item.status === 'sent' && <button type="button" aria-label={`Tandai Deal versi ${item.version}`} onClick={() => setDealItem(item)} disabled={busy}>Tandai Deal</button>}
-          {item.status === 'sent' && <button type="button" className="danger-secondary" onClick={() => { setRejectItem(item); setRejectNote('') }} disabled={busy}>Tandai ditolak</button>}
+          {item.status === 'draft' && <button type="button" className="secondary" aria-label={`Edit versi ${item.version}`} onClick={() => setEditor({ mode: 'edit', source: item, values: valuesFromItem(project, item) })} disabled={busy || Boolean(editor) || !session.capabilities.documentWrites}>Edit</button>}
+          {(item.status === 'draft' || item.status === 'sent') && <button type="button" className="secondary" aria-label={`Buat revisi versi ${item.version}`} onClick={() => setEditor({ mode: 'revise', source: item, values: valuesFromItem(project, item) })} disabled={busy || Boolean(editor) || !session.capabilities.documentWrites}>Buat revisi</button>}
+          {item.status === 'draft' && <button type="button" className="secondary" onClick={() => void transition(item, 'sent')} disabled={busy || !session.capabilities.documentWrites}>Catat sudah dikirim</button>}
+          {item.status === 'sent' && <button type="button" aria-label={`Tandai Deal versi ${item.version}`} onClick={() => setDealItem(item)} disabled={busy || !session.capabilities.documentWrites}>Tandai Deal</button>}
+          {item.status === 'sent' && <button type="button" className="danger-secondary" onClick={() => { setRejectItem(item); setRejectNote('') }} disabled={busy || !session.capabilities.documentWrites}>Tandai ditolak</button>}
         </div>
         {item.status === 'accepted' && item.installment_schedule?.length ? <div className="accepted-schedule"><strong>Jadwal nilai diterima</strong><ul>{item.installment_schedule.map((entry) => <li key={entry.sequence}>{entry.label}: {IDR.format(entry.amount)}</li>)}</ul></div> : null}
       </article>)}

@@ -480,6 +480,8 @@ class DashboardTransactionService:
         message_id: str,
     ) -> dict[str, Any]:
         request = self.validate(payload)
+        if request.admin_fee or request.purchased_by or (request.scope == "project" and (request.category.startswith("Tendon ") or request.category in {"Bahan", "Konsumsi", "Bonus", "Akomodasi", "Alat"})):
+            raise DashboardTransactionUnavailable("Kategori dan pembeli ini memerlukan pencatatan PostgreSQL; data tidak dikirim ke Sheets.")
         sheet_request = self._sheet_request(request)
         claim = self._store.claim(request, actor=actor, message_id=message_id)
         sheet_message_id = self._sheet_message_id(claim)
@@ -712,6 +714,7 @@ class PostgresDashboardTransactionService:
             "evidence": {
                 "company": request.company,
                 "occurred_at_precision": "date",
+                **({"purchased_by": request.purchased_by} if request.purchased_by else {}),
             },
             "actor": {
                 "id": email.strip().casefold(),

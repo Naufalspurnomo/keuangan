@@ -290,7 +290,6 @@ body,
 .type-chip,
 .wallet-chip,
 .health-badge,
-.demo-badge,
 .source-state { border-radius: 6px; }
 
 /* Light mode: a filled color surface always carries white text.
@@ -371,8 +370,7 @@ html[data-theme='light'] .type-chip.income,
 html[data-theme='light'] .health-badge.healthy { border-color: #14735d; background: #14735d; color: #fff; }
 html[data-theme='light'] .type-chip.expense,
 html[data-theme='light'] .health-badge.overdue { border-color: #a83e3a; background: #a83e3a; color: #fff; }
-html[data-theme='light'] .health-badge.watch,
-html[data-theme='light'] .demo-badge { border-color: #8a5500; background: #8a5500; color: #fff; }
+html[data-theme='light'] .health-badge.watch { border-color: #8a5500; background: #8a5500; color: #fff; }
 html[data-theme='light'] .health-badge.completed { border-color: #176574; background: #176574; color: #fff; }
 html[data-theme='light'] .health-badge.unmarked { border-color: #526b76; background: #526b76; color: #fff; }
 

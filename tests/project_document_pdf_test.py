@@ -503,7 +503,7 @@ def test_texturin_surabaya_and_bali_have_distinct_pdf_contracts():
     assert "Pengecatan dilakukan pada bidang tembok/plafon yang siap dicat." not in bali_text
     assert "Pembayaran melalui rekening resmi perusahaan." in bali_text
     bali_validity_y = next(run["y"] for run in bali_runs if run["text"] == "VALID UNTIL")
-    assert bali_validity_y == pytest.approx(bali_height * (1 - (.222 + .046)), abs=.1)
+    assert bali_validity_y == pytest.approx(bali_height * (1 - (.210 + .046)), abs=.1)
 
 
 def test_texturin_two_item_pdf_matches_the_readable_signed_paper_contract():
@@ -610,6 +610,16 @@ def test_hollawall_due_date_is_above_the_table_header():
     due = next(run for run in runs if run["text"] == "DUE DATE")
     height = float(reader(render_project_document_pdf(value)).pages[0].mediabox.height)
     assert due["y"] > height * (1 - .267)
+
+
+def test_texturin_bali_due_date_has_space_above_table_header():
+    value = snapshot(line_count=3)
+    value["project"]["company"] = "texturin-bali"
+    value["document"]["template_key"] = "texturin-bali"
+    pdf = render_project_document_pdf(value)
+    due = next(run for run in visible_text_runs(pdf) if run["text"] == "DUE DATE")
+    height = float(reader(pdf).pages[0].mediabox.height)
+    assert due["y"] >= height * (1 - .258)
 
 
 def test_hojja_number_does_not_overlap_its_label():

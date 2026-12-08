@@ -128,7 +128,7 @@ def dsn():
     apply_financial_migrations(
         selected,
         migrations=migrations[26:],
-        apply_through=32,
+        apply_through=34,
     )
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setenv("PROJECT_COMPLETION_CONSTRAINT_ENABLED", "1")
@@ -201,6 +201,238 @@ def project(
                     (result["project"]["id"],),
                 )
     return result
+
+
+def test_project_referral_roundtrips_without_overwriting_client_company(repository):
+    created = project(repository)["project"]
+    updated = repository.update_project(created["id"], {"referral_name": "Pak Adit"}, expected_version=created["lock_version"], idempotency_key="project-referral-update-001", actor=ACTOR)
+    assert updated["referral_name"] == "Pak Adit"
+    loaded = repository.get_project(created["id"])
+    assert loaded["referral_name"] == "Pak Adit"
+    assert loaded["client_company"] == "PT Client"
+
+
+def test_canonical_fee_postings_roundtrip_and_reverse_on_postgresql(repository, dsn):
+    import psycopg
+    from services.canonical_finance import CanonicalFinanceService
+
+    created_project = project(repository, status="active")["project"]
+    with psycopg.connect(dsn) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT wallet.id, unit.id FROM wallets wallet JOIN wallet_business_units pair ON pair.wallet_id = wallet.id JOIN business_units unit ON unit.id = pair.business_unit_id WHERE wallet.display_name = 'CV HB(101)' ORDER BY unit.code LIMIT 1")
+            wallet_id, unit_id = cursor.fetchone()
+    service = CanonicalFinanceService(PostgresFinancialTransactionRepository(dsn))
+    actor = {"id": "audit", "role": "boss", "channel": "dashboard"}
+    result = service.create_transaction({
+        "idempotency_key": "integration-fee-posting-001", "scope": "project", "project_id": created_project["id"],
+        "wallet_id": str(wallet_id), "business_unit_id": str(unit_id), "transaction_type": "inflow",
+        "amount": 10_000_000, "admin_fee": 1_000_000, "currency": "IDR", "category": "Tendon 3",
+        "description": "Termin uji", "occurred_at": "2026-11-03T08:00:00+07:00", "source": "dashboard", "evidence": {},
+    }, actor=actor)["transaction"]
+    assert sum(p["signed_amount"] for p in result["postings"] if p["account_class"] == "cash") == 9_000_000
+    assert sum(p["signed_amount"] for p in result["postings"] if p["account_class"] == "expense") == 1_000_000
+    reversed_row = service.reverse_transaction(result["id"], {"idempotency_key": "integration-fee-reversal-001", "expected_version": 1, "reason": "Uji reversal"}, actor=actor)["transaction"]
+    assert sorted((p["account_class"], p["signed_amount"]) for p in reversed_row["postings"]) == sorted((p["account_class"], -p["signed_amount"]) for p in result["postings"])
+
+
+def test_material_buyer_correction_roundtrips_on_postgresql(repository, dsn):
+    import psycopg
+    from services.canonical_finance import CanonicalFinanceService
+
+    project_id = project(repository, status="active")["project"]["id"]
+    with psycopg.connect(dsn) as connection:
+        wallet_id, unit_id = connection.execute("SELECT wallet.id, pair.business_unit_id FROM wallets wallet JOIN wallet_business_units pair ON pair.wallet_id = wallet.id WHERE wallet.display_name = 'CV HB(101)' ORDER BY pair.business_unit_id LIMIT 1").fetchone()
+    service = CanonicalFinanceService(PostgresFinancialTransactionRepository(dsn))
+    actor = {"id": "audit", "role": "boss", "channel": "dashboard"}
+    original = service.create_transaction({"idempotency_key": "integration-buyer-create-001", "scope": "project", "project_id": project_id, "wallet_id": str(wallet_id), "business_unit_id": str(unit_id), "transaction_type": "outflow", "amount": 100_000, "currency": "IDR", "category": "Bahan", "description": "Cat", "occurred_at": "2026-11-03T08:00:00+07:00", "source": "dashboard", "evidence": {"purchased_by": "Naufal"}}, actor=actor)["transaction"]
+    corrected = service.correct_transaction(original["id"], {"idempotency_key": "integration-buyer-correct-001", "expected_version": 1, "reason": "Perbaiki nama", "purchased_by": "Adit"}, actor=actor)["transaction"]
+    view = service.get_transaction(original["id"])
+    assert view["effective"]["id"] == corrected["id"]
+    assert view["effective"]["evidence"]["purchased_by"] == "Adit"
+    assert view["history"][0]["evidence"]["purchased_by"] == "Naufal"
+
+
+def test_cash_posting_audit_counts_legacy_fee_errors_without_writing(repository, dsn, monkeypatch):
+    import psycopg
+    import services.canonical_finance as finance
+    from scripts.audit_canonical_cash_postings import audit
+
+    project_id = project(repository, status="active")["project"]["id"]
+    with psycopg.connect(dsn) as connection:
+        wallet_id, unit_id = connection.execute("SELECT wallet.id, pair.business_unit_id FROM wallets wallet JOIN wallet_business_units pair ON pair.wallet_id = wallet.id WHERE wallet.display_name = 'CV HB(101)' ORDER BY pair.business_unit_id LIMIT 1").fetchone()
+    service = finance.CanonicalFinanceService(PostgresFinancialTransactionRepository(dsn))
+    actor = {"id": "audit", "role": "boss", "channel": "dashboard"}
+    values = {"scope": "project", "project_id": project_id, "wallet_id": str(wallet_id), "business_unit_id": str(unit_id), "amount": 100_000, "admin_fee": 5_000, "currency": "IDR", "category": "DP", "description": "Pemasukan uji", "occurred_at": "2026-11-03T08:00:00+07:00", "source": "dashboard", "evidence": {}}
+    current_postings = finance._postings
+    def legacy_postings(**kwargs):
+        kwargs["amount"] += kwargs.pop("admin_fee")
+        return current_postings(**kwargs, admin_fee=0)
+    with monkeypatch.context() as patch:
+        patch.setattr(finance, "_postings", legacy_postings)
+        legacy_inflow = service.create_transaction({**values, "idempotency_key": "audit-legacy-inflow-0001", "transaction_type": "inflow"}, actor=actor)["transaction"]
+        service.create_transaction({**values, "idempotency_key": "audit-legacy-outflow-001", "transaction_type": "outflow"}, actor=actor)
+    revised = service.correct_transaction(legacy_inflow["id"], {"idempotency_key": "audit-legacy-metadata-01", "expected_version": 1, "description": "Keterangan baru", "reason": "Perbaiki keterangan"}, actor=actor)["transaction"]
+    assert sum(p["signed_amount"] for p in revised["postings"] if p["account_class"] == "cash") == 105_000
+    with pytest.raises(finance.FinanceReconciliationRequired):
+        service.correct_transaction(legacy_inflow["id"], {"idempotency_key": "audit-legacy-amount-001", "expected_version": 2, "amount": 110_000, "reason": "Perbaiki nominal"}, actor=actor)
+    normal = service.create_transaction({**values, "idempotency_key": "audit-modern-inflow-0001", "transaction_type": "inflow"}, actor=actor)["transaction"]
+    service.reverse_transaction(normal["id"], {"idempotency_key": "audit-modern-reverse-001", "expected_version": 1, "reason": "Uji"}, actor=actor)
+    with psycopg.connect(dsn) as connection:
+        connection.read_only = True
+        assert audit(connection) == {"finance_authority": "google_sheets", "scope": "canonical_transactions_only", "effective_transactions": 2, "missing_cash_postings": 0, "inflow_cash_mismatches": 1, "outflow_cash_mismatches": 0}
+
+
+def test_canonical_evidence_uses_stable_root_across_corrections(repository, dsn):
+    from services.canonical_finance import CanonicalFinanceService
+
+    first = project(repository, key="canonical-evidence-project-001", status="active")["project"]
+    second = project(repository, key="canonical-evidence-project-002", status="active")["project"]
+    source_key = insert_canonical_income(dsn, first["id"])
+    image = b"\x89PNG\r\n\x1a\n" + b"synthetic-evidence"
+    with pytest.raises(ProjectDocumentConflict):
+        repository.upload_transaction_evidence(second["id"], ledger_source_key=source_key, mime_type="image/png", original_name="nota.png", image_bytes=image, idempotency_key="canonical-evidence-cross-001", actor=ACTOR)
+    uploaded = repository.upload_transaction_evidence(first["id"], ledger_source_key=source_key, mime_type="image/png", original_name="nota.png", image_bytes=image, idempotency_key="canonical-evidence-upload-001", actor=ACTOR)
+    replay = repository.upload_transaction_evidence(first["id"], ledger_source_key="canonical:" + source_key.removeprefix("canonical:").upper(), mime_type="image/png", original_name="nota.png", image_bytes=image, idempotency_key="canonical-evidence-upload-001", actor=ACTOR)
+    assert replay["id"] == uploaded["id"]
+    service = CanonicalFinanceService(PostgresFinancialTransactionRepository(dsn))
+    root_id = source_key.removeprefix("canonical:")
+    actor = {"id": "audit", "role": "boss", "channel": "dashboard"}
+    corrected = service.correct_transaction(root_id, {"idempotency_key": "canonical-evidence-correct-01", "expected_version": 1, "reason": "Perbaiki keterangan", "description": "Termin diperbaiki"}, actor=actor)["transaction"]
+    assert corrected["id"] != root_id
+    assert service.list_effective_transactions()[0]["root_id"] == root_id
+    assert repository.list_transaction_evidence(first["id"])[0]["ledger_source_key"] == source_key
+    assert repository.list_transaction_evidence(first["id"])[0]["id"] == uploaded["id"]
+    repository.update_project(first["id"], {"status": "completed"}, expected_version=first["lock_version"], idempotency_key="canonical-evidence-complete-01", actor=ACTOR)
+    completed_upload = repository.upload_transaction_evidence(first["id"], ledger_source_key=source_key, mime_type="image/png", original_name="nota2.png", image_bytes=image + b"second", idempotency_key="canonical-evidence-upload-002", actor=ACTOR)
+    assert completed_upload["ledger_source_key"] == source_key
+
+
+def test_canonical_project_income_reduces_contract_without_receipt_and_tracks_revisions(repository, dsn):
+    import psycopg
+    from services.canonical_finance import CanonicalFinanceService
+
+    created = project(repository, key="canonical-summary-project-0001")
+    project_id = created["project"]["id"]
+    issue_sales_order(repository, created, 1_000_000, "canonical-summary-so-0001")
+    source_key = insert_canonical_income(dsn, project_id, amount=300_000)
+    with psycopg.connect(dsn) as connection:
+        connection.execute("UPDATE finance_authority_state SET authority='postgresql', activated_at=now(), activated_by='synthetic test', activation_evidence_sha256=%s WHERE singleton=TRUE", ("a" * 64,))
+    before = repository.get_project_payment_summary(project_id)
+    assert before["paid_total"] == 300_000
+    assert before["contract_outstanding"] == 700_000
+    assert before["payment_status"] == "PARTIALLY_PAID"
+    service = CanonicalFinanceService(PostgresFinancialTransactionRepository(dsn))
+    root = source_key.removeprefix("canonical:")
+    actor = {"id": "audit", "role": "boss", "channel": "dashboard"}
+    service.correct_transaction(root, {"idempotency_key": "canonical-summary-correct-01", "expected_version": 1, "reason": "Perbaiki nominal", "amount": 400_000}, actor=actor)
+    corrected = repository.get_project_payment_summary(project_id)
+    assert corrected["paid_total"] == 400_000
+    assert corrected["contract_outstanding"] == 600_000
+    service.reverse_transaction(root, {"idempotency_key": "canonical-summary-reverse-01", "expected_version": 2, "reason": "Transaksi dibatalkan"}, actor=actor)
+    reversed_summary = repository.get_project_payment_summary(project_id)
+    assert reversed_summary["paid_total"] == 0
+    assert reversed_summary["contract_outstanding"] == 1_000_000
+
+
+def test_canonical_receipt_does_not_count_project_income_twice(repository, dsn):
+    import psycopg
+
+    created = project(repository, key="canonical-receipt-summary-project-1")
+    project_id = created["project"]["id"]
+    issue_sales_order(repository, created, 1_000_000, "canonical-receipt-summary-so-1")
+    invoice = issue(repository, invoice_with_total(repository, project_id, "DP", 500_000, "canonical-receipt-summary-invoice-1"), "canonical-receipt-summary-issue-1")
+    source = insert_canonical_income(dsn, project_id, amount=300_000)
+    receipt = ProjectDocumentService(repository).create_receipt(project_id, invoice_id=invoice["id"], allocations=[{"ledger_source_key": source, "amount": 300_000}], values={}, idempotency_key="canonical-receipt-summary-create-1", actor=ACTOR)
+    issue(repository, receipt, "canonical-receipt-summary-receipt-1")
+    with psycopg.connect(dsn) as connection:
+        connection.execute("UPDATE finance_authority_state SET authority='postgresql', activated_at=now(), activated_by='synthetic test', activation_evidence_sha256=%s WHERE singleton=TRUE", ("a" * 64,))
+    summary = repository.get_project_payment_summary(project_id)
+    assert summary["paid_total"] == 300_000
+    assert summary["contract_outstanding"] == 700_000
+    assert summary["unapplied_total"] == 0
+    assert summary["invoices"][0]["paid_total"] == 300_000
+    # A different income must not mask a reversed payment linked to this invoice.
+    insert_canonical_income(dsn, project_id, amount=300_000)
+    from services.canonical_finance import CanonicalFinanceService
+    service = CanonicalFinanceService(PostgresFinancialTransactionRepository(dsn))
+    service.reverse_transaction(source.removeprefix("canonical:"), {"idempotency_key": "canonical-receipt-summary-reverse-1", "expected_version": 1, "reason": "Transaksi dibatalkan"}, actor={"id": "audit", "role": "boss", "channel": "dashboard"})
+    with pytest.raises(ProjectDocumentConflict, match="reconciliation"):
+        repository.get_project_payment_summary(project_id)
+
+
+def test_project_ideal_targets_persist_with_idempotency_and_optimistic_lock(repository):
+    import psycopg
+    created = project(repository, key="ideal-targets-project-0001")
+    project_id = created["project"]["id"]
+    empty = repository.get_project_ideal_targets(project_id)
+    assert empty == {"project_id": project_id, "targets": {"A": {}, "B": {}, "C": {}}, "lock_version": 0}
+    targets = {"A": {"Bahan": "20"}, "B": {"Bahan": "35", "Gaji": ""}, "C": {"Bahan": "40"}}
+    saved = repository.save_project_ideal_targets(project_id, targets, expected_version=0, idempotency_key="ideal-targets-save-0001", actor=ACTOR)
+    assert saved["targets"] == targets
+    assert saved["lock_version"] == 1
+    assert repository.save_project_ideal_targets(project_id, targets, expected_version=0, idempotency_key="ideal-targets-save-0001", actor=ACTOR) == saved
+    with pytest.raises(ProjectDocumentConflict, match="optimistic lock"):
+        repository.save_project_ideal_targets(project_id, targets, expected_version=0, idempotency_key="ideal-targets-stale-0001", actor=ACTOR)
+    updated = repository.save_project_ideal_targets(project_id, {**targets, "A": {"Bahan": "25.5"}}, expected_version=1, idempotency_key="ideal-targets-save-0002", actor=ACTOR)
+    assert updated["lock_version"] == 2
+    assert repository.get_project_ideal_targets(project_id) == updated
+    events = repository.replay_audit(project_id=project_id)
+    assert any(event["event_type"] == "project.ideal_targets_updated" for event in events)
+    with pytest.raises(ValueError):
+        repository.save_project_ideal_targets(project_id, {**targets, "A": {"Bahan": "101"}}, expected_version=2, idempotency_key="ideal-targets-invalid-001", actor=ACTOR)
+    def concurrent_save(index):
+        try:
+            return repository.save_project_ideal_targets(project_id, {**targets, "A": {"Bahan": str(26 + index)}}, expected_version=2, idempotency_key=f"ideal-targets-race-{index:04d}", actor=ACTOR)["lock_version"]
+        except ProjectDocumentConflict:
+            return "conflict"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(concurrent_save, range(2)), key=str) == [3, "conflict"]
+    repository.delete_project(project_id, confirmation="hapus", idempotency_key="ideal-targets-delete-0001", actor=ACTOR)
+    with psycopg.connect(repository._dsn) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM project_ideal_targets WHERE project_id = %s", (project_id,)).fetchone()[0] == 0
+
+
+def test_project_schema_health_detects_missing_ideal_targets_column(dsn):
+    import psycopg
+
+    assert project_document_schema_health(dsn)["ready"] is True
+    with psycopg.connect(dsn, autocommit=True) as connection:
+        connection.execute("ALTER TABLE project_ideal_targets DROP COLUMN targets")
+    assert project_document_schema_health(dsn)["ready"] is False
+
+
+def test_project_schema_health_detects_missing_ideal_target_constraint(dsn):
+    import psycopg
+
+    assert project_document_schema_health(dsn)["ready"] is True
+    with psycopg.connect(dsn, autocommit=True) as connection:
+        connection.execute("ALTER TABLE project_ideal_targets DROP CONSTRAINT project_ideal_targets_targets_check")
+    assert project_document_schema_health(dsn)["ready"] is False
+
+
+def test_ideal_target_api_roundtrips_through_real_postgresql(repository):
+    created = project(repository, key="ideal-api-project-0001")
+    project_id = created["project"]["id"]
+    app = Flask(__name__)
+    app.config.update(TESTING=True, SECRET_KEY="synthetic-secret", DASHBOARD_OWNER_EMAIL="owner@example.com", PROJECT_DOCUMENT_WRITES_ENABLED=True)
+    app.register_blueprint(create_project_document_blueprint(repository))
+    client = app.test_client()
+    with client.session_transaction() as session:
+        session["dashboard_user"] = "owner@example.com"
+        session["dashboard_role"] = "owner"
+        session["dashboard_csrf_token"] = "synthetic-csrf-token"
+    url = f"/api/dashboard/v1/projects/{project_id}/ideal-targets"
+    initial = client.get(url)
+    assert initial.status_code == 200
+    assert initial.get_json()["data"]["targets"] == {"A": {}, "B": {}, "C": {}}
+    targets = {"A": {}, "B": {"Gaji": "15"}, "C": {}}
+    body = {"idempotency_key": "ideal-api-write-0001", "expected_version": 0, "targets": targets}
+    headers = {"X-CSRF-Token": "synthetic-csrf-token", "Idempotency-Key": body["idempotency_key"], "If-Match": '"0"'}
+    saved = client.post(url, headers=headers, json=body)
+    assert saved.status_code == 200
+    assert saved.get_json()["data"]["targets"] == targets
+    assert client.get(url).get_json()["data"]["lock_version"] == 1
+    assert client.post(url, headers=headers, json=body).get_json()["data"] == saved.get_json()["data"]
 
 
 def test_expense_classification_review_and_project_delete(repository, dsn):

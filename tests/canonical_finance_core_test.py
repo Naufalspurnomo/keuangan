@@ -112,7 +112,101 @@ def test_correction_can_change_admin_fee_without_changing_amount():
 
     assert corrected["amount"] == original["amount"]
     assert corrected["admin_fee"] == 2_500
-    assert corrected["postings"][0]["signed_amount"] == original["amount"] + 2_500
+    cash = sum(p["signed_amount"] for p in corrected["postings"] if p["account_class"] == "cash")
+    assert cash == original["amount"] - 2_500
+
+
+def test_material_buyer_can_be_corrected_without_rewriting_history():
+    service, _ = make_service()
+    original = service.create_transaction(payload(transaction_type="outflow", category="Bahan", evidence={"purchased_by": "Naufal"}), actor=ACTOR)["transaction"]
+    correction = {"idempotency_key": "txn-buyer-correction-01", "expected_version": 1, "purchased_by": "Adit", "reason": "Perbaiki nama pembeli"}
+    revised = service.correct_transaction(original["id"], correction, actor=ACTOR)["transaction"]
+    assert revised["evidence"]["purchased_by"] == "Adit"
+    assert service.get_transaction(original["id"])["history"][0]["evidence"]["purchased_by"] == "Naufal"
+    replay = service.correct_transaction(original["id"], correction, actor=ACTOR)
+    assert replay["duplicate"] is True
+
+
+def test_buyer_is_removed_when_category_is_corrected_away_from_material():
+    service, _ = make_service()
+    original = service.create_transaction(payload(transaction_type="outflow", category="Bahan", evidence={"purchased_by": "Naufal"}), actor=ACTOR)["transaction"]
+    revised = service.correct_transaction(original["id"], {"idempotency_key": "txn-category-correction-01", "expected_version": 1, "category": "Gaji", "reason": "Perbaiki kategori"}, actor=ACTOR)["transaction"]
+    assert "purchased_by" not in revised["evidence"]
+
+
+def test_buyer_is_rejected_outside_material_expense():
+    service, _ = make_service()
+    original = service.create_transaction(payload(), actor=ACTOR)["transaction"]
+    with pytest.raises(FinanceValidationError, match="purchased_by"):
+        service.correct_transaction(original["id"], {"idempotency_key": "txn-buyer-invalid-00001", "expected_version": 1, "purchased_by": "Adit", "reason": "Perbaiki nama"}, actor=ACTOR)
+
+
+def test_buyer_can_be_cleared_and_formula_prefix_is_rejected():
+    service, _ = make_service()
+    original = service.create_transaction(payload(transaction_type="outflow", category="Bahan", evidence={"purchased_by": "Naufal"}), actor=ACTOR)["transaction"]
+    with pytest.raises(FinanceValidationError, match="purchased_by"):
+        service.correct_transaction(original["id"], {"idempotency_key": "txn-buyer-formula-0001", "expected_version": 1, "purchased_by": "=1+1", "reason": "Perbaiki nama"}, actor=ACTOR)
+    revised = service.correct_transaction(original["id"], {"idempotency_key": "txn-buyer-clear-00001", "expected_version": 1, "purchased_by": None, "reason": "Hapus nama yang keliru"}, actor=ACTOR)["transaction"]
+    assert "purchased_by" not in revised["evidence"]
+
+
+@pytest.mark.parametrize("direction,expected_cash", [("inflow", 900_000), ("outflow", -1_100_000)])
+def test_admin_fee_is_a_separate_expense_in_balanced_postings(direction, expected_cash):
+    service, _ = make_service()
+    created = service.create_transaction(payload(transaction_type=direction, admin_fee=100_000), actor=ACTOR)["transaction"]
+    postings = created["postings"]
+    assert sum(item["signed_amount"] for item in postings) == 0
+    assert sum(item["signed_amount"] for item in postings if item["account_class"] == "cash") == expected_cash
+    assert sum(item["signed_amount"] for item in postings if item["account_class"] == "expense") == (100_000 if direction == "inflow" else 1_100_000)
+
+
+def test_reversal_negates_the_original_postings_including_legacy_fees():
+    service, repository = make_service()
+    original = service.create_transaction(payload(admin_fee=2500), actor=ACTOR)["transaction"]
+    legacy = repository._records[original["id"]]["postings"]
+    legacy[0]["signed_amount"] = 1_002_500
+    legacy[1]["signed_amount"] = -1_002_500
+    del legacy[2:]
+    reversal = service.reverse_transaction(original["id"], {"idempotency_key": "reverse-legacy-fee-01", "expected_version": 1, "reason": "Koreksi"}, actor=ACTOR)["transaction"]
+    assert sorted((p["account_class"], p["signed_amount"]) for p in reversal["postings"]) == sorted((p["account_class"], -p["signed_amount"]) for p in legacy)
+
+
+def test_metadata_correction_does_not_silently_recalculate_legacy_fee_postings():
+    service, repository = make_service()
+    original = service.create_transaction(payload(admin_fee=2500), actor=ACTOR)["transaction"]
+    legacy = repository._records[original["id"]]["postings"]
+    legacy[0]["signed_amount"] = 1_002_500
+    legacy[1]["signed_amount"] = -1_002_500
+    del legacy[2:]
+    corrected = service.correct_transaction(original["id"], {"idempotency_key": "correct-legacy-notes-001", "expected_version": 1, "description": "Keterangan baru", "reason": "Perbaiki keterangan"}, actor=ACTOR)["transaction"]
+    assert sorted((p["account_class"], p["signed_amount"]) for p in corrected["postings"]) == sorted((p["account_class"], p["signed_amount"]) for p in legacy)
+
+
+def test_monetary_correction_of_inconsistent_legacy_cash_fails_closed():
+    service, repository = make_service()
+    original = service.create_transaction(payload(admin_fee=2500), actor=ACTOR)["transaction"]
+    legacy = repository._records[original["id"]]["postings"]
+    legacy[0]["signed_amount"] = 1_002_500
+    legacy[1]["signed_amount"] = -1_002_500
+    del legacy[2:]
+    with pytest.raises(FinanceConflict, match="cash postings require reconciliation"):
+        service.correct_transaction(original["id"], {"idempotency_key": "correct-legacy-amount-01", "expected_version": 1, "amount": 1_100_000, "reason": "Perbaiki nominal"}, actor=ACTOR)
+    assert service.get_transaction(original["id"])["effective"]["id"] == original["id"]
+
+
+def test_reconciliation_conflict_has_actionable_api_error():
+    from flask import Flask
+    from dashboard_api.canonical_finance_routes import _run
+    from services.canonical_finance import FinanceReconciliationRequired
+
+    def conflict():
+        raise FinanceReconciliationRequired("cash postings require reconciliation")
+
+    with Flask(__name__).app_context():
+        response = _run(conflict)
+        assert response.status_code == 409
+        assert response.get_json()["error"]["code"] == "cash_reconciliation_required"
+        assert "biaya admin" in response.get_json()["error"]["message"]
 
 
 def test_create_and_correction_accept_backdated_business_instants():

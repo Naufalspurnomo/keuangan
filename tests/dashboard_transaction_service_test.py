@@ -758,6 +758,14 @@ def test_postgres_dashboard_owner_session_maps_to_canonical_boss_actor():
     }
 
 
+def test_postgres_dashboard_preserves_material_buyer_in_transaction_evidence():
+    service, gateway, project_id = make_postgres_service()
+    service.record(valid_payload(project=project_id, direction="Pengeluaran", category="Bahan", purchased_by="Naufal"), actor={"email": "boss@example.com", "role": "boss"}, message_id="dashboard-api:buyer")
+    command, _ = gateway.calls[0]
+    assert command["category"] == "Bahan"
+    assert command["evidence"]["purchased_by"] == "Naufal"
+
+
 def test_postgres_dashboard_path_uses_canonical_id_and_never_sheets_shape():
     service, gateway, project_id = make_postgres_service()
 

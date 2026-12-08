@@ -1,7 +1,8 @@
 import { ArrowLeft, Ban, CheckCircle2, Landmark, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 
 import { actionProps, type ActionId } from './actionRegistry'
+import DeleteConfirmationDialog from './DeleteConfirmationDialog'
 import {
   NO_PROJECT_DOCUMENT_WRITES,
   projectStatusLabel,
@@ -13,7 +14,7 @@ import {
 import { visibleProjectStatus } from './projectStatus'
 
 const TABS: Array<{ id: ProjectDetailTab; label: string }> = [
-  { id: 'overview', label: 'Keuangan' },
+  { id: 'overview', label: 'Ringkasan' },
   { id: 'transactions', label: 'Transaksi' },
   { id: 'debts', label: 'Pinjaman' },
   { id: 'presensi', label: 'Presensi' },
@@ -42,6 +43,7 @@ interface ProjectDetailWorkspaceProps {
   overview?: ReactNode
   debts?: ReactNode
   profitability?: ReactNode
+  showProfitabilityInOverview?: boolean
   audit?: ReactNode
   capabilities?: ProjectDocumentCapabilities
   onEdit?: (project: ProjectRecord) => void
@@ -50,6 +52,9 @@ interface ProjectDetailWorkspaceProps {
   onStatusChange?: (status: ProductionProjectStatus) => void
   onDelete?: () => void
   busy?: boolean
+  localReferralName?: string
+  hideClientCompany?: boolean
+  hideProfitabilityTab?: boolean
 }
 
 export default function ProjectDetailWorkspace({
@@ -63,6 +68,7 @@ export default function ProjectDetailWorkspace({
   overview,
   debts,
   profitability,
+  showProfitabilityInOverview = true,
   audit,
   capabilities = NO_PROJECT_DOCUMENT_WRITES,
   onEdit,
@@ -71,23 +77,42 @@ export default function ProjectDetailWorkspace({
   onStatusChange,
   onDelete,
   busy = false,
+  localReferralName,
+  hideClientCompany = false,
+  hideProfitabilityTab = false,
 }: ProjectDetailWorkspaceProps) {
   const project = sourceProject.status === 'planned'
     ? { ...sourceProject, status: visibleProjectStatus(sourceProject.status) }
     : sourceProject
-  const tabs: Array<{ id: ProjectDetailTab; label: string }> = project.status === 'completed'
+  const canSeeProfitability = !hideProfitabilityTab && project.status === 'completed'
+  const tabs: Array<{ id: ProjectDetailTab; label: string }> = canSeeProfitability
     ? [...TABS.slice(0, 2), { id: 'profitability', label: 'Laba Rugi' }, ...TABS.slice(2)]
     : TABS
-  const activeTab: ProjectDetailTab = tab === 'profitability' && project.status === 'completed' ? 'profitability' : tab === 'profitability' ? 'overview' : tab
+  const activeTab: ProjectDetailTab = tab === 'profitability' && !canSeeProfitability ? 'overview' : tab
+  const [verticalTabs, setVerticalTabs] = useState(() => window.matchMedia?.('(min-width: 901px)').matches ?? false)
+  const [confirmCancel, setConfirmCancel] = useState(false)
   const activeTabRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    activeTabRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'center' })
+    const media = window.matchMedia?.('(min-width: 901px)')
+    if (!media) return
+    const update = () => setVerticalTabs(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  useEffect(() => {
+    const active = activeTabRef.current
+    const list = active?.parentElement
+    if (!active || !list) return
+    const left = active.offsetLeft
+    const right = left + active.offsetWidth
+    if (left < list.scrollLeft) list.scrollLeft = left
+    else if (right > list.scrollLeft + list.clientWidth) list.scrollLeft = right - list.clientWidth
   }, [activeTab])
   const handleTabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
     const tabs = [...event.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
     const current = tabs.indexOf(event.currentTarget)
-    const next = event.key === 'ArrowRight' ? (current + 1) % tabs.length
-      : event.key === 'ArrowLeft' ? (current - 1 + tabs.length) % tabs.length
+    const next = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? (current + 1) % tabs.length
+      : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? (current - 1 + tabs.length) % tabs.length
         : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1
     if (next < 0) return
     event.preventDefault()
@@ -98,7 +123,7 @@ export default function ProjectDetailWorkspace({
 
   const panel = activeTab === 'overview' ? <>
     {overview && <section aria-label="Ikhtisar Project">{overview}</section>}
-    {profitability && <section aria-label="Profitabilitas dan arus kas">{profitability}</section>}
+    {showProfitabilityInOverview && profitability && <section aria-label="Profitabilitas dan arus kas">{profitability}</section>}
   </>
     : tab === 'transactions' ? transactions
       : tab === 'debts' ? debts
@@ -109,11 +134,11 @@ export default function ProjectDetailWorkspace({
 
   return <section className="finance-page-stack project-detail-workspace">
     <header className="project-detail-head">
+      <button type="button" className="secondary-button project-detail-back" onClick={onBack}><ArrowLeft size={17} /> Kembali ke Project</button>
       <div className="project-detail-identity">
-        <button type="button" className="secondary-button project-detail-back" onClick={onBack}><ArrowLeft size={17} /> Kembali ke Project</button>
         <div className="project-detail-copy"><p className="eyebrow">PROJECT</p>
           <h1>{project.name}</h1>
-          <p>{project.client_name}{project.client_company ? ` · ${project.client_company}` : ''}</p></div>
+          <p>{project.client_name}{!hideClientCompany && project.client_company ? ` · ${project.client_company}` : ''}{localReferralName ? ` · Kerjasama dengan: ${localReferralName}` : ''}</p></div>
 
       </div>
       <div className="project-lifecycle-actions">
@@ -128,14 +153,12 @@ export default function ProjectDetailWorkspace({
       {capabilities.projectWrites ? <div className="project-lifecycle-actions">
         {project.status === 'active' && <button type="button" className="secondary-button" disabled={busy} onClick={() => onStatusChange?.('completed')} {...actionProps('projects.status-change')}><CheckCircle2 size={16} /> Selesaikan Project</button>}
         {(project.status === 'completed' || project.status === 'cancelled') && <button type="button" className="secondary-button" disabled={busy} onClick={() => onStatusChange?.('active')} {...actionProps('projects.status-change')}><RotateCcw size={16} /> Aktifkan Project</button>}
-        {project.status === 'active' && <button type="button" className="secondary-button danger" disabled={busy} onClick={() => {
-          if (window.confirm(`Batalkan Project ${project.name}? Project dapat diaktifkan kembali nanti.`)) onStatusChange?.('cancelled')
-        }} {...actionProps('projects.status-change')}><Ban size={16} /> Batalkan Project</button>}
+        {project.status === 'active' && <button type="button" className="secondary-button danger" disabled={busy} onClick={() => setConfirmCancel(true)} {...actionProps('projects.status-change')}><Ban size={16} /> Batalkan Project</button>}
         {capabilities.hardDelete && <button type="button" className="secondary-button danger" disabled={busy} onClick={onDelete} {...actionProps('projects.delete')}><Trash2 size={16} /> Hapus Project permanen</button>}
       </div> : <p className="write-disabled-note">Perubahan Project belum diaktifkan.</p>}
     </section>
 
-    <div className="project-detail-tabs" role="tablist" aria-label={`Data ${project.name}`}>
+    <div className="project-detail-tabs" role="tablist" aria-label={`Data ${project.name}`} aria-orientation={verticalTabs ? 'vertical' : 'horizontal'}>
       {tabs.map((item) => <button
         id={`project-${item.id}-tab`}
         ref={activeTab === item.id ? activeTabRef : undefined}
@@ -151,7 +174,9 @@ export default function ProjectDetailWorkspace({
         {...actionProps(TAB_ACTION[item.id])}
       >{item.label}</button>)}
     </div>
+    <p className="project-tabs-hint">Geser tab untuk melihat bagian lainnya <span aria-hidden="true">→</span></p>
     <div id={`project-${activeTab}-panel`} role="tabpanel" aria-labelledby={`project-${activeTab}-tab`} tabIndex={0} className={activeTab === 'transactions' ? 'project-transaction-detail' : undefined}>{panel}</div>
+    {confirmCancel && <DeleteConfirmationDialog confirmation={{ title: 'Batalkan Project?', description: 'Project akan ditandai dibatalkan.', details: [{ label: 'Project', value: project.name }], consequence: 'Project dapat diaktifkan kembali nanti.', confirmLabel: 'Batalkan Project', busyLabel: 'Memproses…', icon: <Ban size={21} aria-hidden="true" />, onConfirm: () => onStatusChange?.('cancelled') }} onClose={() => setConfirmCancel(false)} />}
   </section>
 }
 

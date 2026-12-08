@@ -41,14 +41,16 @@ effective_postings AS (
 ),
 transaction_cash AS (
     SELECT root_id, flow_class,
-           SUM(signed_amount) FILTER (WHERE account_class = 'cash') AS cashflow
+           SUM(signed_amount) FILTER (WHERE account_class = 'cash') AS cashflow,
+           SUM(signed_amount) FILTER (WHERE account_class = 'cash' AND signed_amount > 0) AS cash_in,
+           SUM(-signed_amount) FILTER (WHERE account_class = 'cash' AND signed_amount < 0) AS cash_out
     FROM effective_postings
     GROUP BY root_id, flow_class
 ),
 group_metrics AS (
     SELECT
-        COALESCE(SUM(cashflow) FILTER (WHERE flow_class <> 'internal' AND cashflow > 0), 0)::bigint AS external_inflow,
-        COALESCE(SUM(-cashflow) FILTER (WHERE flow_class <> 'internal' AND cashflow < 0), 0)::bigint AS external_outflow
+        COALESCE(SUM(cash_in) FILTER (WHERE flow_class <> 'internal'), 0)::bigint AS external_inflow,
+        COALESCE(SUM(cash_out) FILTER (WHERE flow_class <> 'internal'), 0)::bigint AS external_outflow
     FROM transaction_cash
 ),
 latest_opening_per_unit AS (

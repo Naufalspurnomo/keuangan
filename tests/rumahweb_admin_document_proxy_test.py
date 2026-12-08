@@ -570,6 +570,29 @@ class RumahwebAdminProjectDocumentProxyTests(unittest.TestCase):
                 self.assertEqual([request["path"] for request in server.received],
                     [f"/api/dashboard/v1/projects/{PROJECT_ID}/expense-classifications"] * 2)
 
+    def test_ideal_targets_routes_preserve_version_and_owner_write_guards(self):
+        targets = {"A": {}, "B": {"Gaji": "10"}, "C": {}}
+        result = {"project_id": PROJECT_ID, "targets": targets, "lock_version": 1}
+        responses = [(200, "application/json", self.success(result)), (200, "application/json", self.success(result))]
+        with self.https_upstream(responses) as (root, cert, server):
+            with self.php_server(ca_bundle=cert) as base:
+                origin = base.removesuffix("/admin/")
+                self.write_config(enabled=True, projects=root + "/projects", documents=root + "/documents", public_origin=origin)
+                session_id, csrf = self.login(base)
+                endpoint = base + "api/documents.php"
+                cookie = self.cookie(session_id)
+                listed = requests.get(endpoint, params={"action": "ideal_targets", "project_id": PROJECT_ID}, headers=cookie, timeout=10)
+                self.assertEqual(listed.status_code, 200, listed.text)
+                self.assertEqual(listed.json()["data"]["targets"], targets)
+                headers = {**cookie, "Origin": origin, "Sec-Fetch-Site": "same-origin", "X-CSRF-Token": csrf, "Idempotency-Key": IDEMPOTENCY_KEY, "If-Match": '"0"'}
+                payload = {"action": "save_ideal_targets", "project_id": PROJECT_ID, "idempotency_key": IDEMPOTENCY_KEY, "expected_version": 0, "targets": targets}
+                saved = requests.post(endpoint, headers=headers, json=payload, timeout=10)
+                self.assertEqual(saved.status_code, 200, saved.text)
+                self.assertEqual(saved.json()["data"]["targets"], targets)
+                self.assertEqual([request["path"] for request in server.received], [f"/api/dashboard/v1/projects/{PROJECT_ID}/ideal-targets"] * 2)
+                self.assertEqual(json.loads(server.received[1]["body"]), {key: value for key, value in payload.items() if key not in {"action", "project_id"}})
+                self.assertEqual(server.received[1]["headers"].get("If-Match"), '"0"')
+
     def test_canva_quotation_proxy_routes_are_exact_and_idempotent(self):
         item = {"id": EVIDENCE_ID, "project_id": PROJECT_ID, "version": 1, "canva_url": "https://canva.com/design/test", "amount": 1_000_000, "status": "draft", "channel": "whatsapp", "negotiation_notes": None, "sent_at": None, "decided_at": None, "created_at": "2026-11-10T00:00:00Z", "updated_at": "2026-11-10T00:00:00Z", "lock_version": 1}
         responses = [

@@ -82,6 +82,8 @@ class FakeTools:
                     "system_identifier": SOURCE_SYSTEM_IDENTIFIER,
                     "database": "hollawall",
                 }) + "\n"
+            if "hollawall-contract:migration-version" in sql:
+                return "032_financial_admin_fee.sql\n"
             if "hollawall-restore-target-identity" in sql:
                 source_target = selected_env.get("PGDATABASE") == "hollawall"
                 return json.dumps({

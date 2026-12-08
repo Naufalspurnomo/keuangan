@@ -28,4 +28,12 @@ describe('canonical report center', () => {
     expect(screen.getByText('Hollawall PostgreSQL canonical ledger')).toBeInTheDocument()
     expect(screen.getByText(/Data sampai 12 Nov 2026/)).toBeInTheDocument()
   })
+
+  it('shows the latest transaction date for demo reports', () => {
+    const workspace = seedDemoFinanceWorkspace()
+    const lastDate = workspace.transactions.map((row) => row.date).sort().at(-1)!
+    render(<ReportsWorkspace workspace={workspace} />)
+    expect(screen.queryByText(/Data sampai belum ada transaksi/)).not.toBeInTheDocument()
+    expect(screen.getByText(new RegExp(`Data sampai .*${lastDate.slice(0, 4)}`))).toBeInTheDocument()
+  })
 })

@@ -38,7 +38,7 @@ CREATE_FIELDS = frozenset(
 )
 CREATE_REQUIRED = CREATE_FIELDS - {"source_reference", "evidence", "admin_fee"}
 CORRECTION_FIELDS = frozenset(
-    {"idempotency_key", "expected_version", "amount", "admin_fee", "description", "category", "occurred_at", "reason"}
+    {"idempotency_key", "expected_version", "amount", "admin_fee", "description", "category", "occurred_at", "purchased_by", "reason"}
 )
 REVERSAL_FIELDS = frozenset({"idempotency_key", "expected_version", "reason"})
 SCOPES = frozenset({"project", "office", "group"})
@@ -54,6 +54,10 @@ class FinanceValidationError(ValueError):
 
 class FinanceConflict(RuntimeError):
     """The command conflicts with immutable or concurrent state."""
+
+
+class FinanceReconciliationRequired(FinanceConflict):
+    """A legacy cash effect cannot safely be recalculated automatically."""
 
 
 class FinanceNotFound(LookupError):
@@ -191,6 +195,7 @@ def _postings(
     wallet_id: str,
     business_unit_id: str,
     amount: int,
+    admin_fee: int,
     transaction_type: str,
     status: str,
 ) -> list[dict[str, Any]]:
@@ -198,7 +203,7 @@ def _postings(
     counter_class = "revenue" if transaction_type == "inflow" else "expense"
     if status == "reversal":
         cash_sign *= -1
-    return [
+    postings = [
         {
             "id": str(uuid.uuid5(uuid.UUID(transaction_id), "cash")),
             "wallet_id": wallet_id,
@@ -216,6 +221,13 @@ def _postings(
             "currency": "IDR",
         },
     ]
+    if admin_fee:
+        fee_sign = -1 if status != "reversal" else 1
+        postings.extend([
+            {"id": str(uuid.uuid5(uuid.UUID(transaction_id), "fee-cash")), "wallet_id": wallet_id, "business_unit_id": business_unit_id, "account_class": "cash", "signed_amount": fee_sign * admin_fee, "currency": "IDR"},
+            {"id": str(uuid.uuid5(uuid.UUID(transaction_id), "fee-expense")), "wallet_id": None, "business_unit_id": None, "account_class": "expense", "signed_amount": -fee_sign * admin_fee, "currency": "IDR"},
+        ])
+    return postings
 
 
 def _serialize(value: Any) -> Any:
@@ -273,7 +285,8 @@ class CanonicalFinanceService:
             transaction_id=transaction_id,
             wallet_id=record["wallet_id"],
             business_unit_id=record["business_unit_id"],
-            amount=record["amount"] + record.get("admin_fee", 0),
+            amount=record["amount"],
+            admin_fee=record.get("admin_fee", 0),
             transaction_type=record["transaction_type"],
             status="posted",
         )
@@ -337,8 +350,8 @@ class CanonicalFinanceService:
             raise FinanceValidationError(f"unknown field(s): {', '.join(unknown)}")
         if missing:
             raise FinanceValidationError(f"missing field(s): {', '.join(missing)}")
-        if not any(field in payload for field in ("amount", "admin_fee", "description", "category", "occurred_at")):
-            _fail("request", "correction must change amount, admin_fee, description, category, or occurred_at")
+        if not any(field in payload for field in ("amount", "admin_fee", "description", "category", "occurred_at", "purchased_by")):
+            _fail("request", "correction must change a transaction field")
 
         target = self._get_latest_record(transaction_id)
         expected_version = _version(payload.get("expected_version"))
@@ -365,16 +378,43 @@ class CanonicalFinanceService:
             corrected["description"] = _text(payload["description"], "description")
         if "category" in payload:
             corrected["category"] = _text(payload["category"], "category", maximum=100)
+        is_material_expense = corrected["scope"] == "project" and corrected["transaction_type"] == "outflow" and str(corrected["category"]).casefold() == "bahan"
+        if "purchased_by" in payload:
+            if not is_material_expense:
+                _fail("purchased_by", "is only valid for project material expenses")
+            buyer = _text(payload["purchased_by"], "purchased_by", maximum=100, optional=True)
+            if buyer and buyer.startswith(("=", "+", "-", "@")):
+                _fail("purchased_by", "must not start with a spreadsheet formula prefix")
+            if buyer:
+                corrected["evidence"]["purchased_by"] = buyer
+            else:
+                corrected["evidence"].pop("purchased_by", None)
+        elif "category" in payload and not is_material_expense:
+            corrected["evidence"].pop("purchased_by", None)
         if "occurred_at" in payload:
             corrected["occurred_at"] = _business_instant(payload["occurred_at"], "occurred_at")
-        corrected["postings"] = _postings(
-            transaction_id=corrected["id"],
-            wallet_id=corrected["wallet_id"],
-            business_unit_id=corrected["business_unit_id"],
-            amount=corrected["amount"] + corrected.get("admin_fee", 0),
-            transaction_type=corrected["transaction_type"],
-            status="posted",
-        )
+        monetary_change = corrected["amount"] != target["amount"] or corrected.get("admin_fee", 0) != target.get("admin_fee", 0)
+        if monetary_change:
+            cash = [posting["signed_amount"] for posting in target["postings"] if posting["account_class"] == "cash"]
+            expected_cash = (target["amount"] if target["transaction_type"] == "inflow" else -target["amount"]) - target.get("admin_fee", 0)
+            if not cash or sum(cash) != expected_cash:
+                raise FinanceReconciliationRequired("cash postings require reconciliation before changing monetary values")
+        if not monetary_change:
+            # Metadata-only corrections must preserve legacy cash effects exactly.
+            corrected["postings"] = [
+                {**posting, "id": str(uuid.uuid5(uuid.UUID(corrected["id"]), str(posting["id"])))}
+                for posting in target["postings"]
+            ]
+        else:
+            corrected["postings"] = _postings(
+                transaction_id=corrected["id"],
+                wallet_id=corrected["wallet_id"],
+                business_unit_id=corrected["business_unit_id"],
+                amount=corrected["amount"],
+                admin_fee=corrected.get("admin_fee", 0),
+                transaction_type=corrected["transaction_type"],
+                status="posted",
+            )
         return self._append(
             corrected,
             _idempotency(payload.get("idempotency_key")),
@@ -418,14 +458,10 @@ class CanonicalFinanceService:
                 },
             }
         )
-        reversal["postings"] = _postings(
-            transaction_id=reversal["id"],
-            wallet_id=reversal["wallet_id"],
-            business_unit_id=reversal["business_unit_id"],
-            amount=reversal["amount"] + reversal.get("admin_fee", 0),
-            transaction_type=reversal["transaction_type"],
-            status="reversal",
-        )
+        reversal["postings"] = [
+            {**posting, "id": str(uuid.uuid5(uuid.UUID(reversal["id"]), str(posting["id"]))), "signed_amount": -posting["signed_amount"]}
+            for posting in target["postings"]
+        ]
         return self._append(
             reversal,
             _idempotency(payload.get("idempotency_key")),
@@ -512,5 +548,5 @@ class CanonicalFinanceService:
         for chain in self._repository.list_chains():
             latest = chain[-1]
             if latest["status"] != "reversal":
-                results.append(_serialize(latest))
+                results.append({**_serialize(latest), "root_id": str(chain[0]["id"])})
         return results

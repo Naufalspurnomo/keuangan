@@ -45,6 +45,22 @@ def assert_invalid(payload: object, message: str) -> None:
         validate(payload)
 
 
+@pytest.mark.parametrize("category", ["DP", "Tendon 1", "Tendon 3", "Tendon 999", "Pelunasan"])
+def test_accepts_current_project_income_categories(category):
+    assert validate(valid_payload(category=category)).category == category
+
+
+@pytest.mark.parametrize("category", ["Bahan", "Gaji", "Konsumsi", "Bonus", "Akomodasi", "Alat"])
+def test_accepts_current_project_expense_categories(category):
+    assert validate(valid_payload(direction="Pengeluaran", category=category)).category == category
+
+
+def test_accepts_buyer_only_for_material_expense():
+    request = validate(valid_payload(direction="Pengeluaran", category="Bahan", purchased_by="Naufal"))
+    assert request.purchased_by == "Naufal"
+    assert_invalid(valid_payload(purchased_by="Naufal"), r"purchased_by:")
+
+
 def test_returns_frozen_canonical_request_and_passes_project_to_validator():
     seen: list[str] = []
     result = validate_transaction_request(

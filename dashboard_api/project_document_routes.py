@@ -23,6 +23,7 @@ from dashboard_api.runtime_capabilities import canonical_finance_lifecycle_ready
 from services.project_document_models import DocumentCalculationError
 from services.project_document_repository import (
     ProjectDocumentConflict,
+    ProjectPaymentReconciliationRequired,
     ProjectDocumentNotFound,
     ProjectDocumentUnavailable,
 )
@@ -345,6 +346,22 @@ def create_project_document_blueprint(repository: Any) -> Blueprint:
     @owner_required
     def get_payment_summary(project_id: UUID):
         return _response(repository.get_project_payment_summary(str(project_id)))
+
+    @blueprint.get("/projects/<uuid:project_id>/ideal-targets")
+    @owner_required
+    def get_project_ideal_targets(project_id: UUID):
+        return _response(repository.get_project_ideal_targets(str(project_id)))
+
+    @blueprint.post("/projects/<uuid:project_id>/ideal-targets")
+    @owner_required
+    def save_project_ideal_targets(project_id: UUID):
+        body, key, version, actor = _write_request(
+            allowed_fields=frozenset({"idempotency_key", "expected_version", "targets"})
+        )
+        return _response(repository.save_project_ideal_targets(
+            str(project_id), _mapping(body.get("targets"), field="targets"),
+            expected_version=version, idempotency_key=key, actor=actor,
+        ))
 
     @blueprint.get("/projects/<uuid:project_id>/expense-classifications")
     @owner_required
@@ -730,6 +747,10 @@ def create_project_document_blueprint(repository: Any) -> Blueprint:
         return _error(
             "project_document_not_found", "Project or document was not found", 404
         )
+
+    @blueprint.errorhandler(ProjectPaymentReconciliationRequired)
+    def project_payment_reconciliation_required(_exception: ProjectPaymentReconciliationRequired):
+        return _error("project_payment_reconciliation_required", "Transaksi pemasukan dan kuitansi tidak cocok. Periksa transaksi serta kuitansi Project sebelum menggunakan ringkasan pembayaran.", 409)
 
     @blueprint.errorhandler(ProjectDocumentConflict)
     def project_document_conflict(exception: ProjectDocumentConflict):

@@ -3,10 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
 import { projectProfitAndLoss, transactionTotal, type FinanceProject, type FinanceTransaction } from './financeWorkspace'
-import type { ExpenseClassification, ProjectDocumentApi, ProjectDocumentSession } from './projectDocumentApi'
+import { paymentSummaryErrorMessage, type ExpenseClassification, type ProjectDocumentApi, type ProjectDocumentSession } from './projectDocumentApi'
 import { createProjectEvidenceApi, type ProjectEvidenceApi, type ProjectTransactionEvidence } from './projectEvidenceApi'
 import type { ProjectPaymentSummary } from './projectDocuments'
 import { visibleProjectStatus } from './projectStatus'
+import { useNotification } from './Notifications'
 
 const IDR = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 })
 const COMPACT = new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 })
@@ -27,7 +28,7 @@ function monthLabel(value: string) {
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleDateString('id-ID', { month: 'short', year: '2-digit', timeZone: 'UTC' })
 }
 
-export default function ProjectProfitabilityWorkspace({ project, rows, api, session, evidenceApi: suppliedEvidenceApi, initialView = 'summary', showProfitability = visibleProjectStatus(project.status) === 'completed' }: {
+export default function ProjectProfitabilityWorkspace({ project, rows, api, session, evidenceApi: suppliedEvidenceApi, initialView = 'summary', showProfitability = visibleProjectStatus(project.status) === 'completed', localReview = false }: {
   project: FinanceProject
   rows: FinanceTransaction[]
   api: ProjectDocumentApi
@@ -35,7 +36,9 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
   evidenceApi?: ProjectEvidenceApi
   initialView?: 'summary' | 'profit' | 'cash'
   showProfitability?: boolean
+  localReview?: boolean
 }) {
+  const notify = useNotification()
   const evidenceApi = useMemo(() => suppliedEvidenceApi ?? createProjectEvidenceApi(), [suppliedEvidenceApi])
   const [summary, setSummary] = useState<ProjectPaymentSummary | null>(null)
   const [evidence, setEvidence] = useState<ProjectTransactionEvidence[]>([])
@@ -64,10 +67,10 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
     try {
       const next = await api.getPaymentSummary(project.id)
       if (request === activeController.current) setSummary(next)
-    } catch {
+    } catch (reason) {
       if (request === activeController.current) {
         setSummary(null)
-        setError('Nilai kontrak dan sisa kontrak belum dapat dimuat.')
+        setError(paymentSummaryErrorMessage(reason, 'Nilai kontrak dan sisa kontrak belum dapat dimuat.'))
       }
     } finally {
       if (request === activeController.current) setLoading(false)
@@ -98,6 +101,7 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
     setClassificationError('')
     try {
       await api.classifyExpense(project.id, row.id, classification, { amount: row.amount, date: row.date, description: row.notes, category: row.category ?? null }).submit(session)
+      if (activeProjectId.current === project.id) notify('Peninjauan jenis pengeluaran tersimpan.', 'success')
       if (activeProjectId.current === project.id) await loadClassifications()
     } catch (reason) {
       if (activeProjectId.current === project.id) setClassificationError(reason instanceof Error ? reason.message : 'Jenis pengeluaran belum dapat disimpan.')
@@ -124,6 +128,7 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
     setEvidenceError('')
     try {
       await evidenceApi.upload(project.id, row.id, file, session)
+      notify('Bukti berhasil diunggah.', 'success')
       await loadEvidence()
     } catch (uploadError) {
       setEvidenceError(uploadError instanceof Error ? uploadError.message : 'Bukti gagal diunggah.')
@@ -141,6 +146,7 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
     setEvidenceError('')
     try {
       await evidenceApi.review(item, status, note, session)
+      notify(status === 'approved' ? 'Bukti disetujui.' : 'Bukti ditolak.', 'success')
       await loadEvidence()
     } catch (reviewError) {
       setEvidenceError(reviewError instanceof Error ? reviewError.message : 'Review bukti gagal.')
@@ -172,23 +178,26 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
 
   const filteredRows = useMemo(() => rows.filter((row) => (!dateFrom || row.date >= dateFrom) && (!dateTo || row.date <= dateTo)), [rows, dateFrom, dateTo])
   const report = useMemo(() => {
-    const pnl = projectProfitAndLoss(project, rows)
+    const pnl = projectProfitAndLoss(project, rows, localReview)
     const salary = sum(rows.filter((row) => row.direction === 'expense' && SALARY.test(`${row.category || ''} ${row.notes}`)))
     const monthly = [...filteredRows.reduce((map, row) => {
       const key = row.date.slice(0, 7)
       const item = map.get(key) || { month: key, income: 0, expense: 0 }
-      item[row.direction] += transactionTotal(row)
+      if (row.direction === 'income') {
+        item.income += row.amount
+        item.expense += row.admin_fee ?? 0
+      } else item.expense += transactionTotal(row)
       map.set(key, item)
       return map
     }, new Map<string, { month: string; income: number; expense: number }>())].map(([, value]) => value).sort((a, b) => a.month.localeCompare(b.month))
     return { ...pnl, salary, monthly }
-  }, [project, rows, filteredRows])
+  }, [project, rows, filteredRows, localReview])
 
   const contract = summary?.contract_total ?? null
   const expenses = rows.filter((row) => row.direction === 'expense')
-  const margin = report.finalized ? report.net : null
+  const margin = report.finalized || localReview ? report.net : null
   const marginPct = contract && margin !== null ? (margin / contract) * 100 : null
-  const financeViews = showProfitability
+  const financeViews = localReview && initialView === 'profit' ? ([['profit', 'Laba Rugi']] as const) : showProfitability
     ? ([['summary', 'Ringkasan'], ['profit', 'Laba Rugi'], ['cash', 'Arus Kas']] as const)
     : ([['summary', 'Ringkasan'], ['cash', 'Arus Kas']] as const)
 
@@ -199,7 +208,7 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
     </header>
     {error && <p role="alert" className="document-state-alert">{error}</p>}
     {classificationError && <p role="alert" className="document-state-alert">{classificationError}</p>}
-    <nav className="project-finance-nav" aria-label="Bagian keuangan proyek">{financeViews.map(([id, label]) => <button type="button" key={id} aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}</nav>
+    {financeViews.length > 1 && <nav className="project-finance-nav" aria-label="Bagian keuangan proyek">{financeViews.map(([id, label]) => <button type="button" key={id} aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}</nav>}
     <div className="project-finance-pane" hidden={view !== 'summary'}>
     <section className="project-profitability-metrics" aria-label={`Ringkasan kas ${project.name}`}>
       <article><small>Nilai kontrak</small><strong>{contract === null ? '—' : IDR.format(contract)}</strong></article>
@@ -211,12 +220,12 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
       <article><small>Arus kas bersih</small><strong className={report.net >= 0 ? 'positive' : 'negative'}>{IDR.format(report.net)}</strong></article>
       <article><small>Perkiraan laba/rugi sementara</small><strong className={margin === null || margin >= 0 ? 'positive' : 'negative'}>{margin === null ? '—' : IDR.format(margin)}</strong>{marginPct !== null && <span>{marginPct.toLocaleString('id-ID', { maximumFractionDigits: 1 })}% dari nilai kontrak</span>}</article>
     </section>
-    <p className="payment-summary-warning">{report.finalized ? 'Laba rugi final berdasarkan seluruh pemasukan dan pengeluaran Project. Transaksi baru tetap memperbarui angka ini secara realtime.' : 'Laba rugi akan tersedia setelah Project dinyatakan selesai.'}</p>
+    <p className="payment-summary-warning">{localReview ? 'Berdasarkan transaksi Project yang tercatat.' : report.finalized ? 'Laba rugi final berdasarkan seluruh pemasukan dan pengeluaran Project. Transaksi baru tetap memperbarui angka ini secara realtime.' : 'Laba rugi akan tersedia setelah Project dinyatakan selesai.'}</p>
     </div>
     <div className="project-finance-pane" hidden={view !== 'profit'}>
     <section id="project-finance-profit" className="project-cost-breakdown" aria-label="Laba rugi proyek">
-      <h3>{report.finalized ? 'Laba Rugi Final' : 'Laba Rugi'}</h3>
-      {!report.finalized ? <p>Laporan muncul otomatis setelah Project berstatus Selesai.</p> : <>
+      <h3>{report.finalized && !localReview ? 'Laba Rugi Final' : 'Laba Rugi'}</h3>
+      {!report.finalized && !localReview ? <p>Laporan muncul otomatis setelah Project berstatus Selesai.</p> : <>
         <div className="project-profitability-metrics">
           <article><small>Total pemasukan</small><strong className="positive">{IDR.format(report.income)}</strong></article>
           <article><small>Total pengeluaran</small><strong className="negative">{IDR.format(report.expense)}</strong></article>
@@ -224,7 +233,7 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
           <article><small>Potongan investor</small><strong>{report.investorRate ? IDR.format(report.investorShare) : 'Tidak berlaku'}</strong><span>{report.investorRate ? '5% · Holla / Texturin Surabaya' : 'Perusahaan lain'}</span></article>
           <article><small>Laba bersih</small><strong className={(report.netAfterInvestor ?? 0) >= 0 ? 'positive' : 'negative'}>{IDR.format(report.netAfterInvestor ?? report.net)}</strong></article>
         </div>
-        <p className="payment-summary-warning">Rumus: pemasukan − seluruh pengeluaran. Transaksi baru setelah Project selesai tetap masuk realtime.</p>
+        <p className="payment-summary-warning">{localReview ? 'Berdasarkan transaksi Project yang tercatat.' : 'Rumus: pemasukan − seluruh pengeluaran. Transaksi baru setelah Project selesai tetap masuk realtime.'}</p>
       </>}
     </section>
     </div>
@@ -252,7 +261,7 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
         const item = evidenceBySource.get(row.id)
         return <article key={row.id}>
           <ScanLine size={16} />
-          <div><strong>{row.notes || row.category || 'Transaksi Project'}</strong><span>{evidenceLabel(row)}{row.recorded_by ? ` · ${row.recorded_by}` : ''}</span>{item && <span>SHA-256 {item.sha256.slice(0, 12)}… · {item.review_status === 'pending' ? 'Menunggu review' : item.review_status === 'approved' ? 'Disetujui' : 'Ditolak'}</span>}</div>
+          <div><strong>{row.notes || row.category || 'Transaksi Project'}</strong><span>{evidenceLabel(row)}{row.recorded_by ? ` · ${row.recorded_by}` : ''}</span>{item && <span>SHA-256 {item.sha256.slice(0, 12)}… · {item.review_status === 'pending' ? 'Menunggu review' : item.review_status === 'approved' ? 'Disetujui' : 'Ditolak'}</span>}{localReview && row.direction === 'expense' && <div className="local-expense-review" role="group" aria-label={`Peninjauan pengeluaran ${row.notes}`}><span>Peninjauan lokal · tidak mengubah perhitungan</span>{(['project_cost', 'non_cost'] as const).map((kind) => <button key={kind} type="button" disabled={classifying === row.id} aria-pressed={classifications?.some((entry) => entry.source_key === row.id && entry.classification === kind && entry.amount === row.amount && entry.date === row.date && entry.description === row.notes && entry.category === (row.category ?? null)) ?? false} onClick={() => void classify(row, kind)}>{kind === 'project_cost' ? 'Biaya Project' : 'Bukan biaya'}</button>)}</div>}</div>
           <b className={row.direction === 'income' ? 'positive' : 'negative'}>{row.direction === 'income' ? '+' : '−'}{IDR.format(row.amount)}</b>
           <div className="project-evidence-actions">
             {item ? <>

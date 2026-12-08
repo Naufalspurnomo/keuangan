@@ -131,6 +131,7 @@ def build_canonical_dashboard_snapshot(
 
     transactions: list[dict[str, Any]] = []
     project_totals: defaultdict[str, int] = defaultdict(int)
+    project_cash_reconciled: defaultdict[str, bool] = defaultdict(lambda: True)
     operating_inflow = 0
     operating_outflow = 0
     data_instants: list[datetime] = []
@@ -157,10 +158,8 @@ def build_canonical_dashboard_snapshot(
         internal = scope == "internal" or record.get("flow_class") == "internal"
         cash_delta = sum(int(posting["signed_amount"]) for posting in cash_postings)
         if not internal:
-            if cash_delta > 0:
-                operating_inflow += cash_delta
-            elif cash_delta < 0:
-                operating_outflow += -cash_delta
+            operating_inflow += sum(max(int(posting["signed_amount"]), 0) for posting in cash_postings)
+            operating_outflow += sum(max(-int(posting["signed_amount"]), 0) for posting in cash_postings)
 
         occurred_at = _instant(record["occurred_at"])
         data_instants.append(occurred_at)
@@ -176,13 +175,27 @@ def build_canonical_dashboard_snapshot(
             raise ValueError("canonical transaction references an unknown project")
         if project_id:
             project_totals[project_id] += cash_delta
+            expected_cash = (int(record["amount"]) if record.get("transaction_type") == "inflow" else -int(record["amount"])) - int(record.get("admin_fee") or 0)
+            identities = {(str(posting.get("wallet_id") or ""), str(posting.get("business_unit_id") or "")) for posting in cash_postings}
+            valid_cash = (
+                scope == "project" and not internal
+                and record.get("transaction_type") in {"inflow", "outflow"}
+                and bool(cash_postings) and len(identities) == 1
+                and all(wallet and unit for wallet, unit in identities)
+                and cash_delta == expected_cash
+            )
+            project_cash_reconciled[project_id] = project_cash_reconciled[project_id] and valid_cash
+
+        root_id = record.get("root_id")
+        if root_id is None and not chain[0].get("revision_of_id") and not chain[0].get("reversal_of_id"):
+            root_id = chain[0]["id"]
 
         transactions.append(
             {
                 "id": len(transactions) + 1,
                 "source_key": f"postgresql:transaction:{record['id']}:v{record['version']}",
                 "transaction_date": occurred_at.astimezone(BUSINESS_TIMEZONE).date().isoformat(),
-                "transaction_type": "Pemasukan" if cash_delta > 0 else "Pengeluaran",
+                "transaction_type": "Pemasukan" if record.get("transaction_type") == "inflow" else "Pengeluaran",
                 "amount": int(record["amount"]),
                 "admin_fee": int(record.get("admin_fee") or 0),
                 "wallet": wallets_by_id.get(wallet_id, ""),
@@ -190,11 +203,13 @@ def build_canonical_dashboard_snapshot(
                 "project": project.get("name") if project else None,
                 "project_id": project_id,
                 "canonical_transaction_id": str(record["id"]),
+                "canonical_transaction_root_id": str(root_id) if root_id else None,
                 "transaction_version": int(record["version"]),
                 "project_raw": project.get("name") if project else None,
                 "scope": "internal_transfer" if internal else scope,
                 "office_category": record.get("category") if scope == "office" else None,
                 "category": record.get("category"),
+                "purchased_by": (record.get("evidence") or {}).get("purchased_by"),
                 "recorded_by": (record.get("actor") or {}).get("email")
                 or (record.get("actor") or {}).get("id"),
                 "input_source": record.get("source"),
@@ -274,6 +289,7 @@ def build_canonical_dashboard_snapshot(
                 "project_id": project_id,
                 "portfolio": str(project.get("company") or "Belum ditandai"),
                 "net_cashflow": project_totals[project_id],
+                "cash_postings_reconciled": project_cash_reconciled[project_id],
                 "transaction_count": len(project_transactions),
                 "first_activity_on": min(activity_dates) if activity_dates else None,
                 "last_activity_on": max(activity_dates) if activity_dates else None,
