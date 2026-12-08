@@ -36,6 +36,7 @@ import argparse
 import json
 import os
 import sys
+import urllib.parse
 import urllib.request
 import uuid
 from typing import Any, Iterable
@@ -52,8 +53,11 @@ def _dsn() -> str:
 
 
 def _load_snapshot(url: str, token: str) -> dict[str, Any]:
+    scheme = urllib.parse.urlsplit(url).scheme.lower()
+    if scheme != "https":
+        raise SystemExit(f"snapshot-url must be https, got {scheme or 'none'}")
     request = urllib.request.Request(url, headers={"X-Hollawall-Proxy-Token": token})
-    with urllib.request.urlopen(request, timeout=120) as response:
+    with urllib.request.urlopen(request, timeout=120) as response:  # nosec B310 -- https enforced above
         return json.load(response)
 
 
