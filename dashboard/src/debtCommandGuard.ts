@@ -14,4 +14,3 @@ export class DebtCommandGuard extends PendingWriteGuard {
     super('debt', storage)
   }
 }
-

@@ -253,6 +253,15 @@ class DashboardVisualAcceptanceTests(unittest.TestCase):
                 }),
             ),
         )
+        context.route(
+            "**/admin/api/evidence.php**",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({"api_version": "dashboard.v1", "data": {"items": []}}),
+            ),
+        )
+
         context.route("**/favicon.ico", lambda route: route.fulfill(status=204, body=""))
         page = context.new_page()
         console_errors = []
@@ -602,6 +611,14 @@ class DashboardVisualAcceptanceTests(unittest.TestCase):
 
         page.locator(".sidebar nav button").filter(has_text="Project").click()
         page.locator(".project-command-center").wait_for()
+        company_tabs = page.locator(".project-market-company-tabs button")
+        for index in range(1, company_tabs.count()):
+            company_tabs.nth(index).click()
+            try:
+                page.locator(".project-market-candle").first.wait_for(timeout=4_000)
+                break
+            except Exception:
+                continue
         titles = page.locator(".project-market-candle").evaluate_all("elements => elements.map(element => element.title)")
         self.assertTrue(titles)
         self.assertTrue(all(title and "mulai" in title and "umur" in title for title in titles))

@@ -686,7 +686,7 @@ html[data-theme] .business-mode-switch {
 }
 html[data-theme] .business-mode-switch button {
   position: relative;
-  min-height: 42px;
+  min-height: 44px;
   padding: 0 2px;
   border: 0;
   border-radius: 0;

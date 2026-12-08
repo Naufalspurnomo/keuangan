@@ -238,4 +238,3 @@ export function discardPendingWrite(scope: string, storage?: PendingWriteStorage
   store.removeItem(`${STORAGE_PREFIX}${scope}`)
   emit()
 }
-
