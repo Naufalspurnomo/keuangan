@@ -199,7 +199,10 @@ def build_canonical_dashboard_snapshot(
                 "amount": int(record["amount"]),
                 "admin_fee": int(record.get("admin_fee") or 0),
                 "wallet": wallets_by_id.get(wallet_id, ""),
-                "company": units_by_id.get(unit_id, ""),
+                # The cash posting's business unit carries the wallet label in the
+                # canonical registry, so project attribution comes from the project
+                # record itself. Falls back to the registry label for office rows.
+                "company": str(project.get("company") or "") if project else units_by_id.get(unit_id, ""),
                 "project": project.get("name") if project else None,
                 "project_id": project_id,
                 "canonical_transaction_id": str(record["id"]),
