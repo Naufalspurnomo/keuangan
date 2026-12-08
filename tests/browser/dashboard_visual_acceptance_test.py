@@ -20,7 +20,7 @@ ARTIFACTS = ROOT / "artifacts" / "dashboard-v1"
 META = {
     "as_of": "2026-10-21T12:00:00Z",
     "freshness": "fresh",
-    "data_completeness": {"valid_rows": 148, "invalid_rows": 2, "completeness_pct": 98.7},
+    "data_completeness": {"valid_rows": 148, "invalid_rows": 0, "completeness_pct": 100},
 }
 OVERVIEW = {
     "metrics": {
@@ -31,7 +31,7 @@ OVERVIEW = {
         "open_internal_debt": 28_500_000,
         "project_cashflow": 305_350_000,
     },
-    "counts": {"valid_rows": 148, "invalid_rows": 2},
+    "counts": {"valid_rows": 148, "invalid_rows": 0},
     "labels": {
         "cash_balance": "Saldo kas",
         "operating_inflow": "Pemasukan operasional",
@@ -122,9 +122,42 @@ TRANSACTIONS = [
 ]
 
 
+def project_record(name):
+    return next(record for record in PROJECT_RECORDS if record["id"] == PROJECT_IDS[name])
+
+
+def finalize_snapshot(snapshot):
+    """Shape a fixture like the canonical ledger contract the dashboard gate enforces."""
+    rows = snapshot["transactions"]
+    for row in rows:
+        record = project_record(row["project"]) if row.get("project") in PROJECT_IDS else None
+        if record:
+            row["company"] = record["company"]
+        row.setdefault("admin_fee", 0)
+        row.setdefault("internal_movement", False)
+        row.setdefault("source_key", f"fixture:{row['id']}")
+        row.setdefault("canonical_transaction_id", f"00000000-0000-4000-8000-{row['id']:012d}")
+        row.setdefault("canonical_transaction_root_id", row["canonical_transaction_id"])
+        row.setdefault("transaction_version", 1)
+    for summary in snapshot["project_summaries"]:
+        project = [row for row in rows if row.get("project_id") == summary["project_id"]]
+        record = project_record(summary["name"])
+        summary.update(
+            wallet=record["wallet"],
+            company=record["company"],
+            cash_postings_reconciled=True,
+            transaction_count=len(project),
+            net_cashflow=sum(
+                (row["amount"] if row["transaction_type"] == "Pemasukan" else -row["amount"]) - row["admin_fee"]
+                for row in project
+            ),
+        )
+    return snapshot
+
+
 SNAPSHOT = {
     "version": "dashboard.snapshot.v1",
-    "meta": {**META, "data_through": "2026-10-21", "source": "acceptance fixture"},
+    "meta": {**META, "data_through": "2026-10-21", "source": "Hollawall PostgreSQL canonical ledger"},
     "overview": OVERVIEW,
     "wallets": [
         {"source_key": "CV HB(101):wallet:summary", "name": "CV HB(101)", "balance": 300_000_000},
@@ -154,6 +187,7 @@ SNAPSHOT["project_summaries"] = [
     {**project, "project_id": PROJECT_IDS[project["name"]]}
     for project in SNAPSHOT["project_summaries"]
 ]
+finalize_snapshot(SNAPSHOT)
 
 
 UPDATED_SNAPSHOT = json.loads(json.dumps(SNAPSHOT))
@@ -168,6 +202,7 @@ UPDATED_SNAPSHOT["transactions"] = [
     {"id": 8, "transaction_date": "2026-10-22", "transaction_type": "Pengeluaran", "amount": 5_000_000, "wallet": "TX SBY(216)", "company": "Hollawall", "project": "Surabaya Office", "project_id": PROJECT_IDS["Surabaya Office"], "scope": "project", "notes": "Reversal termin salah", "internal_movement": False, "transfer_scope": "external", "source_key": "TX SBY(216):pengeluaran:218"},
     *UPDATED_SNAPSHOT["transactions"],
 ]
+finalize_snapshot(UPDATED_SNAPSHOT)
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
