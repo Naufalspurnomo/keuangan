@@ -112,6 +112,19 @@ describe('projectAsOf', () => {
     }
   })
 
+  it('renders project registry actions as icons when the icon action mode is enabled', () => {
+    const workspace = seedFinanceWorkspace()
+    const active = workspace.projects.find((project) => project.status === 'active' && project.started_on.startsWith('2026'))!
+    render(createElement(ProjectCommandCenter, { workspace, onAdd: vi.fn(), onEdit: vi.fn(), onComplete: vi.fn(), onQuickComplete: vi.fn(), onDelete: vi.fn(), onOpen: vi.fn(), iconActions: true }))
+
+    const row = screen.getByRole('button', { name: `Buka Project ${active.name}` }).closest('article') as HTMLElement
+    expect(row.querySelector('.row-action-label')).toBeNull()
+    expect(row.querySelector('[aria-label="Selesaikan ' + active.name + '"]')?.getAttribute('title')).toBe('Selesaikan Project')
+    expect(row.querySelector('[aria-label="Ubah ' + active.name + '"]')?.getAttribute('title')).toBe('Ubah Project')
+    expect(row.querySelector('[aria-label="Hapus ' + active.name + '"]')?.getAttribute('title')).toBe('Hapus Project')
+    expect(row.querySelectorAll('.row-actions svg')).toHaveLength(3)
+  })
+
   it('shows legacy planned records as active and keeps planned out of the status filter', () => {
     const workspace = seedFinanceWorkspace()
     const active = workspace.projects.find((project) => project.status === 'active' && project.started_on.startsWith('2026'))!

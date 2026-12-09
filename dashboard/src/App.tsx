@@ -801,6 +801,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
               readOnly={!projectCapabilities.hardDelete}
               canAdd={projectCapabilities.projectWrites}
               destructiveActionLabel="Hapus permanen"
+              iconActions
               busy={projectBusy}
               headerAction={readOnly ? <div className="project-registry-refresh"><button type="button" className="secondary-button" onClick={() => void loadProductionProjects()} disabled={projectDataLoading} aria-label="Muat ulang Project"><RefreshCw size={16} /> {projectDataLoading ? 'Memuat Project…' : 'Muat ulang Project'}</button>{projectApiError && projectApiAvailable && <span role="alert">Pembaruan Project gagal: {projectApiError}. Registry terakhir tetap ditampilkan sebagai data lama, bukan sumber terbaru yang otoritatif.</span>}</div> : undefined}
             />
