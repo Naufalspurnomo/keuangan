@@ -114,6 +114,15 @@ def test_autorun_gate_is_fail_closed() -> None:
     with patch.dict("os.environ", {}, clear=True):
         assert run_if_enabled()["status"] == "disabled"
     with patch.dict("os.environ", {"FINANCE_REPAIR_INFLOW_FEE_AUTORUN": "1"}, clear=True):
+        assert run_if_enabled()["status"] == "non_koyeb_noop"
+    with patch.dict(
+        "os.environ",
+        {
+            "FINANCE_REPAIR_INFLOW_FEE_AUTORUN": "1",
+            "KOYEB_GIT_SHA": "a" * 40,
+        },
+        clear=True,
+    ):
         with pytest.raises(RuntimeError, match="database DSN"):
             run_if_enabled()
     with patch.dict(
@@ -121,7 +130,7 @@ def test_autorun_gate_is_fail_closed() -> None:
         {
             "FINANCE_REPAIR_INFLOW_FEE_AUTORUN": "1",
             "DATABASE_URL": "postgresql://isolated-test/db",
-            "RELEASE_SHA": "invalid",
+            "KOYEB_GIT_SHA": "invalid",
         },
         clear=True,
     ):

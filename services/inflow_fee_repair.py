@@ -252,6 +252,10 @@ def run_database_repair(dsn: str) -> dict[str, Any]:
 def run_if_enabled() -> dict[str, Any]:
     if not _enabled("FINANCE_REPAIR_INFLOW_FEE_AUTORUN"):
         return {"status": "disabled", "repair": "inflow_fee_cash_sign"}
+    # The image is also exercised against disposable CI databases. Koyeb injects
+    # KOYEB_GIT_SHA; its absence makes the one-time production repair a no-op.
+    if not str(os.getenv("KOYEB_GIT_SHA") or "").strip():
+        return {"status": "non_koyeb_noop", "repair": "inflow_fee_cash_sign"}
     dsn = _dsn()
     if not dsn:
         raise RuntimeError("inflow fee repair requires a database DSN")
