@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import hashlib
 import json
 import threading
@@ -128,12 +127,12 @@ SNAPSHOT_CACHE_SECONDS = 5
 class _SnapshotCache:
     """Short-lived in-process cache for the canonical snapshot.
 
-    Rebuilding the snapshot (4 separate DB connections + full aggregation)
-    costs seconds; clients poll this endpoint on every focus/visibility
-    change and after every mutation, so an unchanged snapshot is served
-    from memory within a 5-second window. The payload is immutable:
-    requests only ever receive deep copies, so callers cannot corrupt
-    the cached entry. ETag/304 still applies via _respond().
+    Rebuilding the snapshot (4 separate DB reads + full aggregation) costs
+    seconds; clients poll this endpoint on every focus/visibility change and
+    after every mutation, so an unchanged snapshot is served from memory
+    within a 5-second window. Concurrent misses share one rebuild instead of
+    each starting their own and exhausting the connection pool. ETag/304
+    still applies via _respond_cached().
     """
 
     def __init__(self, seconds: float = SNAPSHOT_CACHE_SECONDS) -> None:
@@ -143,6 +142,8 @@ class _SnapshotCache:
         self._etag = ""
         self._body = b""
         self._expires_at = 0.0
+        self._rebuilding = False
+        self._rebuild_done = threading.Condition(self._lock)
 
     def get(self):
         with self._lock:
@@ -150,12 +151,37 @@ class _SnapshotCache:
                 return self._etag, self._body
         return None, None
 
-    def put(self, payload: dict[str, Any], etag: str, body: bytes) -> None:
-        with self._lock:
-            self._payload = copy.deepcopy(payload)
-            self._etag = etag
-            self._body = body
-            self._expires_at = time.monotonic() + self._seconds
+    def rebuild(self, loader):
+        """Return (etag, body), rebuilding at most once across concurrent callers.
+
+        ``loader`` runs outside the cache lock and returns ``(etag, body)``;
+        it is responsible for any request-context work (serialization).
+        """
+        cached = self.get()
+        if cached[0] is not None:
+            return cached
+        with self._rebuild_done:
+            if self._payload is not None and time.monotonic() < self._expires_at:
+                return self._etag, self._body
+            if self._rebuilding:
+                self._rebuild_done.wait_for(lambda: not self._rebuilding, timeout=120)
+                return self._etag, self._body
+            self._rebuilding = True
+        try:
+            etag, body = loader()
+            with self._rebuild_done:
+                self._payload = {"cached": True}
+                self._etag = etag
+                self._body = body
+                self._expires_at = time.monotonic() + self._seconds
+                self._rebuilding = False
+                self._rebuild_done.notify_all()
+            return etag, body
+        except BaseException:
+            with self._rebuild_done:
+                self._rebuilding = False
+                self._rebuild_done.notify_all()
+            raise
 
     def clear(self) -> None:
         with self._lock:
@@ -204,9 +230,10 @@ def create_dashboard_blueprint(
     project_uuid_name: Any | None = None,
     transaction_service: Any | None = None,
     snapshot_loader: Any | None = None,
+    snapshot_cache: _SnapshotCache | None = None,
 ) -> Blueprint:
     blueprint = Blueprint("dashboard_api", __name__, url_prefix="/api/dashboard/v1")
-    _snapshot_cache = _SnapshotCache()
+    _snapshot_cache = snapshot_cache if snapshot_cache is not None else _SnapshotCache()
 
     def write_error(code: str, message: str, status: int):
         response = jsonify({"error": {"code": code, "message": message}})
@@ -366,23 +393,25 @@ def create_dashboard_blueprint(
     @blueprint.get("/snapshot")
     @owner_required
     def snapshot():
-        etag, body = _snapshot_cache.get()
-        if etag is not None and body is not None:
-            return _respond_cached(etag, body)
-        try:
+        def load():
             payload = (
                 snapshot_loader()
                 if snapshot_loader is not None
                 else live_source.load_live_snapshot()
             )
+            return _make_etag(payload), jsonify(_json_safe(payload)).get_data()
+
+        try:
+            etag, body = _snapshot_cache.rebuild(load)
         except Exception:
             return jsonify(
                 {"error": {"code": "source_unavailable", "message": "Dashboard source temporarily unavailable"}}
             ), 503
-        fresh_etag = _make_etag(payload)
-        fresh_body = jsonify(_json_safe(payload)).get_data()
-        _snapshot_cache.put(payload, fresh_etag, fresh_body)
-        return _respond(payload)
+        if etag is None or body is None:
+            return jsonify(
+                {"error": {"code": "source_unavailable", "message": "Dashboard source temporarily unavailable"}}
+            ), 503
+        return _respond_cached(etag, body)
 
     @blueprint.get("/<view>")
     @owner_required

@@ -6,7 +6,7 @@ import os
 from datetime import timedelta
 from typing import Any, Optional
 
-from flask import Flask
+from flask import Flask, request
 
 from config.wallets import normalize_wallet_company_pair
 from dashboard_api.repository import DashboardRepository
@@ -90,6 +90,20 @@ def register_dashboard(
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
     app.config["SESSION_COOKIE_NAME"] = "hollawall_owner_session"
+
+    from dashboard_api.routes import _SnapshotCache
+
+    snapshot_cache = _SnapshotCache()
+    app.extensions["snapshot_cache"] = snapshot_cache
+
+    @app.after_request
+    def invalidate_snapshot_cache_after_mutation(response):
+        # Any committed finance mutation (project/debt/transaction/canonical
+        # write) makes the cached snapshot read model stale. The dashboard
+        # reads the snapshot back immediately after a write, so serve fresh.
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"} and response.status_code < 400:
+            snapshot_cache.clear()
+        return response
 
     dsn = str(os.getenv("STATE_DATABASE_URL") or os.getenv("DATABASE_URL") or "").strip()
     pool = None
@@ -248,12 +262,28 @@ def register_dashboard(
         )
 
         def load_canonical_snapshot():
-            effective = canonical_transaction_service.list_effective_transactions()
+            # Four independent reads; the pool gives each its own connection.
+            # Run them concurrently so wall time is the slowest read, not the sum.
+            from concurrent.futures import ThreadPoolExecutor
+
+            with ThreadPoolExecutor(max_workers=4) as executor:
+                effective_future = executor.submit(
+                    canonical_transaction_service.list_effective_transactions
+                )
+                projects_future = executor.submit(
+                    selected_project_documents.list_projects
+                )
+                debts_future = executor.submit(canonical_debt_service.list_debts)
+                registry_future = executor.submit(dashboard_source.registry)
+                effective = effective_future.result()
+                projects = projects_future.result()
+                debts = debts_future.result()
+                registry = registry_future.result()
             return build_canonical_dashboard_snapshot(
                 transaction_chains=[[record] for record in effective],
-                projects=selected_project_documents.list_projects(),
-                debts=canonical_debt_service.list_debts(),
-                registry=dashboard_source.registry(),
+                projects=projects,
+                debts=debts,
+                registry=registry,
             )
 
         snapshot_loader = load_canonical_snapshot
@@ -265,6 +295,7 @@ def register_dashboard(
             project_uuid_name=project_uuid_name,
             transaction_service=transaction_service,
             snapshot_loader=snapshot_loader,
+            snapshot_cache=snapshot_cache,
         )
     )
     from dashboard_api.inbox_review import create_inbox_review_blueprint
