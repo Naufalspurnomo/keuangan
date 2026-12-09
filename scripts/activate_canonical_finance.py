@@ -146,3 +146,6 @@ def activate() -> None:
 
 if __name__ == "__main__":
     activate()
+    from services.inflow_fee_repair import run_if_enabled
+
+    run_if_enabled()
