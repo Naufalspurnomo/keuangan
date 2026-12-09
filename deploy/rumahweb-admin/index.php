@@ -266,7 +266,7 @@ if (!isset($_SESSION[SESSION_KEY])):
         <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
         <button type="submit">Masuk ke dashboard</button>
       </form>
-      <p class="session-note">Ruang kerja privat · akses baca-saja · aktivitas dapat diaudit</p>
+      <p class="session-note">Ruang kerja privat · akses terotorisasi · aktivitas teraudit</p>
     </div>
   </section>
 </main>
