@@ -160,4 +160,11 @@ if (!is_array($decoded) || ($decoded['version'] ?? null) !== 'dashboard.snapshot
 
 http_response_code(200);
 header('Content-Type: application/json; charset=UTF-8');
-echo json_encode($decoded, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+$encodedBody = json_encode($decoded, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+$acceptEncoding = strtolower((string) ($_SERVER['HTTP_ACCEPT_ENCODING'] ?? ''));
+if ($encodedBody !== false && strlen($encodedBody) > 1024 && str_contains($acceptEncoding, 'gzip')) {
+    header('Content-Encoding: gzip');
+    echo gzencode($encodedBody, 6);
+} else {
+    echo $encodedBody === false ? '' : $encodedBody;
+}

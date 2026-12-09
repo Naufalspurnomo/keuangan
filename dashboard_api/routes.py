@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
+import threading
+import time
 from datetime import datetime, timezone
 from typing import Any
 
@@ -107,6 +110,61 @@ def _respond(payload: dict[str, Any], status: int = 200) -> Response:
     return response
 
 
+def _respond_cached(etag: str, body: bytes) -> Response:
+    """Serve a cached ETag/body pair without recomputing either."""
+    if request.if_none_match.contains(etag):
+        response = make_response("", 304)
+        response.set_etag(etag)
+        return response
+    response = Response(body, status=200, mimetype="application/json")
+    response.set_etag(etag)
+    response.headers["Cache-Control"] = "private, no-cache, must-revalidate"
+    return response
+
+
+SNAPSHOT_CACHE_SECONDS = 5
+
+
+class _SnapshotCache:
+    """Short-lived in-process cache for the canonical snapshot.
+
+    Rebuilding the snapshot (4 separate DB connections + full aggregation)
+    costs seconds; clients poll this endpoint on every focus/visibility
+    change and after every mutation, so an unchanged snapshot is served
+    from memory within a 5-second window. The payload is immutable:
+    requests only ever receive deep copies, so callers cannot corrupt
+    the cached entry. ETag/304 still applies via _respond().
+    """
+
+    def __init__(self, seconds: float = SNAPSHOT_CACHE_SECONDS) -> None:
+        self._seconds = max(0.0, float(seconds))
+        self._lock = threading.Lock()
+        self._payload: dict[str, Any] | None = None
+        self._etag = ""
+        self._body = b""
+        self._expires_at = 0.0
+
+    def get(self):
+        with self._lock:
+            if self._payload is not None and time.monotonic() < self._expires_at:
+                return self._etag, self._body
+        return None, None
+
+    def put(self, payload: dict[str, Any], etag: str, body: bytes) -> None:
+        with self._lock:
+            self._payload = copy.deepcopy(payload)
+            self._etag = etag
+            self._body = body
+            self._expires_at = time.monotonic() + self._seconds
+
+    def clear(self) -> None:
+        with self._lock:
+            self._payload = None
+            self._etag = ""
+            self._body = b""
+            self._expires_at = 0.0
+
+
 def _parse_request_filters(repository: Any):
     options = repository.fetch_filter_options()
     return parse_filters(
@@ -148,6 +206,7 @@ def create_dashboard_blueprint(
     snapshot_loader: Any | None = None,
 ) -> Blueprint:
     blueprint = Blueprint("dashboard_api", __name__, url_prefix="/api/dashboard/v1")
+    _snapshot_cache = _SnapshotCache()
 
     def write_error(code: str, message: str, status: int):
         response = jsonify({"error": {"code": code, "message": message}})
@@ -307,6 +366,9 @@ def create_dashboard_blueprint(
     @blueprint.get("/snapshot")
     @owner_required
     def snapshot():
+        etag, body = _snapshot_cache.get()
+        if etag is not None and body is not None:
+            return _respond_cached(etag, body)
         try:
             payload = (
                 snapshot_loader()
@@ -317,6 +379,9 @@ def create_dashboard_blueprint(
             return jsonify(
                 {"error": {"code": "source_unavailable", "message": "Dashboard source temporarily unavailable"}}
             ), 503
+        fresh_etag = _make_etag(payload)
+        fresh_body = jsonify(_json_safe(payload)).get_data()
+        _snapshot_cache.put(payload, fresh_etag, fresh_body)
         return _respond(payload)
 
     @blueprint.get("/<view>")
