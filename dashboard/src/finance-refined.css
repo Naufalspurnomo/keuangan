@@ -230,8 +230,9 @@ html[data-theme='light'] .project-detail-tabs > button[aria-selected='true'], ht
 .transaction-col-date { width: 108px; }
 .transaction-col-activity { width: 170px; }
 .transaction-col-category { width: 126px; }
-.transaction-col-wallet { width: 84px; }
-.transaction-col-direction { width: 105px; }
+.transaction-col-wallet { width: 116px; }
+.transaction-col-direction { width: 122px; }
+.required-indicator::before { content: '*'; color: var(--holla-orange-action, var(--primary)); font-weight: 800; }
 .transaction-col-amount { width: 146px; }
 .transaction-col-actions { width: 108px; }
 .transaction-records .workspace-table th, .transaction-records .workspace-table td { padding: 14px 12px; font-style: normal; }
