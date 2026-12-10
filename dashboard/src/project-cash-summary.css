@@ -8,8 +8,10 @@
 .project-cash-totals strong { font-size: clamp(18px, 1.6vw, 23px); line-height: 1.25; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .project-cash-sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 36px; padding-top: 26px; }
 .project-cash-sections h3 { font-size: 16px; }
-.project-cash-statement > header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.project-cash-statement > header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .project-cash-statement > header span { color: var(--text-secondary); font-size: 12px; }
+.project-cash-export { flex: none; width: 44px; min-width: 44px; min-height: 44px; }
+.project-cash-export-status { margin: 8px 0 0; color: var(--text-secondary); font-size: 12px; }
 .project-statement-scroll { min-width: 0; overflow-x: auto; }
 .project-statement-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .project-statement-table { width: 100%; min-width: 390px; border-collapse: collapse; table-layout: fixed; font-size: 14px; font-variant-numeric: tabular-nums; }

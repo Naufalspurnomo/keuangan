@@ -135,6 +135,34 @@ describe('Project cash summary', () => {
     expect(screen.getByText('Belum ada pemasukan.')).toBeTruthy()
     expect(screen.getByText('Belum ada pengeluaran untuk ditampilkan.')).toBeTruthy()
   })
+  it('exposes an icon-only PDF export for the cash details and downloads a real PDF', async () => {
+    const workspace = seedFinanceWorkspace()
+    const project = workspace.projects[0]
+    const template = workspace.transactions.find((row) => row.project_id === project.id)!
+    const rows: FinanceTransaction[] = [{ ...template, id: 'in', direction: 'income', amount: 900_000, admin_fee: 0, category: 'DP' }]
+    const api = { getPaymentSummary: vi.fn(() => new Promise(() => {})) } as unknown as ProjectDocumentApi
+    const created: Blob[] = []
+    const downloads: string[] = []
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob: Blob | MediaSource) => { created.push(blob as Blob); return 'blob:test' })
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { downloads.push(this.download) })
+    render(<ProjectCashSummary project={project} rows={rows} api={api} />)
+
+    const button = screen.getByRole('button', { name: 'Unduh Rincian Kas PDF' })
+    expect(button).toHaveAttribute('title', 'Unduh Rincian Kas PDF')
+    expect(button.textContent).toBe('')
+    fireEvent.click(button)
+    expect(await screen.findByRole('status')).toHaveTextContent('PDF Rincian Kas disiapkan.')
+    expect(downloads).toHaveLength(1)
+    expect(downloads[0]).toMatch(/^rincian-kas-.*\.pdf$/)
+    expect((created[0] as Blob).type).toBe('application/pdf')
+  })
+  it('disables the PDF export when the project has no cash rows', () => {
+    const project = seedFinanceWorkspace().projects[0]
+    const api = { getPaymentSummary: vi.fn(() => new Promise(() => {})) } as unknown as ProjectDocumentApi
+    render(<ProjectCashSummary project={project} rows={[]} api={api} />)
+    expect(screen.getByRole('button', { name: 'Unduh Rincian Kas PDF' })).toBeDisabled()
+  })
   it.each([
     ['Holla', 'active', 'Rp 30', 'Rp 570'],
     ['Holla', 'completed', 'Rp 30', 'Rp 570'],

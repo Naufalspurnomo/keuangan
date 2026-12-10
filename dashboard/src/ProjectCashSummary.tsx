@@ -1,10 +1,11 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Download } from 'lucide-react'
 import { projectProfitAndLoss, transactionTotal, type FinanceProject, type FinanceTransaction } from './financeWorkspace'
 import { dateLabel, IDR } from './financeView'
 import { paymentSummaryErrorMessage, type ProjectDocumentApi, type ProjectDocumentSession } from './projectDocumentApi'
 import type { ProjectPaymentSummary } from './projectDocuments'
 import ProjectIdealSimulation from './ProjectIdealSimulation'
+import { exportProjectCashPdf } from './projectCashPdf'
 
 const COLORS = ['#168b82', '#dc8d36', '#5f7fb2', '#b55e73', '#8a75a9', '#87a153', '#598c9d', '#c77a57']
 const CATEGORY_COLORS: Record<string, string> = { bahan: '#a16a3b', 'bahan alat': '#b05a8b', gaji: '#be6058', konsumsi: '#879344', bonus: '#8b6bb4', akomodasi: '#4d879b', alat: '#748a49' }
@@ -48,6 +49,8 @@ export default function ProjectCashSummary({ project, rows, api, onOpenContract,
   const [paymentSummary, setPaymentSummary] = useState<ProjectPaymentSummary | null>(null)
   const [paymentError, setPaymentError] = useState('')
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(() => new Set())
+  const [exporting, setExporting] = useState(false)
+  const [exportStatus, setExportStatus] = useState('')
   const requestId = useRef(0)
   const loadPayment = useCallback(async () => {
     const request = ++requestId.current
@@ -62,6 +65,19 @@ export default function ProjectCashSummary({ project, rows, api, onOpenContract,
   const paymentMismatch = simulationStorage === 'shared' && paymentSummary !== null && paymentSummary.paid_total !== totals.income
   const income = grouped(projectRows, 'income')
   const expenses = grouped(projectRows, 'expense')
+  const exportCashPdf = async () => {
+    if (exporting || !projectRows.length) return
+    setExporting(true)
+    setExportStatus('')
+    try {
+      await exportProjectCashPdf(project, projectRows)
+      setExportStatus('PDF Rincian Kas disiapkan.')
+    } catch {
+      setExportStatus('PDF belum dapat dibuat. Coba lagi.')
+    } finally {
+      setExporting(false)
+    }
+  }
   const toggleCategory = (key: string) => setExpandedCategories((current) => {
     const next = new Set(current)
     if (next.has(key)) next.delete(key)
@@ -99,7 +115,8 @@ export default function ProjectCashSummary({ project, rows, api, onOpenContract,
     <div className="project-cash-sections">
       <div className="project-cash-comparison">
       <section className="project-cash-statement" aria-label="Rincian kas berdasarkan kategori">
-        <header><h3>Rincian kas</h3><span>{project.company} · Seluruh periode</span></header>
+        <header><div><h3>Rincian kas</h3><span>{project.company} · Seluruh periode</span></div><button type="button" className="icon-button project-cash-export" aria-label="Unduh Rincian Kas PDF" title="Unduh Rincian Kas PDF" disabled={exporting || !projectRows.length} onClick={() => void exportCashPdf()}><Download size={17} aria-hidden="true" /></button></header>
+        {exportStatus && <p className="project-cash-export-status" role="status">{exportStatus}</p>}
         <div className="project-statement-scroll" role="region" aria-label="Tabel rincian kas" tabIndex={0}>
         <table className="project-statement-table">
           <colgroup><col className="statement-description" /><col className="statement-amount" /><col className="statement-amount" /></colgroup>
