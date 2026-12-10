@@ -139,7 +139,7 @@ export default function ProjectDetailWorkspace({
       <div className="project-detail-identity">
         <div className="project-detail-copy"><div className="project-detail-title-row"><ProjectBrandMark company={project.company} /><div><p className="eyebrow">PROJECT</p>
           <h1>{project.name}</h1></div></div>
-          <p>{project.company} · Dompet pencatatan: {project.wallet}{project.client_name ? ` · ${project.client_name}` : ''}{!hideClientCompany && project.client_company ? ` · ${project.client_company}` : ''}{localReferralName ? ` · Kerjasama dengan: ${localReferralName}` : ''}</p></div>
+          <p>{project.company}{project.client_name ? ` · ${project.client_name}` : ''}{!hideClientCompany && project.client_company ? ` · ${project.client_company}` : ''}{localReferralName ? ` · Kerjasama dengan: ${localReferralName}` : ''}</p></div>
 
       </div>
       <div className="project-lifecycle-actions">
