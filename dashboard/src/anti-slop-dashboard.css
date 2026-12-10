@@ -639,6 +639,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .project-detail-copy .eyebrow { margin-bottom: 5px; }
 .project-detail-copy h1 { overflow-wrap: anywhere; }
 .project-detail-copy > p:last-child { color: var(--text-secondary); font-size: 13px; }
+.project-detail-title-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.project-detail-title-row > div:last-child { min-width: 0; }
+.project-brand-mark-frame { display: grid; flex: 0 0 auto; width: 132px; height: 48px; place-items: center; padding: 6px 8px; border: 1px solid var(--border-subtle); border-radius: 6px; background: #fff; }
+.project-brand-mark-frame[data-brand='holla'] { width: 52px; padding: 4px; }
+.project-brand-mark { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
 .project-status-control { gap: 12px; padding: 14px 0; border: 0; border-bottom: 1px solid var(--border-subtle); border-radius: 0; background: transparent; }
 .project-status-control > div { display: block; }
 .project-status-control p { font-size: 13px; }
@@ -1070,6 +1075,9 @@ html[data-theme='dark'] {
   .transaction-table th.expense-column,
   .transaction-table td.expense-column { min-width: 0; padding-inline: 7px; }
   .project-cash-breakdown-grid, .project-cash-bottomline { grid-template-columns: 1fr; }
+  .project-detail-title-row { align-items: flex-start; }
+  .project-brand-mark-frame { width: 112px; height: 42px; }
+  .project-brand-mark-frame[data-brand='holla'] { width: 44px; }
   .project-cash-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .project-cash-summary-grid article:nth-child(odd) { padding-left: 0; border-left: 0; }
   .project-cash-summary-grid article:nth-child(even) { padding-left: 12px; border-left: 1px solid var(--border-subtle); }

@@ -582,6 +582,7 @@ export function DemoApp({ suppliedWorkspace, liveSnapshotError, liveWriteSession
     ? <section className="recent-command"><header><div><p className="eyebrow">TRANSAKSI Project</p><h2>Aktivitas tercatat</h2></div></header><TransactionRows
         rows={productionRows}
         projects={transactionProjects}
+      showWallet={false}
         onCorrect={canMutateTransactions ? (row) => openTransactionMutation(row, 'correction') : undefined}
         onReverse={canMutateTransactions ? (row) => openTransactionMutation(row, 'reversal') : undefined}
         lifecycleBusyId={transactionLifecycleBusyId}

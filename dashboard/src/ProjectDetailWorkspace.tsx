@@ -11,6 +11,7 @@ import {
   type ProjectRecord,
 } from './projectDocuments'
 import { visibleProjectStatus } from './projectStatus'
+import ProjectBrandMark from './ProjectBrandMark'
 
 const TABS: Array<{ id: ProjectDetailTab; label: string }> = [
   { id: 'overview', label: 'Keuangan' },
@@ -111,9 +112,9 @@ export default function ProjectDetailWorkspace({
     <header className="project-detail-head">
       <div className="project-detail-identity">
         <button type="button" className="secondary-button project-detail-back" onClick={onBack}><ArrowLeft size={17} /> Kembali ke Project</button>
-        <div className="project-detail-copy"><p className="eyebrow">PROJECT</p>
-          <h1>{project.name}</h1>
-          <p>{project.client_name}{project.client_company ? ` · ${project.client_company}` : ''}</p></div>
+        <div className="project-detail-copy"><div className="project-detail-title-row"><ProjectBrandMark company={project.company} /><div><p className="eyebrow">PROJECT</p>
+          <h1>{project.name}</h1></div></div>
+          <p>{project.company} · Dompet pencatatan: {project.wallet}{project.client_name ? ` · ${project.client_name}` : ''}{project.client_company ? ` · ${project.client_company}` : ''}</p></div>
 
       </div>
       <div className="project-lifecycle-actions">
