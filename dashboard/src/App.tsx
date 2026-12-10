@@ -50,6 +50,7 @@ import { snapshotFinanceWorkspace } from './snapshot'
 import { useLiveSnapshot } from './liveSnapshotView'
 import { createCanonicalTransactionMutation, createTransactionWriteAttempt, jakartaToday, loadTransactionWriteSession, sameTransactionPayload, type RecordedTransaction, type TransactionWriteAttempt, type TransactionWritePayload, type TransactionWriteSession } from './transactionApi'
 import { useFinanceWorkspace } from './useFinanceWorkspace'
+import { seedDemoFinanceWorkspace } from './demoFinanceFixtures'
 import hollawallLogo from './assets/hollawall-logo.png'
 import { createProjectDocumentApi, type ProjectDocumentApi, type ProjectDocumentCommand, type ProjectDocumentSession, type ProjectListResult } from './projectDocumentApi'
 import { createInboxReviewApi, type InboxReviewApi } from './inboxReviewApi'
@@ -685,7 +686,6 @@ export function DemoApp({ suppliedWorkspace, liveSnapshotError, liveWriteSession
         </header>
         <div className="content">
           {readOnly && liveSnapshotError && <section className="document-state-alert live-data-warning" role="alert"><strong>Data keuangan tidak terverifikasi.</strong> Pembaruan gagal: {liveSnapshotError.message}. Angka yang tampil adalah pembacaan terakhir, bukan data terbaru.</section>}
-          {!readOnly && <p className="demo-mode-label">Mode demo · data browser</p>}
           {readOnly && !canCreateTransactions && active !== 'inbox-reviews' && <p className="form-error">{liveWriteStatus ?? 'Pencatatan transaksi belum tersedia.'}</p>}
           {!readOnly && <DemoBanner updatedAt={finance.workspace.updated_at} onReset={reset} />}
           {!['overview', 'projects', 'reports', 'inbox-reviews'].includes(active) && <header className="page-heading"><div><h1>{meta.title}</h1><p>{meta.copy}</p></div>{!readOnly && <span className="demo-badge">DATA DEMO</span>}</header>}
@@ -706,6 +706,15 @@ export function DemoApp({ suppliedWorkspace, liveSnapshotError, liveWriteSession
 }
 
 export default function App() {
+  const localFixture = import.meta.env.DEV && new URLSearchParams(window.location.search).get('fixture') === 'demo'
+  if (localFixture) {
+    try {
+      if (!localStorage.getItem('hollawall-finance-demo-v3')) localStorage.setItem('hollawall-finance-demo-v3', JSON.stringify(seedDemoFinanceWorkspace()))
+    } catch {
+      // The fixture can still render from the hook's in-memory seed when storage is unavailable.
+    }
+    return <DemoApp />
+  }
   return <LiveDashboardApp />
 }
 

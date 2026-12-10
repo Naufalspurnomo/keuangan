@@ -1,5 +1,5 @@
 import { lazy, Suspense, useMemo, useState } from 'react'
-import { ArrowDownRight, ArrowUpRight, Building2, WalletCards } from 'lucide-react'
+import { Building2, WalletCards } from 'lucide-react'
 
 const FinancialChart = lazy(() => import('./FinancialChart'))
 import type { WalletSnapshot } from './snapshot'
@@ -49,7 +49,7 @@ function UnitGroup({ portfolio, mode, active, onSelect }: { portfolio: Portfolio
   const units = (mode === 'company' ? COMPANY_UNITS : WALLET_UNITS).filter((unit) => unit.portfolio === portfolio)
   return <section className="unit-group" aria-label={`${portfolio} ${mode === 'company' ? 'perusahaan' : 'dompet'}`}>
     <div className="unit-group-label">
-      <h3>{portfolio} Section</h3>
+      <h3>{portfolio}</h3>
       <span>{units.length} {mode === 'company' ? 'perusahaan' : 'dompet'}</span>
     </div>
     <div className="unit-options">
@@ -104,9 +104,8 @@ export default function BusinessSectionReport({ transactions, wallets }: { trans
   return <section className="business-report" aria-label="Laporan unit usaha">
     <header className="business-report-head">
       <div>
-        <p className="eyebrow">UNIT USAHA</p>
         <h2>Arus kas per unit</h2>
-        <p>Lihat arus kas perusahaan atau dompet.</p>
+        <p>Pilih perusahaan atau dompet untuk melihat tren dan rincian arus kas.</p>
       </div>
       <div className="business-mode-switch" role="group" aria-label="Dasar laporan">
         <button type="button" className={mode === 'company' ? 'is-active' : ''} onClick={() => setModeAndSelection('company')}><Building2 size={15} />Perusahaan</button>
@@ -145,17 +144,6 @@ export default function BusinessSectionReport({ transactions, wallets }: { trans
         </div>
       </article>
 
-      <aside className="activity-stream" aria-label={`Aktivitas ${activeUnit.label}`}>
-        <header><div><p className="eyebrow">AKTIVITAS</p><h3>Terbaru</h3></div><span>{filtered.length}</span></header>
-        <div className="business-ledger-list">
-          {filtered.slice(0, 6).map((row) => <div key={row.id} className="business-ledger-row">
-            <span className={row.transaction_type === 'Pemasukan' ? 'income' : 'expense'}>{row.transaction_type === 'Pemasukan' ? <ArrowDownRight size={15} /> : <ArrowUpRight size={15} />}</span>
-            <div><strong>{row.project || row.notes || 'Transaksi'}</strong><small>{row.notes || row.wallet} · {new Date(row.transaction_date).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })}</small></div>
-            <b className={row.transaction_type === 'Pemasukan' ? 'positive' : 'negative'}>{row.transaction_type === 'Pemasukan' ? '+' : '−'}{compact.format(row.amount)}</b>
-          </div>)}
-          {filtered.length === 0 && <div className="business-empty"><strong>Belum ada transaksi</strong><p>Unit ini belum memiliki aktivitas tercatat.</p></div>}
-        </div>
-      </aside>
     </div>
   </section>
 }

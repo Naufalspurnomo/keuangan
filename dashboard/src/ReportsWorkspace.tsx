@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Download, Eye, FileText, SlidersHorizontal } from 'lucide-react'
+import { ChevronDown, Download, Eye, FileText, SlidersHorizontal } from 'lucide-react'
 
 import { actionProps } from './actionRegistry'
 import {
@@ -49,6 +49,35 @@ export function exportReportCsv(dataset: CanonicalReportDataset) {
   const rows = [dataset.headers, ...dataset.rows]
   const csv = `\uFEFF${rows.map((row) => row.map(safeCsvCell).join(',')).join('\r\n')}`
   downloadBlob(csv, `hollawall-${dataset.type}-${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv;charset=utf-8')
+}
+
+function MobileReportRecords({ dataset }: { dataset: CanonicalReportDataset }) {
+  const headers = dataset.headers.map((header) => header.toLocaleLowerCase('id-ID'))
+  const findHeader = (names: string[]) => names.map((name) => headers.indexOf(name)).find((index) => index >= 0) ?? -1
+  const dateIndex = headers.findIndex((header) => /tanggal|date|pencairan|mulai/.test(header))
+  const valueIndex = findHeader(['jumlah', 'saldo', 'outstanding', 'laba bersih', 'laba sebelum investor', 'principal', 'pemasukan', 'pengeluaran', 'total kas'])
+  const titleIndex = findHeader(['keterangan', 'project', 'dompet', 'peminjam', 'pemberi dana', 'aktivitas', 'unit', 'nama'])
+  const directionIndex = findHeader(['jenis'])
+  const contextIndices = ['jenis', 'status', 'scope', 'dompet', 'unit', 'project', 'aging', 'jatuh tempo']
+    .map((name) => headers.indexOf(name))
+    .filter((index) => index >= 0 && index !== dateIndex && index !== valueIndex && index !== titleIndex)
+    .slice(0, 2)
+
+  return <section className="preview-mobile-records" aria-label={`Record ${dataset.title}`}>
+    <p>{dataset.rows.length} record · Geser daftar; buka baris untuk rincian.</p>
+    <div className="preview-mobile-scroll">
+      {dataset.rows.map((row, rowIndex) => <details className="preview-mobile-record" key={`${dataset.type}-${rowIndex}`}>
+        <summary>
+          <span className="preview-mobile-date">{dateIndex >= 0 ? row[dateIndex] : dataset.headers[titleIndex >= 0 ? titleIndex : 0]}</span>
+          {valueIndex >= 0 && <strong className={`preview-mobile-value${directionIndex >= 0 && /pengeluaran/i.test(row[directionIndex]) ? ' is-expense' : directionIndex >= 0 && /pemasukan/i.test(row[directionIndex]) ? ' is-income' : ''}`}>{directionIndex >= 0 && /pengeluaran/i.test(row[directionIndex]) ? '− ' : directionIndex >= 0 && /pemasukan/i.test(row[directionIndex]) ? '+ ' : ''}{row[valueIndex]}</strong>}
+          {titleIndex >= 0 && <span className="preview-mobile-title">{row[titleIndex]}</span>}
+          <ChevronDown size={16} aria-hidden="true" />
+          {contextIndices.length > 0 && <span className="preview-mobile-context">{contextIndices.map((index) => `${dataset.headers[index]} · ${row[index]}`).join('  /  ')}</span>}
+        </summary>
+        <dl>{dataset.headers.map((header, index) => <div key={`${index}-${header}`}><dt>{header}</dt><dd>{row[index] || '—'}</dd></div>)}</dl>
+      </details>)}
+    </div>
+  </section>
 }
 
 export async function exportReportPdf(dataset: CanonicalReportDataset) {
@@ -177,11 +206,11 @@ export default function ReportsWorkspace({ workspace }: { workspace: FinanceWork
     {error && <p className="form-error" role="alert">{error}</p>}
     {exportStatus && <p className="form-guidance" role="status">{exportStatus}</p>}
     <section className="report-preview" aria-label="Pratinjau laporan">
-      <header><div><span><Eye size={16} /> PRATINJAU LAPORAN</span><h2>{dataset.title}</h2><p>{dataset.rows.length} record · Data sampai {dataset.dataThrough ? dateTimeLabel(dataset.dataThrough) : 'belum ada transaksi'}</p></div><div className="report-export-actions"><button className="secondary-button" disabled={!canExport || exporting} onClick={exportCsv} {...actionProps('reports.export-csv')}><Download size={16} /> Ekspor CSV</button><button className="primary-button" disabled={!canExport || exporting} onClick={exportPdf} {...actionProps('reports.export-pdf')}><Download size={17} /> {exporting ? 'Membuat PDF…' : 'Ekspor PDF'}</button></div></header>
+      <header><div><span><Eye size={16} /> Pratinjau laporan</span><h2>{dataset.title}</h2><p>{dataset.rows.length} record · Data sampai {dataset.dataThrough ? dateTimeLabel(dataset.dataThrough) : 'belum ada transaksi'}</p></div><div className="report-export-actions"><button className="secondary-button" disabled={!canExport || exporting} onClick={exportCsv} {...actionProps('reports.export-csv')}><Download size={16} /> Ekspor CSV</button><button className="primary-button" disabled={!canExport || exporting} onClick={exportPdf} {...actionProps('reports.export-pdf')}><Download size={17} /> {exporting ? 'Membuat PDF…' : 'Ekspor PDF'}</button></div></header>
       <div className="preview-scope" aria-label="Filter aktif">{dataset.scope.map((item) => <span key={item}>{item}</span>)}</div>
       <div className="preview-metrics">{dataset.totals.map(([label, value]) => <article key={label}><small>{label}</small><strong>{value}</strong></article>)}</div>
       <details className="report-provenance"><summary>Detail dataset</summary><p>{dataset.source}</p><p>Dibuat {dateTimeLabel(dataset.generatedAt)} · SHA-256: {datasetHash || 'menghitung…'}</p></details>
-      {invalidRange ? <div className="empty-report"><FileText size={26} /><strong>Rentang tanggal tidak valid.</strong><span>Tanggal mulai harus sama dengan atau sebelum tanggal akhir.</span></div> : dataset.rows.length ? <div className="workspace-table-wrap"><table className="workspace-table preview-table"><thead><tr>{dataset.headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{dataset.rows.map((row, index) => <tr key={`${reportType}-${index}`}>{row.map((cell, cellIndex) => <td key={`${cellIndex}-${cell}`}>{cell}</td>)}</tr>)}</tbody></table></div> : <div className="empty-report"><FileText size={26} /><strong>Tidak ada data pada filter ini.</strong><span>Ubah filter atau tambahkan data untuk cakupan tersebut.</span></div>}
+      {invalidRange ? <div className="empty-report"><FileText size={26} /><strong>Rentang tanggal tidak valid.</strong><span>Tanggal mulai harus sama dengan atau sebelum tanggal akhir.</span></div> : dataset.rows.length ? <><div className="workspace-table-wrap"><table className="workspace-table preview-table"><thead><tr>{dataset.headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{dataset.rows.map((row, index) => <tr key={`${reportType}-${index}`}>{row.map((cell, cellIndex) => <td key={`${cellIndex}-${cell}`}>{cell}</td>)}</tr>)}</tbody></table></div><MobileReportRecords dataset={dataset} /></> : <div className="empty-report"><FileText size={26} /><strong>Tidak ada data pada filter ini.</strong><span>Ubah filter atau tambahkan data untuk cakupan tersebut.</span></div>}
     </section>
   </section>
 }

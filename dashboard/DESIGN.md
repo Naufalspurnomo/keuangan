@@ -178,6 +178,21 @@ Controls use 8px corners. Panels use 12px. Large modal or summary surfaces may u
 - Don't use hardcoded white surfaces; use semantic surface tokens for dark-mode safety.
 - Don't duplicate page headings or primary actions between the shell and workspace.
 
+## Anti-slop completion gate — local redesign
+
+The visual system above is the baseline for this redesign, not a disposable starter. Preserve its Hollawall identity and financial semantics while improving hierarchy, grouping, density, and responsive behavior.
+
+Before the local redesign is considered complete:
+
+- Review Ringkasan, Arus Kas, Dompet, Project, Operasional Kantor, Hutang, Laporan, and the mobile Project detail route in a real browser.
+- Verify 1440 × 1000, 1280 × 900, 768 × 1024, and 390 × 844 with no horizontal overflow or clipped controls.
+- Keep touch targets at least 44px, keyboard focus visible, and reduced motion respected.
+- Check loading, empty, error, success, read-only, and disabled states using real fixture or test data.
+- Remove decorative gradients, repeated card grids, gratuitous badges, and motion that does not explain a state change.
+- Run `npm test`, `npm run build`, `git diff --check`, and the browser acceptance pass before handoff.
+
+The redesign is local-only until explicitly approved. Do not push or deploy from this phase.
+
 ## QA Record — 11 November 2026
 
 - Production build passed with TypeScript checking and Vite bundling.

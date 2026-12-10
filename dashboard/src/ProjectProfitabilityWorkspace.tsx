@@ -1,4 +1,4 @@
-import { Eye, RefreshCw, ScanLine, ShieldCheck, Upload } from 'lucide-react'
+import { Download, Eye, RefreshCw, ScanLine, ShieldCheck, Upload } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
@@ -11,6 +11,8 @@ import { visibleProjectStatus } from './projectStatus'
 const IDR = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 })
 const COMPACT = new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 })
 const SALARY = /\b(?:gaji|upah|honor|fee\s+(?:tukang|pekerja)|borongan|lembur|mandor|kuli|buruh|salary|wage)\b/i
+const pdfCurrency = (value: number) => IDR.format(value).replace(/\u00a0/g, ' ')
+const pdfText = (value: string) => value.replace(/[·−–—]/g, '-')
 
 function sum(rows: FinanceTransaction[]) {
   return rows.reduce((total, row) => total + transactionTotal(row), 0)
@@ -25,6 +27,84 @@ function evidenceLabel(row: FinanceTransaction) {
 function monthLabel(value: string) {
   const parsed = new Date(`${value}-01T00:00:00Z`)
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleDateString('id-ID', { month: 'short', year: '2-digit', timeZone: 'UTC' })
+}
+
+type CashBreakdownLine = { label: string; count: number; total: number }
+
+function cashBreakdown(rows: FinanceTransaction[], direction: FinanceTransaction['direction']): CashBreakdownLine[] {
+  const grouped = new Map<string, CashBreakdownLine>()
+  rows.filter((row) => row.direction === direction).forEach((row) => {
+    const label = (row.category || row.office_category || 'Tanpa kategori').trim() || 'Tanpa kategori'
+    const current = grouped.get(label) ?? { label, count: 0, total: 0 }
+    current.count += 1
+    current.total += transactionTotal(row)
+    grouped.set(label, current)
+  })
+  return [...grouped.values()].sort((left, right) => right.total - left.total || left.label.localeCompare(right.label, 'id-ID'))
+}
+
+function downloadBlob(bytes: BlobPart, name: string, type: string) {
+  const url = URL.createObjectURL(new Blob([bytes], { type }))
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = name
+  anchor.click()
+  URL.revokeObjectURL(url)
+}
+
+export async function exportProjectCashPdf(project: FinanceProject, rows: FinanceTransaction[]) {
+  const [{ jsPDF }, autoTableModule] = await Promise.all([import('jspdf'), import('jspdf-autotable')])
+  const autoTable = autoTableModule.default
+  const report = projectProfitAndLoss(project, rows)
+  const income = cashBreakdown(rows, 'income')
+  const expenses = cashBreakdown(rows, 'expense')
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+  doc.setTextColor(23, 62, 77)
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(18)
+  doc.text('Rincian Kas Project', 14, 17)
+  doc.setFontSize(11)
+  doc.text(pdfText(project.name), 14, 25)
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(9)
+  doc.setTextColor(90, 100, 103)
+  doc.text(pdfText(`${project.company} - ${project.wallet} - Seluruh periode`), 14, 32)
+
+  const body: string[][] = []
+  const addSection = (title: string, lines: CashBreakdownLine[], totalLabel: string, total: number) => {
+    body.push([{ content: title, colSpan: 3 } as unknown as string, '', ''])
+    lines.forEach((line) => body.push([pdfText(line.label), `${line.count} transaksi`, pdfCurrency(line.total)]))
+    body.push([pdfText(totalLabel), '', pdfCurrency(total)])
+  }
+  addSection('Pemasukan Project', income, 'Total pemasukan', report.income)
+  addSection('Pengeluaran Project', expenses, 'Total pengeluaran', report.expense)
+  body.push(['Akumulasi kas', '', pdfCurrency(report.net)])
+  body.push(['Bagian investor (5% dari laba)', '', report.investorRate ? `-${pdfCurrency(report.investorShare)}` : 'Tidak berlaku'])
+  body.push(['Laba bersih setelah investor', '', pdfCurrency(report.netAfterInvestor ?? report.net)])
+  const margin = report.income > 0 ? ((report.netAfterInvestor ?? report.net) / report.income) * 100 : 0
+  body.push(['Margin laba', '', `${margin.toLocaleString('id-ID', { maximumFractionDigits: 2 })}%`])
+
+  autoTable(doc, {
+    startY: 40,
+    head: [['Uraian', 'Rincian', 'Jumlah']],
+    body,
+    theme: 'grid',
+    styles: { fontSize: 9, cellPadding: 3, textColor: [23, 62, 77] },
+    headStyles: { fillColor: [23, 62, 77], textColor: [255, 255, 255] },
+    columnStyles: { 0: { cellWidth: 82 }, 1: { cellWidth: 32 }, 2: { cellWidth: 54, halign: 'right' } },
+    didParseCell: (data) => {
+      const value = String(data.cell.raw ?? '')
+      if (value === 'Pemasukan Project' || value === 'Pengeluaran Project') {
+        data.cell.styles.fillColor = [231, 241, 242]
+        data.cell.styles.fontStyle = 'bold'
+      }
+      if (value === 'Total pemasukan' || value === 'Total pengeluaran' || value === 'Laba bersih setelah investor') {
+        data.cell.styles.fontStyle = 'bold'
+      }
+    },
+  })
+  const baseName = project.name.trim().replace(/[<>:"/\\|?*]+/g, '-').replace(/\s+/g, '-').slice(0, 80) || 'project'
+  downloadBlob(doc.output('arraybuffer'), `rincian-kas-${baseName}.pdf`, 'application/pdf')
 }
 
 export default function ProjectProfitabilityWorkspace({ project, rows, api, session, evidenceApi: suppliedEvidenceApi, initialView = 'summary', showProfitability = visibleProjectStatus(project.status) === 'completed' }: {
@@ -51,6 +131,8 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
   const [classifications, setClassifications] = useState<ExpenseClassification[] | null>(null)
   const [classificationError, setClassificationError] = useState('')
   const [classifying, setClassifying] = useState('')
+  const [exporting, setExporting] = useState(false)
+  const [exportStatus, setExportStatus] = useState('')
   const activeController = useRef(0)
   const classificationController = useRef(0)
   const activeProjectId = useRef(project.id)
@@ -184,10 +266,26 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
     return { ...pnl, salary, monthly }
   }, [project, rows, filteredRows])
 
+  const incomeBreakdown = useMemo(() => cashBreakdown(rows, 'income'), [rows])
+  const expenseBreakdown = useMemo(() => cashBreakdown(rows, 'expense'), [rows])
+
   const contract = summary?.contract_total ?? null
   const expenses = rows.filter((row) => row.direction === 'expense')
   const margin = report.finalized ? report.net : null
   const marginPct = contract && margin !== null ? (margin / contract) * 100 : null
+  const exportCashPdf = async () => {
+    if (exporting || loading || !rows.length) return
+    setExporting(true)
+    setExportStatus('')
+    try {
+      await exportProjectCashPdf(project, rows)
+      setExportStatus('PDF Rincian Kas disiapkan.')
+    } catch {
+      setExportStatus('PDF belum dapat dibuat. Coba lagi.')
+    } finally {
+      setExporting(false)
+    }
+  }
   const financeViews = showProfitability
     ? ([['summary', 'Ringkasan'], ['profit', 'Laba Rugi'], ['cash', 'Arus Kas']] as const)
     : ([['summary', 'Ringkasan'], ['cash', 'Arus Kas']] as const)
@@ -212,6 +310,15 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
       <article><small>Perkiraan laba/rugi sementara</small><strong className={margin === null || margin >= 0 ? 'positive' : 'negative'}>{margin === null ? '—' : IDR.format(margin)}</strong>{marginPct !== null && <span>{marginPct.toLocaleString('id-ID', { maximumFractionDigits: 1 })}% dari nilai kontrak</span>}</article>
     </section>
     <p className="payment-summary-warning">{report.finalized ? 'Laba rugi final berdasarkan seluruh pemasukan dan pengeluaran Project. Transaksi baru tetap memperbarui angka ini secara realtime.' : 'Laba rugi akan tersedia setelah Project dinyatakan selesai.'}</p>
+    <section className="project-cash-breakdown" aria-label="Rincian kas">
+      <header className="project-cash-breakdown-header"><div><h3>Rincian kas</h3><p>Seluruh transaksi Project ini.</p></div><button type="button" className="icon-button project-cash-export" aria-label="Unduh Rincian Kas PDF" title="Unduh Rincian Kas PDF" disabled={exporting || loading || !rows.length} onClick={() => void exportCashPdf()}><Download size={17} aria-hidden="true" /></button></header>
+      {exportStatus && <p className="project-cash-export-status" role="status">{exportStatus}</p>}
+      <div className="project-cash-breakdown-grid">
+        <section aria-labelledby="project-cash-income"><h4 id="project-cash-income">Pemasukan Project</h4>{incomeBreakdown.length ? incomeBreakdown.map((line) => <div className="project-cash-breakdown-row" key={`income-${line.label}`}><span><strong>{line.label}</strong><small>{line.count} transaksi</small></span><b>{IDR.format(line.total)}</b></div>) : <p className="project-cash-empty">Belum ada pemasukan.</p>}<div className="project-cash-total"><strong>Total pemasukan</strong><b>{IDR.format(report.income)}</b></div></section>
+        <section aria-labelledby="project-cash-expense"><h4 id="project-cash-expense">Pengeluaran Project</h4>{expenseBreakdown.length ? expenseBreakdown.map((line) => <div className="project-cash-breakdown-row" key={`expense-${line.label}`}><span><strong>{line.label}</strong><small>{line.count} transaksi</small></span><b>{IDR.format(line.total)}</b></div>) : <p className="project-cash-empty">Belum ada pengeluaran.</p>}<div className="project-cash-total"><strong>Total pengeluaran</strong><b>{IDR.format(report.expense)}</b></div></section>
+      </div>
+      <dl className="project-cash-bottomline"><div><dt>Akumulasi kas</dt><dd>{IDR.format(report.net)}</dd></div><div><dt>Bagian investor</dt><dd>{report.investorRate ? `−${IDR.format(report.investorShare)}` : 'Tidak berlaku'}</dd></div><div><dt>Laba bersih setelah investor</dt><dd>{IDR.format(report.netAfterInvestor ?? report.net)}</dd></div></dl>
+    </section>
     </div>
     <div className="project-finance-pane" hidden={view !== 'profit'}>
     <section id="project-finance-profit" className="project-cost-breakdown" aria-label="Laba rugi proyek">

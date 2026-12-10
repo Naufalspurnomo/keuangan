@@ -42,3 +42,5 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     </QueryClientProvider>
   </React.StrictMode>,
 )
+// Local-only redesign pass. This stays last so the canonical feature CSS remains compatible.
+import './anti-slop-dashboard.css'

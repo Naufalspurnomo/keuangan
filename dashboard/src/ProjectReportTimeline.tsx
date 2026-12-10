@@ -103,8 +103,8 @@ function SectionTimeline({ portfolio, projects, window, selected, onSelect, onNe
 
   return <section className={`vertical-project-section ${portfolio.toLocaleLowerCase('id-ID')}`} aria-label={`Timeline Project ${portfolio}`}>
     <header>
-      <div><p>{portfolio.toUpperCase()} SECTION</p><h3>{mobile ? 'Project periode ini' : `Rentang Project ${portfolio}`}</h3></div>
-      <button type="button" hidden={!onNew} className="new-project-button" aria-label={`Tambah Project ${portfolio}`} onClick={onNew}><Plus size={15} />Project Baru</button>
+      <div><p>{portfolio}</p><h3>{mobile ? 'Daftar Project' : `Rentang Project ${portfolio}`}</h3></div>
+      <button type="button" hidden={!onNew} className="new-project-button" aria-label={`Tambah Project ${portfolio}`} onClick={onNew}><Plus size={15} />Project baru</button>
     </header>
     {items.length > 0 && <div className="project-lane-navigation" aria-label={`Navigasi Project ${portfolio}`}>
       <span>{visibleRange.start}–{Math.min(visibleRange.end, items.length)} dari {items.length} Project</span>
@@ -132,7 +132,7 @@ function SectionTimeline({ portfolio, projects, window, selected, onSelect, onNe
           type="button"
           key={project.name}
           style={style ?? undefined}
-          className={`vertical-project-bar ${accent} ${selected === project.name ? 'is-selected' : ''}`}
+          className={`vertical-project-bar ${accent} ${project.lifecycle_status === 'completed' ? 'is-completed-project' : 'is-active-project'} ${selected === project.name ? 'is-selected' : ''}`}
           onClick={() => onSelect(project)}
           aria-label={`Buka Project ${project.name} dari timeline`}
         ><strong>{project.name}</strong><small>{project.lifecycle_status === 'completed' ? 'Selesai' : 'Aktif'}</small></button>)}
@@ -179,7 +179,7 @@ export default function ProjectReportTimeline({ transactions, projects, asOf, da
 
   return <section className="project-report-module" aria-label="Laporan omzet dan timeline Project">
     <div className="holla-report-head">
-      <div><p className="eyebrow">HOLLA REPORT</p><h2>Omzet dan rentang Project</h2><span>Status Project per {dateLabel(asOf)} · omzet transaksi s.d. {dateLabel(dataThrough)}</span></div>
+      <div><h2>Omzet dan rentang Project</h2><span>Status Project per {dateLabel(asOf)} · omzet transaksi s.d. {dateLabel(dataThrough)}</span></div>
       <div className="revenue-matrix" role="table" aria-label={`Omzet ${revenueAnchor.toLocaleDateString('id-ID', { month: 'long' })} dan ${previous.toLocaleDateString('id-ID', { month: 'long' })}`}>
         <div role="row" className="matrix-head"><span role="columnheader">Periode</span>{(['HOLLA', 'TX', 'HOJJA'] as MatrixUnit[]).map((unit) => <b role="columnheader" key={unit} aria-label={matrixLabel[unit]}>{matrixCode[unit]}</b>)}</div>
         {([['current', 'Bulan ini'], ['previous', 'Bulan lalu']] as const).map(([period, label]) => <div role="row" key={period}><span role="rowheader">{label}<small>{periodLabels[period]}</small></span>{(['HOLLA', 'TX', 'HOJJA'] as MatrixUnit[]).map((unit) => <strong role="cell" data-label={matrixLabel[unit]} key={unit}>{formatMatrixValue(matrix[period][unit])}</strong>)}</div>)}

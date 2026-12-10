@@ -1,4 +1,4 @@
-import { ArrowLeft, CheckCircle2, Plus, RotateCcw, Search } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, Download, Plus, RotateCcw, Search } from 'lucide-react'
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 
 import { TransactionRows } from './FinancePages'
@@ -6,6 +6,7 @@ import ProjectPresensiPanel from './ProjectPresensiPanel'
 import { projectTotals, type FinanceProject, type FinanceTransaction, type FinanceWorkspace } from './financeWorkspace'
 import { IDR, projectStatusLabel } from './financeView'
 import { visibleProjectStatus } from './projectStatus'
+import { exportProjectCashPdf } from './ProjectProfitabilityWorkspace'
 
 type ProjectDetailTab = 'transactions' | 'presensi'
 
@@ -26,6 +27,8 @@ export default function ProjectTransactionsWorkspace({ workspace, project: sourc
     : sourceProject
   const [tab, setTab] = useState<ProjectDetailTab>('transactions')
   const [query, setQuery] = useState('')
+  const [exporting, setExporting] = useState(false)
+  const [exportStatus, setExportStatus] = useState('')
   useEffect(() => { setTab('transactions'); setQuery('') }, [project.id])
   const projectRows = useMemo(() => workspace.transactions
     .filter((row) => row.project_id === project.id)
@@ -36,6 +39,19 @@ export default function ProjectTransactionsWorkspace({ workspace, project: sourc
     return needle ? projectRows.filter((row) => `${row.notes} ${row.wallet} ${row.company ?? ''}`.toLocaleLowerCase('id-ID').includes(needle)) : projectRows
   }, [projectRows, query])
   const totals = projectTotals(project, workspace.transactions)
+  const exportCashPdf = async () => {
+    if (exporting || !projectRows.length) return
+    setExporting(true)
+    setExportStatus('')
+    try {
+      await exportProjectCashPdf(project, projectRows)
+      setExportStatus('PDF Rincian Kas disiapkan.')
+    } catch {
+      setExportStatus('PDF belum dapat dibuat. Coba lagi.')
+    } finally {
+      setExporting(false)
+    }
+  }
   const handleTabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
     const tabs = [...event.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
     const current = tabs.indexOf(event.currentTarget)
@@ -55,8 +71,8 @@ export default function ProjectTransactionsWorkspace({ workspace, project: sourc
     </header>
     {readOnly && canCreateTransactions && !project.write_mapping && <p className="form-error" role="status">Pencatatan belum tersedia untuk Project ini.</p>}
     <section className="project-status-control" aria-label="Status Project">
-      <div><small>STATUS Project</small><span className={`status-chip ${project.status}`}>{projectStatusLabel(project.status)}</span><p>{project.status === 'active' ? 'Project sedang berjalan dan transaksi dapat dicatat.' : project.status === 'completed' ? 'Project telah selesai. Transaksi susulan tetap dapat dicatat secara realtime.' : 'Project dibatalkan. Aktifkan kembali sebelum mencatat transaksi.'}</p></div>
-      {!readOnly && project.status === 'active' && <button type="button" className="primary-button" onClick={() => onComplete(project)}><CheckCircle2 size={16} /> Selesaikan Project</button>}
+      <div><span className={`status-chip ${project.status}`}>{projectStatusLabel(project.status)}</span><p>{project.status === 'active' ? 'Project sedang berjalan dan transaksi dapat dicatat.' : project.status === 'completed' ? 'Project telah selesai. Transaksi susulan tetap dapat dicatat secara realtime.' : 'Project dibatalkan. Aktifkan kembali sebelum mencatat transaksi.'}</p></div>
+      {!readOnly && project.status === 'active' && <button type="button" className="secondary-button" onClick={() => onComplete(project)}><CheckCircle2 size={16} /> Selesaikan Project</button>}
       {!readOnly && (project.status === 'completed' || project.status === 'cancelled') && <button type="button" className="secondary-button" onClick={() => onReactivate(project)}><RotateCcw size={16} /> Aktifkan kembali</button>}
     </section>
     <div className="project-detail-tabs" role="tablist" aria-label={`Data ${project.name}`}>
@@ -66,11 +82,13 @@ export default function ProjectTransactionsWorkspace({ workspace, project: sourc
     {tab === 'presensi'
       ? <div id="project-presensi-panel" role="tabpanel" aria-labelledby="project-presensi-tab"><ProjectPresensiPanel project={{ id: project.presensi_project_id ?? (workspace.mode === 'demo' ? project.id : undefined), name: project.name }} /></div>
       : <div id="project-transactions-panel" role="tabpanel" aria-labelledby="project-transactions-tab">
-        <section className="project-detail-summary" aria-label={`Ringkasan ${project.name}`}>
-          <article><small>Pemasukan</small><strong className="positive">{IDR.format(totals.income)}</strong></article>
+        <section className="project-detail-summary project-cash-summary" aria-label={`Ringkasan ${project.name}`}>
+          <header className="project-cash-summary-header"><div><h2>Rincian Kas</h2><p>Seluruh transaksi Project ini.</p></div><button type="button" className="icon-button project-cash-export" aria-label="Unduh Rincian Kas PDF" title="Unduh Rincian Kas PDF" disabled={exporting || !projectRows.length} onClick={() => void exportCashPdf()}><Download size={17} aria-hidden="true" /></button></header>
+          <div className="project-cash-summary-grid"><article><small>Pemasukan</small><strong className="positive">{IDR.format(totals.income)}</strong></article>
           <article><small>Pengeluaran</small><strong className="negative">{IDR.format(totals.expense)}</strong></article>
           <article><small>Arus bersih</small><strong className={totals.net >= 0 ? 'positive' : 'negative'}>{IDR.format(totals.net)}</strong></article>
-          <article><small>Transaksi</small><strong>{totals.transactions}</strong></article>
+          <article><small>Transaksi</small><strong>{totals.transactions}</strong></article></div>
+          {exportStatus && <p className="project-cash-export-status" role="status">{exportStatus}</p>}
         </section>
         <section className="workspace-filters project-detail-filter" aria-label="Cari transaksi Project">
           <label className="command-search"><Search size={17} /><input aria-label="Cari transaksi" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={`Cari di ${project.name}`} /></label>

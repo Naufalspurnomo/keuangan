@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
-import { DemoApp } from './App'
+import App, { DemoApp } from './App'
 import { seedFinanceWorkspace } from './financeWorkspace'
 
 beforeEach(() => {
@@ -26,6 +26,15 @@ const renderApp = () => render(<DemoApp />)
 const nav = (name: string) => fireEvent.click(within(screen.getByRole('navigation', { name: 'Menu utama' })).getByRole('button', { name: new RegExp(`^${name}`) }))
 
 describe('Hollawall demo finance workspace', () => {
+  it('mounts the seeded fixture only when the local query switch is present', () => {
+    window.history.replaceState(null, '', '/?fixture=demo')
+    render(<App />)
+
+    expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeTruthy()
+    expect(screen.getByText('Mode demo · data browser')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Reset data demo' })).toBeTruthy()
+  })
+
   it('renders the canonical shell with exactly seven owned navigation views', () => {
     renderApp()
     expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeTruthy()
