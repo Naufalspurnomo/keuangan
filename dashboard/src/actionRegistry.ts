@@ -34,7 +34,7 @@ export const ACTION_REGISTRY = {
   'projects.year-filter': { owner: 'projects', kind: 'filter', label: 'Filter tahun Project' },
   'projects.transaction-create': { owner: 'projects', kind: 'mutate', label: 'Catat transaksi Project' },
   'projects.transaction-correct': { owner: 'projects', kind: 'mutate', label: 'Koreksi transaksi Project' },
-  'projects.transaction-reverse': { owner: 'projects', kind: 'mutate', label: 'Balik transaksi Project' },
+  'projects.transaction-reverse': { owner: 'projects', kind: 'mutate', label: 'Hapus transaksi Project' },
   'projects.tab-overview': { owner: 'projects', kind: 'navigate', label: 'Buka tab ringkasan Project' },
   'projects.tab-transactions': { owner: 'projects', kind: 'navigate', label: 'Buka tab transaksi Project' },
   'projects.tab-debts': { owner: 'projects', kind: 'navigate', label: 'Buka tab pinjaman Project' },
