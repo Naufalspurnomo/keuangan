@@ -39,10 +39,10 @@ export default function CanonicalTransactionMutationDialog({ row, action, saving
     event.preventDefault()
     if (saving) return
     const cleanReason = reason.trim()
-    if (!cleanReason) { setError('Alasan wajib diisi.'); return }
+    if (!cleanReason) { setError('Keterangan wajib diisi.'); return }
     if (action === 'reversal') {
       try { setError(''); await onSubmit({ reason: cleanReason }) }
-      catch (problem) { setError(problem instanceof Error ? problem.message : 'Pembalikan belum dapat dipastikan.') }
+      catch (problem) { setError(problem instanceof Error ? problem.message : 'Penghapusan belum dapat dipastikan.') }
       return
     }
     if (amount === null || !description.trim() || !category) { setError('Nominal, keterangan, dan kategori wajib diisi.'); return }
@@ -67,8 +67,8 @@ export default function CanonicalTransactionMutationDialog({ row, action, saving
 
   return <Modal
     live
-    title={action === 'correction' ? 'Koreksi transaksi' : 'Balik transaksi'}
-      copy={action === 'correction' ? `Lingkup ${row.scope === 'project' ? 'Project' : 'Operasional kantor'} · ${row.notes}` : `Efek kas transaksi ${row.notes} akan dinetralkan. Riwayat tetap tersimpan.`}
+    title={action === 'correction' ? 'Koreksi transaksi' : 'Hapus transaksi'}
+      copy={action === 'correction' ? `Lingkup ${row.scope === 'project' ? 'Project' : 'Operasional kantor'} · ${row.notes}` : `Transaksi ${row.notes}`}
     onClose={onClose}
   >
     <form className="finance-form" onSubmit={submit} aria-busy={saving}>
@@ -79,10 +79,9 @@ export default function CanonicalTransactionMutationDialog({ row, action, saving
         <label><span>Kategori *</span><select required value={category} onChange={(event) => setCategory(event.target.value)}>{categoryOptions.map((item) => <option value={item} key={item}>{item}</option>)}</select></label>
         <label className="wide"><span>Keterangan *</span><textarea required maxLength={200} rows={3} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
       </div></fieldset>}
-      {action === 'reversal' && <p className="form-guidance">Pembalikan membuat event penyeimbang dan mempertahankan catatan transaksi asli.</p>}
-      <label className="mutation-reason"><span>Alasan {action === 'correction' ? 'koreksi' : 'pembalikan'} *</span><textarea required maxLength={300} rows={3} value={reason} disabled={saving} onChange={(event) => setReason(event.target.value)} /></label>
+      <label className="mutation-reason"><span>{action === 'correction' ? 'Alasan koreksi' : 'Keterangan penghapusan'} *</span><textarea required maxLength={300} rows={3} value={reason} disabled={saving} onChange={(event) => setReason(event.target.value)} /></label>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <footer><button type="button" className="secondary-button" onClick={onClose} disabled={saving}>Batal</button><button type="submit" className={action === 'correction' ? 'primary-button' : 'primary-button danger'} disabled={saving}>{saving ? 'Menyimpan perubahan…' : action === 'correction' ? 'Simpan koreksi' : 'Konfirmasi pembalikan'}</button></footer>
+      <footer><button type="button" className="secondary-button" onClick={onClose} disabled={saving}>Batal</button><button type="submit" className={action === 'correction' ? 'primary-button' : 'primary-button danger'} disabled={saving}>{saving ? action === 'correction' ? 'Menyimpan perubahan…' : 'Menghapus…' : action === 'correction' ? 'Simpan koreksi' : 'Hapus transaksi'}</button></footer>
     </form>
   </Modal>
 }

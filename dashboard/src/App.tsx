@@ -440,8 +440,8 @@ export function DemoApp({ suppliedWorkspace, liveSnapshotError, liveWriteSession
       const result = await onMutateLiveTransaction(target.row, target.action, draft)
       setTransactionMutationTarget(null)
       setNotice(result.readbackFailed
-        ? 'Perubahan sudah tersimpan, tetapi pembacaan ulang gagal. Muat ulang data; jangan kirim koreksi atau pembalikan lagi.'
-        : target.action === 'correction' ? 'Koreksi tercatat dan data diperbarui.' : 'Pembalikan tercatat dan data diperbarui.')
+        ? 'Perubahan sudah tersimpan, tetapi pembacaan ulang gagal. Muat ulang data; jangan kirim perubahan lagi.'
+        : target.action === 'correction' ? 'Koreksi tercatat dan data diperbarui.' : 'Transaksi dihapus dan data diperbarui.')
     } finally {
       setTransactionLifecycleBusyId(null)
     }

@@ -374,7 +374,7 @@ export function createCanonicalTransactionMutation(
     idempotencyKey,
     async submit(session: TransactionWriteSession): Promise<CanonicalTransactionMutationResult> {
       if (!session.canonicalWritesEnabled) {
-        throw new TransactionWriteError('Koreksi dan pembalikan belum diaktifkan.', {
+        throw new TransactionWriteError('Perubahan transaksi belum diaktifkan.', {
           code: 'canonical_finance_writes_disabled',
         })
       }
