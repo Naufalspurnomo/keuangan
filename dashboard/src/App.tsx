@@ -740,7 +740,9 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
             if (contract) { contractReturnProject.current = productionFinance.id; setProjectDetailRoute({ projectId: productionFinance.id, tab: 'documents', document: contract.id }) }
             else setProjectDetailRoute({ projectId: productionFinance.id, tab: 'documents' })
           }).catch(() => notify('Kontrak belum dapat dibuka. Coba lagi.', 'error')) }} />
-      : <section className="application-state application-state-error" role="alert"><div><h2>Rincian kas perlu diperiksa</h2><p>{productionIntegrity.message}</p><button type="button" className="secondary-button" onClick={() => setProjectDetailRoute({ projectId: productionFinance.id, tab: 'transactions' })}>Lihat transaksi</button></div></section>
+      : productionIntegrity.pending
+        ? <section className="application-state" role="status"><div><h2>Memuat rincian kas</h2><p>Menunggu data keuangan terbaru dari server.</p></div></section>
+        : <section className="application-state application-state-error" role="alert"><div><h2>Rincian kas perlu diperiksa</h2><p>{productionIntegrity.message}</p><button type="button" className="secondary-button" onClick={() => setProjectDetailRoute({ projectId: productionFinance.id, tab: 'transactions' })}>Lihat transaksi</button>{onRefreshSnapshot && <button type="button" className="secondary-button" onClick={() => void onRefreshSnapshot().catch(() => undefined)}>Muat ulang data</button>}</div></section>
     : null
   const localTransactions = selectedProject
     ? <section className="recent-command"><ProjectTransactionTable

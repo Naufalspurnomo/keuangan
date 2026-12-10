@@ -2,14 +2,17 @@ import type { DashboardSnapshot } from './snapshot'
 import { normalizeCanonicalPair } from './transactionMappings'
 
 type ProjectIdentity = { id: string; wallet: string; company: string }
-type Result = { ok: true } | { ok: false; message: string }
+export type ProjectIntegrityResult = { ok: true } | { ok: false; pending: true } | { ok: false; pending: false; message: string }
 
-const unavailable = (): Result => ({ ok: false, message: 'Rincian kas belum dapat diverifikasi. Muat ulang data atau periksa transaksi Project.' })
-const mismatch = (): Result => ({ ok: false, message: 'Jurnal kas dan rincian transaksi Project belum cocok. Periksa transaksi dan biaya admin sebelum menggunakan angka Project.' })
+const pending = (): ProjectIntegrityResult => ({ ok: false, pending: true })
+const unavailable = (): ProjectIntegrityResult => ({ ok: false, pending: false, message: 'Rincian kas belum dapat diverifikasi. Muat ulang data atau periksa transaksi Project.' })
+const mismatch = (): ProjectIntegrityResult => ({ ok: false, pending: false, message: 'Jurnal kas dan rincian transaksi Project belum cocok. Periksa transaksi dan biaya admin sebelum menggunakan angka Project.' })
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 /** Do not present a partial or unreconciled live snapshot as a financial statement. */
-export function projectSnapshotIntegrity(project: ProjectIdentity, snapshot: DashboardSnapshot | undefined, refreshError: Error | null | undefined): Result {
+export function projectSnapshotIntegrity(project: ProjectIdentity, snapshot: DashboardSnapshot | undefined, refreshError: Error | null | undefined): ProjectIntegrityResult {
+  // Still loading: nothing has failed yet, so never flash an error at the user.
+  if (!snapshot && !refreshError) return pending()
   if (!snapshot || refreshError || !snapshot.meta || !snapshot.meta.data_completeness || !Array.isArray(snapshot.project_summaries) || !Array.isArray(snapshot.transactions)
       || snapshot.meta.source !== 'Hollawall PostgreSQL canonical ledger' || snapshot.meta.freshness !== 'fresh'
       || (snapshot.meta.source_status !== undefined && snapshot.meta.source_status !== 'live')

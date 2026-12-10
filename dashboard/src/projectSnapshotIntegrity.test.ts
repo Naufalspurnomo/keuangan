@@ -17,6 +17,10 @@ describe('projectSnapshotIntegrity', () => {
   it('accepts a complete matching canonical snapshot including incoming admin fees', () => {
     expect(projectSnapshotIntegrity(project, snapshot(), null)).toEqual({ ok: true })
   })
+  it('stays neutral while the snapshot is still loading instead of flashing an error', () => {
+    expect(projectSnapshotIntegrity(project, undefined, null)).toEqual({ ok: false, pending: true })
+    expect(projectSnapshotIntegrity(project, undefined, undefined)).toEqual({ ok: false, pending: true })
+  })
   it('rejects incomplete, old, or unverified snapshots instead of presenting totals as final', () => {
     const missing = snapshot(); missing.project_summaries[0].cash_postings_reconciled = undefined
     const mismatch = snapshot(); mismatch.project_summaries[0].cash_postings_reconciled = false
