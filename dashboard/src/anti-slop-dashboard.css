@@ -918,9 +918,9 @@ html[data-theme='dark'] .demo-workspace-banner button { color: var(--text); }
   .recent-command .workspace-table th:nth-child(1), .recent-command .workspace-table td:nth-child(1) { width: 90px; }
   .recent-command .workspace-table th:nth-child(2), .recent-command .workspace-table td:nth-child(2) { width: auto; }
   .recent-command .workspace-table th:nth-child(3), .recent-command .workspace-table td:nth-child(3),
-  .recent-command .workspace-table th:nth-child(4), .recent-command .workspace-table td:nth-child(4),
-  .recent-command .workspace-table th:nth-child(5), .recent-command .workspace-table td:nth-child(5) { display: none; }
-  .recent-command .workspace-table th:nth-child(6), .recent-command .workspace-table td:nth-child(6) { width: 116px; white-space: nowrap; }
+  .recent-command .workspace-table th:nth-child(4), .recent-command .workspace-table td:nth-child(4) { display: none; }
+  .recent-command .workspace-table th:nth-child(5), .recent-command .workspace-table td:nth-child(5),
+  .recent-command .workspace-table th:nth-child(6), .recent-command .workspace-table td:nth-child(6) { width: 112px; white-space: nowrap; }
   .recent-command .workspace-table th, .recent-command .workspace-table td { padding: 10px 7px; }
   .recent-command .workspace-table td:nth-child(2) strong { overflow-wrap: anywhere; }
   .recent-command .workspace-table .compact-mobile-context { display: block; overflow: hidden; color: var(--text-tertiary); text-overflow: ellipsis; white-space: nowrap; }
@@ -1022,10 +1022,13 @@ html[data-theme='dark'] {
 .required-indicator { color: var(--holla-orange-action, var(--primary)); font-weight: 800; }
 .transaction-table th.wallet-column,
 .transaction-table td.wallet-column { min-width: 116px; padding-inline: 18px; }
-.transaction-table th.direction-column,
-.transaction-table td.direction-column { min-width: 122px; padding-inline: 18px; }
-.transaction-table th.amount-column,
-.transaction-table td.amount-column { min-width: 152px; }
+.transaction-table th.income-column,
+.transaction-table td.income-column,
+.transaction-table th.expense-column,
+.transaction-table td.expense-column { min-width: 142px; padding-inline: 18px; }
+.transaction-table td.income-column,
+.transaction-table td.expense-column { white-space: nowrap; }
+.transaction-amount-empty { color: var(--text-tertiary); }
 .project-cash-breakdown { margin-top: 24px; border-block: 1px solid var(--border-subtle); background: var(--surface-raised); }
 .project-cash-breakdown-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 18px; border-bottom: 1px solid var(--border-subtle); }
 .project-cash-breakdown-header h3 { margin: 0; color: var(--text); font-size: 18px; }
@@ -1061,11 +1064,11 @@ html[data-theme='dark'] {
 
 @media (max-width: 680px) {
   .transaction-table th.wallet-column,
-  .transaction-table td.wallet-column,
-  .transaction-table th.direction-column,
-  .transaction-table td.direction-column { min-width: 0; padding-inline: 7px; }
-  .transaction-table th.amount-column,
-  .transaction-table td.amount-column { min-width: 0; }
+  .transaction-table td.wallet-column { min-width: 0; padding-inline: 7px; }
+  .transaction-table th.income-column,
+  .transaction-table td.income-column,
+  .transaction-table th.expense-column,
+  .transaction-table td.expense-column { min-width: 0; padding-inline: 7px; }
   .project-cash-breakdown-grid, .project-cash-bottomline { grid-template-columns: 1fr; }
   .project-cash-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .project-cash-summary-grid article:nth-child(odd) { padding-left: 0; border-left: 0; }
