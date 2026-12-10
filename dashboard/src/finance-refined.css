@@ -231,10 +231,17 @@ html[data-theme='light'] .project-detail-tabs > button[aria-selected='true'], ht
 .transaction-col-activity { width: 170px; }
 .transaction-col-category { width: 126px; }
 .transaction-col-wallet { width: 116px; }
-.transaction-col-direction { width: 122px; }
-.required-indicator::before { content: '*'; color: var(--holla-orange-action, var(--primary)); font-weight: 800; }
-.transaction-col-amount { width: 146px; }
+.transaction-col-direction { width: 142px; }
+.transaction-col-amount { width: 142px; }
 .transaction-col-actions { width: 108px; }
+.required-indicator::before { content: '*'; color: var(--holla-orange-action, var(--primary)); font-weight: 800; }
+.project-detail-title-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.project-detail-title-row > div:last-child { min-width: 0; }
+.project-brand-mark-frame { display: grid; flex: 0 0 auto; width: 132px; height: 48px; place-items: center; padding: 6px 8px; border: 1px solid var(--border-subtle); border-radius: 6px; background: #fff; }
+.project-brand-mark-frame[data-brand='holla'] { width: 52px; padding: 4px; }
+.project-brand-mark { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
+.transaction-records .income-column, .transaction-records .expense-column { min-width: 142px; padding-inline: 18px; white-space: nowrap; }
+.transaction-amount-empty { color: var(--text-tertiary); }
 .transaction-records .workspace-table th, .transaction-records .workspace-table td { padding: 14px 12px; font-style: normal; }
 .transaction-records .workspace-table th { font-size: 13px; line-height: 1.35; text-align: left; }
 .transaction-records .workspace-table td { font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }

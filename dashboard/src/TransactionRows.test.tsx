@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { TransactionRows } from './FinancePages'
 import { seedFinanceWorkspace } from './financeWorkspace'
+import { IDR } from './financeView'
 
 describe('transaction table', () => {
   it('shows the stored category and keeps row actions available in a Project', () => {
@@ -27,14 +28,18 @@ describe('transaction table', () => {
     expect(within(screen.getAllByRole('row')[1]).getByText(office.office_category!)).toBeInTheDocument()
   })
 
-  it('places the income and expense icons in separate positions with accessible names', () => {
+  it('splits income and expense amounts into their matching columns with accessible names', () => {
     const workspace = seedFinanceWorkspace()
     const source = workspace.transactions.find((row) => row.scope === 'project')!
-    render(<TransactionRows projectContext directionLanes rows={[{ ...source, id: 'in', direction: 'income' }, { ...source, id: 'out', direction: 'expense' }]} projects={workspace.projects} />)
+    render(<TransactionRows projectContext rows={[{ ...source, id: 'in', direction: 'income' }, { ...source, id: 'out', direction: 'expense' }]} projects={workspace.projects} />)
     const rows = screen.getAllByRole('row').slice(1)
-    expect(within(rows[0]).getByRole('img', { name: 'Pemasukan' })).toHaveClass('income')
-    expect(within(rows[1]).getByRole('img', { name: 'Pengeluaran' })).toHaveClass('expense')
-    expect(within(rows[0]).queryByText('Pemasukan')).toBeNull()
-    expect(within(rows[1]).queryByText('Pengeluaran')).toBeNull()
+    const idr = IDR.format(source.amount).replace(/\s+/g, ' ')
+    expect(within(rows[0]).getByText(idr)).toBeInTheDocument()
+    expect(within(rows[0]).getByText('—')).toBeInTheDocument()
+    expect(within(rows[1]).getByText('—')).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Pemasukan' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Pengeluaran' })).toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: 'Jenis' })).toBeNull()
+    expect(screen.queryByRole('columnheader', { name: 'Jumlah' })).toBeNull()
   })
 })

@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from 'react'
-import { BarChart3, CircleArrowDown, CircleArrowUp, CircleDollarSign, Download, Pencil, Plus, Trash2, WalletCards } from 'lucide-react'
+import { BarChart3, CircleDollarSign, Download, Pencil, Plus, Trash2, WalletCards } from 'lucide-react'
 
 import BusinessSectionReport from './BusinessSectionReport'
 import { actionProps } from './actionRegistry'
@@ -66,13 +66,13 @@ function categoryTone(category: string) {
 }
 
 export function TransactionRows({
-  rows, projects, compact, projectContext = false, directionLanes = false, onEdit, onDelete, onCorrect, onReverse, lifecycleBusyId, renderEvidence,
+  rows, projects, compact, showWallet = true, projectContext = false, onEdit, onDelete, onCorrect, onReverse, lifecycleBusyId, renderEvidence,
 }: {
   rows: FinanceTransaction[]
   projects: FinanceProject[]
   compact?: boolean
+  showWallet?: boolean
   projectContext?: boolean
-  directionLanes?: boolean
   onEdit?: (row: FinanceTransaction) => void
   onDelete?: (row: FinanceTransaction) => void
   onCorrect?: (row: FinanceTransaction) => void
@@ -86,18 +86,19 @@ export function TransactionRows({
     {projectContext && <p className="transaction-scroll-hint">Geser tabel untuk melihat seluruh kolom <span aria-hidden="true">→</span></p>}
     <div className={`workspace-table-wrap transaction-records${projectContext ? ' is-project-context' : ''}${renderEvidence ? ' has-evidence' : ''}`} role="region" aria-label="Tabel transaksi" tabIndex={0}>
     <table className="workspace-table">
-      <colgroup><col className="transaction-col-date" /><col className="transaction-col-description" />{!projectContext && <col className="transaction-col-activity" />}<col className="transaction-col-category" /><col className="transaction-col-wallet" /><col className="transaction-col-direction" /><col className="transaction-col-amount" />{renderEvidence && <col className="transaction-col-evidence" />}{actions && <col className="transaction-col-actions" />}</colgroup>
-      <thead><tr><th scope="col">Tanggal</th><th scope="col">Keterangan</th>{!projectContext && <th scope="col">Aktivitas</th>}<th scope="col">Kategori</th><th scope="col">Dompet</th><th scope="col">Jenis</th><th scope="col" className="number">Jumlah</th>{renderEvidence && <th scope="col">Bukti</th>}{actions && <th scope="col" className="transaction-action-heading">Aksi</th>}</tr></thead>
+      <colgroup><col className="transaction-col-date" /><col className="transaction-col-description" />{!projectContext && <col className="transaction-col-activity" />}<col className="transaction-col-category" />{showWallet && <col className="transaction-col-wallet" />}<col className="transaction-col-direction" /><col className="transaction-col-amount" />{renderEvidence && <col className="transaction-col-evidence" />}{actions && <col className="transaction-col-actions" />}</colgroup>
+      <thead><tr><th scope="col">Tanggal</th><th scope="col">Keterangan</th>{!projectContext && <th scope="col">Aktivitas</th>}<th scope="col">Kategori</th>{showWallet && <th scope="col">Dompet</th>}<th scope="col" className="number income-column">Pemasukan</th><th scope="col" className="number expense-column">Pengeluaran</th>{renderEvidence && <th scope="col">Bukti</th>}{actions && <th scope="col" className="transaction-action-heading">Aksi</th>}</tr></thead>
       <tbody>{rows.map((row) => {
         const category = row.category?.trim() || row.office_category?.trim() || ''
+        const income = row.direction === 'income'
         return <tr key={row.id}>
           <td data-label="Tanggal">{dateLabel(row.date)}</td>
           <td data-label="Keterangan"><strong>{row.notes || '—'}</strong><small>{projectContext && row.purchased_by ? `Dibeli oleh ${row.purchased_by}` : row.company ?? (row.scope === 'office' ? 'Operasional Kantor' : '—')}</small></td>
           {!projectContext && <td data-label="Aktivitas">{row.scope === 'project' ? projectLabel(map.get(row.project_id ?? '')) : 'Operasional Kantor'}</td>}
           <td data-label="Kategori">{category ? <span className="transaction-category-tag" data-tone={categoryTone(category)}><span aria-hidden="true" className="transaction-category-tag-dot" /><span>{category}</span></span> : <span className="transaction-category-tag-empty">Tidak tercatat</span>}</td>
-          <td data-label="Dompet"><span className="wallet-chip">{row.wallet}</span></td>
-          <td data-label="Jenis">{directionLanes ? <span className={`transaction-direction-lanes ${row.direction}`} role="img" aria-label={directionLabel(row.direction)} title={directionLabel(row.direction)}>{row.direction === 'income' ? <CircleArrowDown size={22} strokeWidth={2.2} aria-hidden="true" /> : <CircleArrowUp size={22} strokeWidth={2.2} aria-hidden="true" />}</span> : <span className={`direction-chip ${row.direction}`}>{directionLabel(row.direction)}</span>}</td>
-          <td data-label="Jumlah" className={`number ${row.direction === 'income' ? 'positive' : 'negative'}`}><span>{row.direction === 'income' ? '+' : '−'}{IDR.format(row.amount)}</span>{(row.admin_fee ?? 0) > 0 && <small>Biaya Admin {IDR.format(row.admin_fee ?? 0)}</small>}</td>
+          {showWallet && <td data-label="Dompet"><span className="wallet-chip">{row.wallet}</span></td>}
+          <td data-label="Pemasukan" className={`number income-column ${income ? 'positive' : ''}`}>{income ? <span>{IDR.format(row.amount)}</span> : <span className="transaction-amount-empty">—</span>}</td>
+          <td data-label="Pengeluaran" className={`number expense-column ${income ? '' : 'negative'}`}>{income ? <span className="transaction-amount-empty">—</span> : <><span>{IDR.format(row.amount)}</span>{(row.admin_fee ?? 0) > 0 && <small>Biaya Admin {IDR.format(row.admin_fee ?? 0)}</small>}</>}</td>
           {renderEvidence && <td data-label="Bukti">{renderEvidence(row)}</td>}
           {actions && <td data-label="Aksi"><div className="row-actions">{onEdit && <button aria-label={`Ubah transaksi ${row.notes}`} onClick={() => onEdit(row)}><Pencil size={15} /></button>}{onDelete && <button className="danger" aria-label={`Hapus transaksi ${row.notes}`} onClick={() => onDelete(row)}><Trash2 size={15} /></button>}{onCorrect && row.canonical_transaction_id && row.transaction_version && <button disabled={lifecycleBusyId === row.id} aria-label={`Koreksi transaksi ${row.notes}`} onClick={() => onCorrect(row)} {...actionProps(row.scope === 'project' ? 'projects.transaction-correct' : 'office.transaction-correct')}><Pencil size={15} /></button>}{onReverse && row.canonical_transaction_id && row.transaction_version && <button disabled={lifecycleBusyId === row.id} className="danger" aria-label={`Hapus transaksi ${row.notes}`} onClick={() => onReverse(row)} {...actionProps(row.scope === 'project' ? 'projects.transaction-reverse' : 'office.transaction-reverse')}><Trash2 size={15} /></button>}</div></td>}
         </tr>
