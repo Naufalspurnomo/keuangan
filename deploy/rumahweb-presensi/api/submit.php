@@ -81,7 +81,7 @@ try {
     $pairId = $action === 'check_in' ? 'prs-' . bin2hex(random_bytes(12)) : (string) $open['pair_id'];
     $photoName = $eventId . '.' . $selfie['extension'];
     $photoPath = $paths['photos'] . '/' . $photoName;
-    if (file_put_contents($photoPath, $selfie['bytes'], LOCK_EX) === false) {
+    if (file_put_contents($photoPath, $selfie['bytes'], LOCK_EX) !== strlen($selfie['bytes'])) {
         throw new PresensiStorageException(503, 'storage_unavailable', 'Selfie belum dapat disimpan.');
     }
     chmod($photoPath, 0600);

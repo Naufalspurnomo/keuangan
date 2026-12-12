@@ -1,5 +1,6 @@
 (() => {
   'use strict'
+  const PRESENSI_CLIENT_MAX_SELFIE_BYTES = 250_000
   const $ = (id) => document.getElementById(id)
   const loginCard = $('login-card')
   const loginForm = $('login-form')
@@ -13,6 +14,13 @@
   const notice = $('notice')
   const video = $('camera')
   const preview = $('selfie-preview')
+  const frameContainer = video.closest('.camera-frame')
+  video.addEventListener('resize', () => {
+    if (!video.hidden && video.videoWidth) frameContainer.classList.toggle('is-portrait', video.videoHeight > video.videoWidth)
+  })
+  preview.addEventListener('load', () => {
+    if (!preview.hidden) frameContainer.classList.toggle('is-portrait', preview.naturalHeight > preview.naturalWidth)
+  })
   const placeholder = $('camera-placeholder')
   const openCameraButton = $('open-camera')
   const cameraRequirements = $('camera-requirements')
@@ -61,12 +69,18 @@
     $('employee-pin').value = ''
   }
   function updateCameraAvailability() {
-    const ready = Boolean(authenticated && project.value && !cameraBusy && !statusBusy && !busy)
+    const ready = Boolean(authenticated && action.value && project.value && !cameraBusy && !statusBusy && !busy)
     openCameraButton.disabled = !ready
-    cameraRequirements.textContent = ready ? 'Kamera siap diaktifkan.' : 'Pilih Project terlebih dahulu.'
+    cameraRequirements.hidden = Boolean(stream || selfieBlob)
+    cameraRequirements.textContent = !action.value ? 'Tunggu konfirmasi status presensi.' : ready ? 'Kamera siap diaktifkan.' : 'Pilih Project terlebih dahulu.'
   }
   const actionLabel = () => action.value === 'check_out' ? 'Check-out' : 'Check-in'
   function updateSubmit() {
+    if (!action.value) {
+      submitButton.disabled = true
+      submitButton.querySelector('span').textContent = 'Menunggu status'
+      return
+    }
     const ready = Boolean(authenticated && project.value && selfieBlob && position && !busy)
     submitButton.disabled = !ready
     submitButton.querySelector('span').textContent = busy ? 'Mengirim bukti…' : `Kirim ${actionLabel()}`
@@ -74,10 +88,11 @@
   }
   function resetProof() {
     stopCamera()
+    frameContainer.classList.remove('is-portrait')
     if (preview.src) URL.revokeObjectURL(preview.src)
     selfieBlob = null; selfieObservedAtMs = 0; position = null; locationObservedAtMs = 0
     video.hidden = true; preview.hidden = true; preview.removeAttribute('src'); placeholder.hidden = false
-    captureButton.disabled = true; retakeButton.hidden = true; openCameraButton.hidden = false
+    captureButton.disabled = true; captureButton.hidden = true; retakeButton.hidden = true; openCameraButton.hidden = false
     cameraState.textContent = 'Belum siap'; cameraState.className = 'state-pill'
     locationState.textContent = 'Belum siap'; locationState.className = 'state-pill'
     locationCopy.textContent = 'Aktifkan GPS untuk melanjutkan'
@@ -143,11 +158,19 @@
   async function loadStatus(preserveNotice = false) {
     if (!authenticated) return
     if (!preserveNotice) submissionId = null
-    resetProof(); activeProject = null; setAction('check_in'); project.value = ''
+    action.value = ''
+    badge.textContent = 'MENUNGGU'
+    badge.className = 'action-badge pending'
+    resetProof(); activeProject = null; project.value = ''
     for (const option of [...project.options]) { if (option.dataset.historical === 'true') option.remove(); else option.disabled = false }
     statusBusy = true; project.disabled = true; updateCameraAvailability(); if (!preserveNotice) clear(notice)
     try {
       const payload = await fetchStatus()
+      if (!['check_in', 'check_out'].includes(payload?.next_action)
+        || (payload.next_action === 'check_out' && (!payload.active_project?.id || !payload.active_project?.name))
+        || (payload.next_action === 'check_in' && payload.active_project)) {
+        throw new Error('Status presensi belum tersedia.')
+      }
       setAction(payload.next_action)
       if (payload.active_project) {
         activeProject = payload.active_project
@@ -160,15 +183,18 @@
       } else if (!hasActiveProjects) show(notice, 'Tidak ada Project aktif untuk Check-in baru.', 'info')
     } catch (error) {
       if (error?.status === 401) { showLogin('Sesi berakhir. Silakan masuk lagi.'); return }
+      action.value = ''
+      badge.textContent = 'BELUM PASTI'
+      updateSubmit()
       show(notice, error instanceof Error ? error.message : 'Status presensi belum tersedia.', 'error', () => loadStatus())
     } finally {
       statusBusy = false
-      project.disabled = !authenticated || Boolean(activeProject) || !hasActiveProjects
+      project.disabled = !authenticated || !action.value || Boolean(activeProject) || !hasActiveProjects
       updateCameraAvailability()
     }
   }
   async function openCamera() {
-    if (cameraBusy || !authenticated || !project.value) return
+    if (cameraBusy || !authenticated || !action.value || !project.value) return
     submissionId = null; clear(notice); cameraBusy = true; resetProof(); updateCameraAvailability()
     if (!navigator.mediaDevices?.getUserMedia) { cameraBusy = false; updateCameraAvailability(); show(notice, 'Browser ini tidak mendukung kamera langsung.'); return }
     try {
@@ -181,7 +207,7 @@
           ? (window.clearTimeout(deadline), requestAnimationFrame(() => requestAnimationFrame(resolve))) : requestAnimationFrame(ready)
         ready()
       })
-      captureButton.disabled = false; cameraState.textContent = 'Kamera aktif'; cameraState.className = 'state-pill ready'
+      captureButton.hidden = false; captureButton.disabled = false; cameraState.textContent = 'Kamera aktif'; cameraState.className = 'state-pill ready'
     } catch { show(notice, 'Kamera belum dapat digunakan. Izinkan Kamera lalu coba lagi.'); resetProof() }
     finally { cameraBusy = false; updateCameraAvailability() }
   }
@@ -191,29 +217,74 @@
       navigator.geolocation.getCurrentPosition(resolve, () => reject(new Error('Lokasi belum dapat dibaca. Izinkan Lokasi, aktifkan GPS, lalu coba lagi.')), { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 })
     })
   }
-  function frameBlob() {
-    return new Promise((resolve, reject) => {
-      const canvas = document.createElement('canvas'); canvas.width = video.videoWidth || 960; canvas.height = video.videoHeight || 720
-      const context = canvas.getContext('2d'); if (!context) return reject(new Error('Selfie tidak dapat diproses.'))
-      context.translate(canvas.width, 0); context.scale(-1, 1); context.drawImage(video, 0, 0, canvas.width, canvas.height)
-      canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Selfie tidak dapat diproses.')), 'image/jpeg', 0.86)
-    })
+  async function frameBlob() {
+    const sourceWidth = video.videoWidth
+    const sourceHeight = video.videoHeight
+    if (sourceWidth < 320 || sourceHeight < 240) throw new Error('Gambar kamera belum siap. Ambil ulang selfie.')
+    // Freeze the frame once, so retries cannot capture a later pose.
+    let frame = null
+    const profiles = [
+      { maxDimension: 1280, quality: 0.86 },
+      { maxDimension: 1024, quality: 0.78 },
+      { maxDimension: 960, quality: 0.72 },
+      { maxDimension: 800, quality: 0.68 },
+      { maxDimension: 640, quality: 0.62 },
+    ]
+    for (const profile of profiles) {
+      const scale = Math.min(1, profile.maxDimension / Math.max(sourceWidth, sourceHeight))
+      const width = Math.max(1, Math.round(sourceWidth * scale))
+      const height = Math.max(1, Math.round(sourceHeight * scale))
+      if (width < 320 || height < 240) continue
+      const canvas = document.createElement('canvas')
+      canvas.width = width; canvas.height = height
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('Selfie tidak dapat diproses.')
+      if (!frame) {
+        context.translate(width, 0)
+        context.scale(-1, 1)
+        context.drawImage(video, 0, 0, width, height)
+        frame = canvas
+      } else {
+        context.drawImage(frame, 0, 0, width, height)
+      }
+      const blob = await new Promise((resolve, reject) => {
+        canvas.toBlob((result) => result ? resolve(result) : reject(new Error('Selfie tidak dapat diproses.')), 'image/jpeg', profile.quality)
+      })
+      if (blob.type !== 'image/jpeg' || blob.size < 1_024) throw new Error('Browser tidak menghasilkan foto JPEG yang valid. Ambil ulang selfie.')
+      if (blob.size <= PRESENSI_CLIENT_MAX_SELFIE_BYTES) return blob
+    }
+    throw new Error('Selfie belum bisa diperkecil ke 250 KB. Ambil ulang dengan cahaya cukup dan latar sederhana.')
   }
   async function captureProof() {
-    if (!stream) return
+    if (!stream || captureButton.disabled) return
+    const captureStream = stream
+    const capturedAt = Date.now()
+    let locationFailed = false
     clear(notice); captureButton.disabled = true; captureButton.textContent = 'Membaca kamera & GPS…'; locationState.textContent = 'Mencari GPS'; locationState.className = 'state-pill working'
     try {
-      const [blob, observed] = await Promise.all([frameBlob(), getLocation()])
-      selfieBlob = blob; selfieObservedAtMs = Date.now(); position = observed.coords; locationObservedAtMs = Number(observed.timestamp) || Date.now(); stopCamera()
-      preview.src = URL.createObjectURL(blob); preview.hidden = false; video.hidden = true; placeholder.hidden = true; retakeButton.hidden = false; openCameraButton.hidden = true
+      const [blob, observed] = await Promise.all([
+        frameBlob(),
+        getLocation().catch((error) => { locationFailed = true; throw error }),
+      ])
+      if (stream !== captureStream) return
+      preview.src = URL.createObjectURL(blob)
+      selfieBlob = blob; selfieObservedAtMs = capturedAt; position = observed.coords; locationObservedAtMs = Number(observed.timestamp) || Date.now()
+      stopCamera()
+      preview.hidden = false; captureButton.hidden = true; video.hidden = true; placeholder.hidden = true; retakeButton.hidden = false; openCameraButton.hidden = true
       cameraState.textContent = 'Selfie siap'; cameraState.className = 'state-pill ready'; locationState.textContent = 'GPS siap'; locationState.className = 'state-pill ready'
       locationCopy.textContent = `${position.latitude.toFixed(6)}, ${position.longitude.toFixed(6)}`; locationDetail.textContent = `Akurasi ±${Math.round(position.accuracy)} m.`
-    } catch (error) { show(notice, error instanceof Error ? error.message : 'Bukti belum lengkap.'); selfieBlob = null; position = null; locationState.textContent = 'GPS gagal'; locationState.className = 'state-pill error'; captureButton.disabled = false }
-    finally { captureButton.textContent = 'Ambil selfie & lokasi'; updateSubmit() }
+    } catch (error) {
+      if (stream !== captureStream) return
+      show(notice, error instanceof Error ? error.message : 'Bukti belum lengkap.')
+      selfieBlob = null; position = null
+      locationState.textContent = locationFailed ? 'GPS gagal' : 'Belum siap'
+      locationState.className = locationFailed ? 'state-pill error' : 'state-pill'
+      captureButton.disabled = false
+    } finally { captureButton.textContent = 'Ambil selfie & lokasi'; updateSubmit() }
   }
   async function submitPresensi(event) {
     event.preventDefault()
-    if (!authenticated || !selfieBlob || !position || !project.value || busy || statusBusy) return
+    if (!authenticated || !action.value || !selfieBlob || !position || !project.value || busy || statusBusy) return
     const submitted = { projectId: project.value, action: action.value, submissionId: submissionId || newSubmissionId() }
     submissionId = submitted.submissionId; clear(notice); busy = true; project.disabled = true; updateCameraAvailability(); updateSubmit()
     const body = new FormData()
@@ -228,10 +299,15 @@
       try {
         const state = await fetchStatus(submitted.submissionId, submitted.action, submitted.projectId)
         if (state.submission_received && state.recovery?.csrf && state.recovery?.capture_token) {
-          csrf = state.recovery.csrf; captureToken = state.recovery.capture_token; submissionId = null; await loadStatus(true); show(notice, 'Presensi sudah diterima server. Status disinkronkan.', 'success')
-        } else { if (error?.authoritative) submissionId = null; await loadStatus(true); show(notice, error.message, 'error') }
+          csrf = state.recovery.csrf; captureToken = state.recovery.capture_token; submissionId = null
+          show(notice, 'Presensi sudah diterima server.', 'success')
+        } else {
+          if (error?.authoritative) submissionId = null
+          show(notice, error.message, 'error')
+        }
+        await loadStatus(true)
       } catch { show(notice, error instanceof Error ? error.message : 'Presensi belum dapat dikirim.', 'error', () => submitButton.click()) }
-    } finally { busy = false; project.disabled = Boolean(activeProject) || !hasActiveProjects; updateCameraAvailability(); updateSubmit() }
+    } finally { busy = false; project.disabled = !authenticated || !action.value || Boolean(activeProject) || !hasActiveProjects; updateCameraAvailability(); updateSubmit() }
   }
 
   loginForm.addEventListener('submit', login)

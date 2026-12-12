@@ -69,8 +69,12 @@ function EvidenceCard({ label, employee, evidence }: { label: string; employee: 
     && evidence.longitude >= -180 && evidence.longitude <= 180
   const coordinate = hasLocation ? `${evidence.latitude},${evidence.longitude}` : ''
   const locationLabel = hasLocation ? `${evidence.latitude!.toFixed(6)}, ${evidence.longitude!.toFixed(6)}` : ''
+  const photoUrl = evidence.photo_url?.startsWith('/admin/api/presensi-photo.php?id=') ? evidence.photo_url : null
   return <article className="presensi-evidence">
-    {evidence.photo_url ? <img src={evidence.photo_url} alt={`Selfie ${label.toLocaleLowerCase('id-ID')} ${employee}`} loading="lazy" /> : <div className="presensi-photo-placeholder" aria-label="Foto tidak tersedia"><UserRoundCheck size={24} /></div>}
+    {photoUrl ? <a className="presensi-photo-link" href={photoUrl} target="_blank" rel="noreferrer" aria-label={`Buka foto ${label} ${employee} di tab baru`}>
+      <img src={photoUrl} alt={`Selfie ${label.toLocaleLowerCase('id-ID')} ${employee}`} loading="lazy" />
+      <span>Buka foto</span>
+    </a> : <div className="presensi-photo-placeholder" aria-label="Foto tidak tersedia"><UserRoundCheck size={24} /></div>}
     <div>
       <small>{label}</small>
       <strong>{DATE_TIME.format(new Date(evidence.occurred_at))} WIB</strong>

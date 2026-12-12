@@ -116,7 +116,7 @@
   width: 112px;
   aspect-ratio: 4 / 3;
   border-radius: 8px;
-  object-fit: cover;
+  object-fit: contain;
   background: var(--surface-soft);
 }
 .presensi-photo-placeholder { display: grid; place-items: center; color: var(--text-tertiary); }
@@ -125,6 +125,10 @@
 .presensi-evidence strong { color: var(--text); font-size: 12px; line-height: 1.4; }
 .presensi-evidence span { display: flex; align-items: center; gap: 4px; color: var(--text-secondary); font-size:11px; line-height: 1.4; }
 .presensi-evidence a { width: fit-content; display: inline-flex; align-items: center; gap: 4px; color: #096b70; font-size:11px; font-weight: 800; line-height: 1.4; text-decoration: underline; text-underline-offset: 2px; }
+.presensi-evidence .presensi-photo-link { align-self: start; flex-direction: column; gap: 6px; }
+.presensi-photo-link img { aspect-ratio: auto; max-height: 148px; }
+.presensi-photo-link span { color: inherit; }
+.presensi-photo-link:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .presensi-whatsapp-delivery { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 7px; margin-top: 3px; }
 .presensi-evidence .presensi-whatsapp-status {
   width: fit-content;

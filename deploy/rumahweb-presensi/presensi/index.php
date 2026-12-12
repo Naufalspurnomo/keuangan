@@ -16,8 +16,8 @@ header('Cache-Control: no-store');
   <meta name="theme-color" content="#FB9202" />
   <link rel="icon" href="/absen/brand/hollawall-logo.png" />
   <title>Presensi Hollawall</title>
-  <link rel="stylesheet" href="/absen/assets/presensi.css" />
-  <script src="/absen/assets/presensi.js" defer></script>
+  <link rel="stylesheet" href="/absen/assets/presensi.css?v=<?= substr(hash_file('sha256', __DIR__ . '/../assets/presensi.css'), 0, 12) ?>" />
+  <script src="/absen/assets/presensi.js?v=<?= substr(hash_file('sha256', __DIR__ . '/../assets/presensi.js'), 0, 12) ?>" defer></script>
 </head>
 <body>
   <header class="site-head">
