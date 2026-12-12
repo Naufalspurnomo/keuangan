@@ -1,6 +1,8 @@
 import contextlib
+import io
 import json
 import os
+import random
 import re
 import secrets
 import shutil
@@ -16,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import requests
+from PIL import Image, ImageDraw, PngImagePlugin
 
 from tests.release_test_support import build_release
 
@@ -320,6 +323,63 @@ class PresensiIntegrationTests(unittest.TestCase):
             self.assertFalse((self.web_root / ".hollawall-presensi").exists())
             self.assertEqual((store.stat().st_mode & 0o777), 0o700)
             self.assertTrue(all((path.stat().st_mode & 0o777) == 0o600 for path in (store / "photos").iterdir()))
+
+    def test_large_selfies_are_bounded_and_readable_for_both_actions(self) -> None:
+        # Grayscale noise forces the JPEG size fallback. Two patches check contrast and orientation.
+        def noisy_png(width: int, height: int) -> bytes:
+            pixels = random.Random(42).randbytes(width * height)
+            image = Image.frombytes("L", (width, height), pixels)
+            draw = ImageDraw.Draw(image)
+            draw.rectangle((width * .20, height * .45, width * .30, height * .55), fill=25)
+            draw.rectangle((width * .70, height * .45, width * .80, height * .55), fill=230)
+            metadata = PngImagePlugin.PngInfo()
+            metadata.add_text("Comment", "source-only-marker")
+            data = io.BytesIO()
+            image.save(data, "PNG", pnginfo=metadata)
+            self.assertGreater(data.tell(), 250_000)
+            self.assertLess(data.tell(), 3_145_728)
+            return data.getvalue()
+
+        with self.server() as origin:
+            bootstrap, cookie = self.public_bootstrap(origin)
+            csrf = bootstrap["csrf"]
+            dimensions = {"check_in": (1600, 1200), "check_out": (1200, 1600)}
+            for action, size in dimensions.items():
+                if action == "check_out":
+                    dark = self.submit(origin, cookie, csrf, action=action, selfie=proof_png(solid=(0, 0, 0)))
+                    self.assertEqual(dark.status_code, 422)
+                    status = requests.get(origin + "/absen/api/status.php", headers=cookie, timeout=5).json()
+                    self.assertEqual(status["next_action"], "check_out")
+                    self.assertEqual(status["active_project"]["id"], PROJECT_A)
+                response = self.submit(origin, cookie, csrf, action=action, selfie=noisy_png(*size))
+                self.assertEqual(response.status_code, 201)
+                csrf = response.json()["csrf"]
+
+            admin = self.admin_login(origin)
+            result = requests.get(origin + f"/admin/api/presensi.php?project_id={PROJECT_A}", headers=admin, timeout=5)
+            [record] = result.json()["records"]
+            self.assertEqual(record["status"], "completed")
+            store = self.account_root / ".hollawall-presensi"
+            events = json.loads((store / "events.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(events), 2)
+            self.assertEqual(len(list((store / "photos").iterdir())), 2)
+            for action, (width, height) in dimensions.items():
+                event = next(item for item in events if item["action"] == action)
+                photo = requests.get(origin + record[action]["photo_url"], headers=admin, timeout=5)
+                self.assertEqual(photo.status_code, 200)
+                self.assertEqual(photo.content, (store / "photos" / event["photo_name"]).read_bytes())
+                self.assertLessEqual(len(photo.content), 250_000)
+                self.assertNotIn(b"source-only-marker", photo.content)
+                with Image.open(io.BytesIO(photo.content)) as image:
+                    image.load()
+                    self.assertEqual(image.format, "JPEG")
+                    self.assertEqual(image.size, (event["photo_width"], event["photo_height"]))
+                    self.assertGreaterEqual(max(image.size), 640)
+                    self.assertLessEqual(max(image.size), 1280)
+                    self.assertAlmostEqual(image.width / image.height, width / height, places=2)
+                    gray = image.convert("L")
+                    self.assertLess(gray.getpixel((image.width // 4, image.height // 2)), 60)
+                    self.assertGreater(gray.getpixel((3 * image.width // 4, image.height // 2)), 190)
 
     def test_any_configured_employee_uses_canonical_project_and_reaches_admin_outbox(self) -> None:
         with self.server() as origin:

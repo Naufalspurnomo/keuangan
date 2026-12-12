@@ -3,7 +3,9 @@ declare(strict_types=1);
 
 const PRESENSI_PUBLIC_PATH = '/absen/';
 const PRESENSI_ADMIN_PATH = '/admin/';
-const PRESENSI_MAX_SELFIE_BYTES = 3_145_728;
+// Keep the upload allowance for older cached clients; only bounded JPEGs are persisted.
+const PRESENSI_MAX_SELFIE_UPLOAD_BYTES = 3_145_728;
+const PRESENSI_MAX_STORED_SELFIE_BYTES = 250_000;
 const PRESENSI_MIN_SELFIE_BYTES = 1_024;
 const PRESENSI_SESSION_LIFETIME = 43_200;
 const PRESENSI_SESSION_IDLE_LIFETIME = 1_800;
@@ -491,7 +493,7 @@ function presensi_validate_selfie(array $upload): array
         presensi_error(422, 'selfie_required', 'Selfie dari kamera wajib diambil.');
     }
     $size = (int) ($upload['size'] ?? 0);
-    if ($size < PRESENSI_MIN_SELFIE_BYTES || $size > PRESENSI_MAX_SELFIE_BYTES) {
+    if ($size < PRESENSI_MIN_SELFIE_BYTES || $size > PRESENSI_MAX_SELFIE_UPLOAD_BYTES) {
         presensi_error(422, 'selfie_invalid', 'Ukuran selfie tidak valid.');
     }
     $sourceBytes = file_get_contents((string) $upload['tmp_name']);
@@ -550,15 +552,37 @@ function presensi_validate_selfie(array $upload): array
         imagedestroy($target);
         presensi_error(422, 'selfie_unusable', 'Selfie terlalu gelap atau tidak memiliki detail. Ambil ulang di tempat terang.');
     }
-    ob_start();
-    $encoded = imagejpeg($target, null, 85);
-    $bytes = ob_get_clean();
     imagedestroy($source);
-    imagedestroy($target);
-    if (!$encoded || !is_string($bytes) || strlen($bytes) < 1024) {
-        presensi_error(422, 'selfie_invalid', 'Selfie tidak dapat diproses.');
+    // Pick the first usable candidate, from higher detail to smaller image.
+    foreach ([[1280, 85], [1280, 74], [1024, 76], [800, 70], [640, 62]] as [$maxSide, $quality]) {
+        $candidateScale = min(1.0, $maxSide / max($targetWidth, $targetHeight));
+        $candidateWidth = (int) round($targetWidth * $candidateScale);
+        $candidateHeight = (int) round($targetHeight * $candidateScale);
+        if ($candidateWidth < 320 || $candidateHeight < 240) {
+            continue;
+        }
+        $candidate = $candidateScale < 1.0
+            ? imagescale($target, $candidateWidth, $candidateHeight, IMG_BILINEAR_FIXED)
+            : $target;
+        if ($candidate === false) {
+            continue;
+        }
+        ob_start();
+        $encoded = imagejpeg($candidate, null, $quality);
+        $bytes = ob_get_clean();
+        if ($candidate !== $target) {
+            imagedestroy($candidate);
+        }
+        if ($encoded && is_string($bytes)
+            && str_ends_with($bytes, "\xff\xd9")
+            && strlen($bytes) >= PRESENSI_MIN_SELFIE_BYTES
+            && strlen($bytes) <= PRESENSI_MAX_STORED_SELFIE_BYTES) {
+            imagedestroy($target);
+            return ['bytes' => $bytes, 'mime' => 'image/jpeg', 'extension' => 'jpg', 'width' => $candidateWidth, 'height' => $candidateHeight];
+        }
     }
-    return ['bytes' => $bytes, 'mime' => 'image/jpeg', 'extension' => 'jpg', 'width' => $targetWidth, 'height' => $targetHeight];
+    imagedestroy($target);
+    presensi_error(422, 'selfie_invalid', 'Selfie belum bisa diperkecil ke 250 KB. Ambil ulang dengan cahaya cukup dan latar sederhana.');
 }
 
 function presensi_issue_capture_token(): string

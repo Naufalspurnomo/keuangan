@@ -10,6 +10,14 @@ Location is evidence, not a project geofence. The server preserves the device co
 
 Human-readable locality is optional. With `PRESENSI_GEOCODER_PROVIDER=nominatim`, the backend sends coordinates rounded to three decimal places (roughly 100 m) to the configured HTTPS Nominatim endpoint solely to obtain a short label such as `Tunjungan, Surabaya, Jawa Timur`. It never sends employee, project, event, photo, or exact six-decimal coordinates to the geocoder. PostgreSQL stores only the coarse location key, result label/outcome, and expiry; a shared limiter, positive cache, negative cache, and 429 backoff prevent per-process request bursts. WhatsApp attributes successful labels to `© OpenStreetMap contributors`. Set `PRESENSI_GEOCODER_PROVIDER=disabled` to prevent third-party lookup; coordinates and Maps remain available. If lookup, provider, schema, or PostgreSQL is unavailable, WhatsApp delivery continues with exact coordinates and Maps without a locality label.
 
+## Selfie size and quality
+
+Each new check-in and check-out has its own JPEG of at most 250,000 bytes (250 KB). A complete pair therefore uses at most 500,000 bytes for the two private photos. For example, 80 new photos per day use at most 20 MB per day before metadata, filesystem overhead, backups and WhatsApp copies. Existing photos stay as stored.
+
+The browser captures one frame, preserves its aspect ratio and tries JPEG profiles from 1,280 pixels down to 640 pixels on the long edge. It stops at the first result within the byte limit. If no profile fits, the worker can retake the selfie without submitting the event.
+
+PHP still accepts input up to 3 MiB from older clients. It checks image type, dimensions and brightness, then independently resizes and re-encodes the image without camera metadata. Only a complete JPEG within the 250,000-byte limit can be saved. A failed check-out leaves the check-in open for another attempt.
+
 ## Private configuration
 
 1. Copy `docs/PRESENSI_CONFIG.example.php` outside `public_html` as `.hollawall-presensi.php`.

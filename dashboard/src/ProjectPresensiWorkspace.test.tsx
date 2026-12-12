@@ -95,6 +95,13 @@ describe('project presensi detail', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Presensi' }))
     await waitFor(() => expect(screen.getByRole('img', { name: 'Selfie check-in Pegawai 1' })).toBeTruthy())
     expect(screen.getByRole('img', { name: 'Selfie check-out Pegawai 1' })).toBeTruthy()
+    for (const [label, photo] of [['Check-in', records[0].check_in], ['Check-out', records[0].check_out]] as const) {
+      const link = screen.getByRole('link', { name: `Buka foto ${label} Pegawai 1 di tab baru` })
+      expect(link.getAttribute('href')).toBe(photo?.photo_url)
+      expect(link.getAttribute('target')).toBe('_blank')
+      expect(link.getAttribute('rel')).toBe('noreferrer')
+    }
+    expect(screen.queryByRole('link', { name: /Buka foto Check-out Pegawai 2/ })).toBeNull()
     expect(screen.getByRole('link', { name: 'Buka lokasi Check-in Pegawai 1 di peta' }).getAttribute('href')).toBe('https://www.google.com/maps?q=-6.2%2C106.816666')
     expect(screen.getByText('-6.200000, 106.816666')).toBeTruthy()
     expect(screen.getByText('Akurasi GPS ±12 m')).toBeTruthy()
