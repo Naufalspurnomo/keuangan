@@ -97,7 +97,7 @@ describe('local Project production parity adapters', () => {
     render(<LocalProjectPresensiPanel project={project} />)
     expect(await screen.findByText('Data contoh lokal')).toBeInTheDocument()
     expect(screen.getByLabelText('Cari presensi')).toBeInTheDocument()
-    expect(screen.getByText('Andi Pratama')).toBeInTheDocument()
+    expect(screen.getByText(`Tim sore · ${project.name}`)).toBeInTheDocument()
     expect(request).not.toHaveBeenCalled()
     cleanup()
     vi.unstubAllGlobals()

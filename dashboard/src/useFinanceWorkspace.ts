@@ -18,18 +18,13 @@ import {
   type ProjectInput,
   type TransactionInput,
 } from './financeWorkspace'
-import { seedStressFinanceWorkspace, STRESS_FIXTURE_STORAGE_KEY, stressFinanceFixtureRequested } from './stressFinanceFixture'
+import { seedStressFinanceWorkspace, STRESS_FIXTURE_STORAGE_KEY, workspaceStorageKey } from './stressFinanceFixture'
 import { localProjectHasDocuments } from './localProjectDocumentApi'
 
-const STORAGE_KEY = 'hollawall-finance-demo-v3'
 const LEGACY_PROJECT_COPY = 'Dapur pelatihan dan ruang demo.'
 const PROJECT_COPY = 'Dapur pelatihan dan ruang presentasi.'
 const LEGACY_RESET_COPY = 'Data demo dikembalikan ke kondisi awal'
 const RESET_COPY = 'Data dikembalikan ke kondisi awal'
-
-function workspaceStorageKey() {
-  return stressFinanceFixtureRequested() ? STRESS_FIXTURE_STORAGE_KEY : STORAGE_KEY
-}
 
 function persistSeed(storageKey: string) {
   const seeded = storageKey === STRESS_FIXTURE_STORAGE_KEY ? seedStressFinanceWorkspace() : seedFinanceWorkspace()

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import {
   ArrowDownUp,
   Building2,
+  ClipboardCheck,
   DraftingCompass,
   Gauge,
   HandCoins,
@@ -41,6 +42,7 @@ import { ProjectAuditPanel, ProjectDebtPanel } from './ProjectContextPanels'
 import ProjectDetailWorkspace from './ProjectDetailWorkspace'
 import ProjectDocumentsWorkspace, { type RecentProjectPayment } from './ProjectDocumentsWorkspace'
 import ProjectPresensiPanel from './ProjectPresensiPanel'
+import PresensiWorkspace from './PresensiWorkspace'
 import ProjectCashSummary from './ProjectCashSummary'
 import ProjectTransactionTable from './ProjectTransactionTable'
 import ProjectRecordForm from './ProjectRecordForm'
@@ -85,7 +87,7 @@ import {
   type ProductionProjectStatus,
 } from './projectDocuments'
 
-type Page = 'overview' | 'cashflow' | 'wallets' | 'projects' | 'office' | 'debts' | 'reports' | 'inbox-reviews'
+type Page = 'overview' | 'cashflow' | 'wallets' | 'projects' | 'presensi' | 'office' | 'debts' | 'reports' | 'inbox-reviews'
 type Modal =
   | { kind: 'project'; value?: FinanceProject }
   | { kind: 'complete-project'; value: FinanceProject }
@@ -93,7 +95,7 @@ type Modal =
   | { kind: 'debt'; value?: FinanceDebt; projectId?: string; borrower?: string }
   | null
 const MOBILE_NAVIGATION_QUERY = '(max-width: 900px)'
-const PAGES: Page[] = ['overview', 'cashflow', 'wallets', 'projects', 'office', 'debts', 'reports', 'inbox-reviews']
+const PAGES: Page[] = ['overview', 'cashflow', 'wallets', 'projects', 'presensi', 'office', 'debts', 'reports', 'inbox-reviews']
 
 function routeHash(page: Page, projectId?: string, detail?: Partial<ProjectDocumentRoute>) {
   if (page === 'projects' && projectId) return projectDocumentRoute({ projectId, tab: detail?.tab ?? 'transactions', document: detail?.document, type: detail?.type })
@@ -131,6 +133,7 @@ const pageMeta: Record<Page, { eyebrow: string; title: string; copy: string }> =
   wallets: { eyebrow: 'SUMBER DANA', title: 'Dompet', copy: 'Posisi CV HB, TX SBY, dan TX Bali.' },
 
   projects: { eyebrow: 'PROJECT', title: 'Project', copy: 'Kinerja Project per tahun, perusahaan, dan status.' },
+  presensi: { eyebrow: 'KEHADIRAN', title: 'Presensi', copy: 'Waktu dalam WIB · Kantor dan project' },
   office: { eyebrow: 'KEBUTUHAN KANTOR', title: 'Operasional Kantor', copy: 'Biaya kantor yang terpisah dari Project.' },
   debts: { eyebrow: 'PERGERAKAN INTERNAL', title: 'Hutang', copy: 'Hutang antar-dompet tanpa mengubah kas konsolidasi.' },
   reports: { eyebrow: 'PELAPORAN', title: 'Laporan', copy: 'Filter, pratinjau, dan ekspor PDF.' },
@@ -156,12 +159,13 @@ function Sidebar({ active, open, mobile, collapsed, toggleCollapsed, close, navi
     ['cashflow', 'Arus Kas', ArrowDownUp, 'cash-transfer'],
     ['wallets', 'Dompet', WalletCards, 'wallet'],
     ['projects', 'Project', DraftingCompass, 'project-plan'],
+    ['presensi', 'Presensi', ClipboardCheck, 'attendance'],
     ['office', 'Operasional Kantor', HardHat, 'operations'],
     ['debts', 'Hutang', HandCoins, 'debt'],
     ['reports', 'Laporan', NotebookTabs, 'report-book'],
   ]
   const navAction: Record<Exclude<Page, 'inbox-reviews'>, ActionId> = {
-    overview: 'nav.dashboard', cashflow: 'nav.cashflow', wallets: 'nav.wallets', projects: 'nav.projects',
+    overview: 'nav.dashboard', cashflow: 'nav.cashflow', wallets: 'nav.wallets', projects: 'nav.projects', presensi: 'nav.presensi',
     office: 'nav.office', debts: 'nav.debts', reports: 'nav.reports',
   }
   const hidden = mobile && !open
@@ -760,9 +764,10 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
   const content = active === 'projects' && projectDataLoading && !projectApiAvailable
     ? <section className="application-state" role="status"><span className="application-state-mark" aria-hidden="true" /><div><p className="eyebrow">DATA Project</p><h2>Memuat data Project</h2><p>Mengambil registry Project terbaru dari server.</p></div></section>
     : active === 'overview'
-    ? <OverviewWorkspace workspace={finance.workspace} readOnly={readOnly} onOpenProjects={() => navigate('projects')} onAddProject={!readOnly ? () => setModal({ kind: 'project' }) : projectCapabilities.projectWrites ? () => setProjectModal('create') : undefined} onOpenOffice={() => navigate('office')} onOpenReviews={inboxReviewApi ? () => navigate('inbox-reviews') : undefined} />
+    ? <OverviewWorkspace onProject={openProjectDetail} workspace={finance.workspace} readOnly={readOnly} onOpenProjects={() => navigate('projects')} onAddProject={!readOnly ? () => setModal({ kind: 'project' }) : projectCapabilities.projectWrites ? () => setProjectModal('create') : undefined} onOpenOffice={() => navigate('office')} onOpenReviews={inboxReviewApi ? () => navigate('inbox-reviews') : undefined} />
     : active === 'cashflow' ? <CashflowWorkspacePage workspace={finance.workspace} onOpenProject={openProjectByName} />
       : active === 'wallets' ? <WalletWorkspacePage workspace={finance.workspace} onOpenProject={openProjectByName} />
+        : active === 'presensi' ? <PresensiWorkspace localProjects={readOnly ? undefined : finance.workspace.projects} />
         : active === 'projects' && productionProject && projectApi ? <ProjectDetailWorkspace
             project={productionProject}
             localReferralName={productionProject.referral_name}
@@ -894,7 +899,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
         </header>
         <div className="content">
           {readOnly && liveSnapshotError && <section className="document-state-alert live-data-warning" role="alert"><strong>Data keuangan tidak terverifikasi.</strong> Pembaruan gagal: {liveSnapshotError.message}. Angka yang tampil adalah pembacaan terakhir, bukan data terbaru.</section>}
-          {readOnly && !canCreateTransactions && active !== 'inbox-reviews' && <p className="form-error">{liveWriteStatus ?? 'Pencatatan transaksi belum tersedia.'}</p>}
+          {readOnly && !canCreateTransactions && !['inbox-reviews', 'presensi'].includes(active) && <p className="form-error">{liveWriteStatus ?? 'Pencatatan transaksi belum tersedia.'}</p>}
           {!['overview', 'projects', 'reports', 'inbox-reviews'].includes(active) && <header className="page-heading"><div><h1>{meta.title}</h1><p>{meta.copy}</p></div></header>}
           {content}
         </div>

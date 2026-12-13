@@ -27,6 +27,9 @@ import './finance-refined.css'
 import './project-cash-summary.css'
 import './project-document-shortcuts.css'
 import './pending-write-notice.css'
+import './workspace-layout.css'
+import './cash-desk.css'
+import './operations.css'
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 20_000 } } })
 

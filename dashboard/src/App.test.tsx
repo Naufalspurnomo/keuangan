@@ -86,19 +86,19 @@ describe('Hollawall finance workspace', () => {
     expect(localStorage.getItem('hollawall-finance-demo-v3')).toBeNull()
   })
 
-  it('renders the canonical shell with exactly seven owned navigation views', () => {
+  it('renders the canonical shell with exactly eight owned navigation views', () => {
     renderApp()
     expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/demo/i)
     expect(screen.queryByRole('button', { name: /Reset data/i })).toBeNull()
     const menu = screen.getByRole('navigation', { name: 'Menu utama' })
-    expect(within(menu).getAllByRole('button')).toHaveLength(7)
+    expect(within(menu).getAllByRole('button')).toHaveLength(8)
     expect([...menu.querySelectorAll<SVGElement>('.nav-glyph')].map((icon) => icon.dataset.navIcon)).toEqual([
-      'gauge', 'cash-transfer', 'wallet', 'project-plan', 'operations', 'debt', 'report-book',
+      'gauge', 'cash-transfer', 'wallet', 'project-plan', 'attendance', 'operations', 'debt', 'report-book',
     ])
     for (const [label, id] of [
       ['Dashboard', 'nav.dashboard'], ['Arus Kas', 'nav.cashflow'], ['Dompet', 'nav.wallets'],
-      ['Project', 'nav.projects'], ['Operasional Kantor', 'nav.office'], ['Hutang', 'nav.debts'], ['Laporan', 'nav.reports'],
+      ['Project', 'nav.projects'], ['Presensi', 'nav.presensi'], ['Operasional Kantor', 'nav.office'], ['Hutang', 'nav.debts'], ['Laporan', 'nav.reports'],
     ] as const) {
       const item = within(menu).getByRole('button', { name: new RegExp(`^${label}`) })
       expect(item.getAttribute('data-action-id')).toBe(id)
@@ -170,7 +170,7 @@ describe('Hollawall finance workspace', () => {
 
   it('registers visible action controls with a stable id and one owner route', () => {
     renderApp()
-    for (const label of ['Dashboard', 'Arus Kas', 'Dompet', 'Project', 'Operasional Kantor', 'Hutang', 'Laporan']) nav(label)
+    for (const label of ['Dashboard', 'Arus Kas', 'Dompet', 'Project', 'Presensi', 'Operasional Kantor', 'Hutang', 'Laporan']) nav(label)
     const registered = [...document.querySelectorAll<HTMLElement>('[data-action-id]')]
     expect(registered.length).toBeGreaterThan(7)
     expect(registered.every((control) => Boolean(control.dataset.ownerRoute))).toBe(true)
@@ -258,7 +258,7 @@ describe('Hollawall finance workspace', () => {
 
   it('removes environment labels across every route and local transaction dialogs', () => {
     renderApp()
-    for (const label of ['Dashboard', 'Arus Kas', 'Dompet', 'Project', 'Operasional Kantor', 'Hutang', 'Laporan']) {
+    for (const label of ['Dashboard', 'Arus Kas', 'Dompet', 'Project', 'Presensi', 'Operasional Kantor', 'Hutang', 'Laporan']) {
       nav(label)
       expect(document.body.textContent).not.toMatch(/demo/i)
       expect(screen.queryByRole('button', { name: /Reset data/i })).toBeNull()

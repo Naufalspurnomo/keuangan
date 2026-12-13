@@ -1,3 +1,4 @@
+import ProjectBrandMark from './ProjectBrandMark'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { ArrowDownRight, ArrowUpRight, Building2, WalletCards } from 'lucide-react'
 
@@ -61,7 +62,7 @@ function UnitGroup({ portfolio, mode, active, onSelect }: { portfolio: Portfolio
         aria-pressed={active === unit.key}
         aria-label={`Pilih ${mode === 'company' ? 'perusahaan' : 'dompet'} ${unit.label}`}
         onClick={() => onSelect(unit)}
-      >{unit.label}</button>)}
+      >{unit.company && <ProjectBrandMark company={unit.company} />}{unit.label}</button>)}
     </div>
   </section>
 }

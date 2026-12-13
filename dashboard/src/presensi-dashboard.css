@@ -37,6 +37,27 @@
   font-size:11px;
 }
 .project-presensi-panel { display: grid; gap: 18px; }
+.project-detail-header-actions { display: flex; align-items: center; flex-wrap: wrap; }
+.project-presensi-qr-dialog { width: min(540px, calc(100vw - 28px)); max-height: min(92vh, 760px); overflow-y: auto; }
+.project-presensi-qr-dialog > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 18px 20px; border-bottom: 1px solid var(--border-subtle); }
+.project-presensi-qr-dialog > header h2 { margin: 0; color: var(--text); font-size: 19px; }
+.project-presensi-qr-dialog > header .eyebrow { margin: 0 0 5px; }
+.project-presensi-qr-content { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 20px; padding: 22px; }
+.project-presensi-qr-image { display: grid; place-items: center; min-width: 0; padding: 10px; background: #fff; }
+.project-presensi-qr-image svg { display: block; width: min(100%, 240px); height: auto; }
+.project-presensi-qr-copy { min-width: 0; display: grid; gap: 8px; }
+.project-presensi-qr-copy strong { color: var(--text); font-size: 15px; }
+.project-presensi-qr-copy p { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.55; }
+.project-presensi-qr-copy code { overflow-wrap: anywhere; color: var(--text-secondary); font-size: 10px; line-height: 1.5; }
+.project-presensi-qr-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--border-subtle); }
+.presensi-period-filter { display: grid; grid-template-columns: auto minmax(120px, 1fr); align-items: center; gap: 8px; color: var(--text-secondary); font-size: 11px; font-weight: 700; }
+.presensi-select-filter { min-width: 0; display: grid; grid-template-columns: auto minmax(132px, 1fr); align-items: center; gap: 8px; color: var(--text-secondary); font-size: 11px; font-weight: 700; }
+.presensi-select-filter select { width: 100%; min-width: 0; }
+.presensi-result-count { justify-self: end; color: var(--text-secondary); font-size: 11px; white-space: nowrap; }
+.presensi-result-count strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.presensi-load-more { display: flex; justify-content: center; padding: 3px 0 8px; }
+.presensi-load-more button { min-height: 44px; }
+.presensi-period-filter select { width: 100%; min-width: 0; }
 .presensi-panel-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
 .presensi-panel-actions > span { color: var(--text-secondary); font-size: 11px; font-weight: 700; }
 .presensi-panel-actions .secondary-button { min-height: 40px; }
@@ -120,6 +141,7 @@
   background: var(--surface-soft);
 }
 .presensi-photo-placeholder { display: grid; place-items: center; color: var(--text-tertiary); }
+.presensi-photo-placeholder.is-unavailable { align-content: center; gap: 4px; padding: 6px; text-align: center; font-size: 9px; line-height: 1.2; }
 .presensi-evidence > div { min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 5px; }
 .presensi-evidence small { color: var(--text-tertiary); font-size:11px; font-weight: 850; letter-spacing: .08em; text-transform: uppercase; }
 .presensi-evidence strong { color: var(--text); font-size: 12px; line-height: 1.4; }
@@ -166,6 +188,9 @@
 .presensi-error { border-color: color-mix(in srgb, var(--negative) 26%, var(--border-subtle)); }
 
 @media (max-width: 760px) {
+  .global-presensi-workspace .presensi-filters { grid-template-columns: minmax(0, 1fr); }
+  .global-presensi-workspace .presensi-filters > * { width: 100%; }
+  .global-presensi-workspace .presensi-result-count { justify-self: start; }
   .presensi-panel-actions { align-items: stretch; flex-direction: column; }
   .presensi-panel-actions .secondary-button { width: 100%; min-height: 44px; }
   .project-detail-tabs { width: 100%; }
@@ -174,6 +199,10 @@
   .project-status-control > button { width: 100%; }
   .presensi-evidence-grid { grid-template-columns: 1fr; }
   .presensi-evidence + .presensi-evidence { border-top: 1px solid var(--border-subtle); border-left: 0; }
+  .project-detail-header-actions { width: 100%; }
+  .project-detail-header-actions > button { flex: 1; }
+  .project-presensi-qr-content { grid-template-columns: 1fr; gap: 12px; }
+  .project-presensi-qr-copy { text-align: center; }
 }
 
 @media (max-width: 460px) {

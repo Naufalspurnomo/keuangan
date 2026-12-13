@@ -42,6 +42,13 @@ describe('ProjectLifecycleMarketChart', () => {
 
     expect(screen.getByRole('region', { name: 'Ringkasan portfolio 2026' })).toBeTruthy()
     expect(container.querySelectorAll('[data-company-summary]')).toHaveLength(4)
+    const logos = [...container.querySelectorAll('[data-company-summary]')].map(button => [
+      button.getAttribute('data-company-summary'), button.querySelector('img')?.alt,
+    ])
+    expect(logos).toEqual([
+      ['Holla', 'Logo Holla'], ['Hojja', 'Logo Hojja'],
+      ['Texturin Bali', 'Logo Texturin'], ['Texturin Surabaya', 'Logo Texturin'],
+    ])
     expect(container.querySelectorAll('.project-market-canvas')).toHaveLength(0)
     choose('Holla')
     expect(container.querySelectorAll('.project-market-canvas')).toHaveLength(1)

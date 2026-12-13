@@ -21,7 +21,7 @@ LOGO = ROOT / "dashboard" / "src" / "assets" / "hollawall-logo.png"
 
 def build_release(*, output: Path, provenance_path: Path, artifact_revision: str) -> Path:
     if output.exists():
-        shutil.rmtree(output)
+        release_manifest.remove_generated_tree(output)
     absen = output / "absen"
     shutil.copytree(TEMPLATE, absen)
     brand = absen / "brand"
