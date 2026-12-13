@@ -713,7 +713,9 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
   const inProjectDetail = active === 'projects' && Boolean(selectedProject || productionProject)
   const showTopbarAdd = Boolean(addAction) && !inProjectDetail
     && ((!readOnly && ['projects', 'office', 'debts'].includes(active))
-      || (canCreateTransactions && active === 'office'))
+      || (canCreateTransactions && active === 'office')
+      || (active === 'projects' && projectCapabilities.projectWrites))
+  const topbarAddLabel = active === 'projects' && projectCapabilities.projectWrites ? 'Buat Project' : addAction?.label
 
   const productionFinance = productionProject ? productionFinanceProject(productionProject) : null
   const productionProjectId = productionProject?.id
@@ -893,7 +895,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
           <div className="breadcrumbs"><span>Hollawall Group</span><b>/</b><strong>{productionProject?.name ?? selectedProject?.name ?? meta.title}</strong></div>
           <div className="topbar-actions">
 
-            {showTopbarAdd && addAction && <button className="topbar-add" aria-label={addAction.label} onClick={addAction.run}><Plus size={16} /><span>{addAction.label}</span></button>}
+            {showTopbarAdd && addAction && <button className="topbar-add" aria-label={topbarAddLabel} onClick={addAction.run}><Plus size={16} /><span>{topbarAddLabel}</span></button>}
             <ThemeToggle theme={theme} setTheme={setTheme} />
           </div>
         </header>

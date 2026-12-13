@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { CheckCircle2, Pencil, Plus, Trash2 } from 'lucide-react'
+import { CheckCircle2, Pencil, Trash2 } from 'lucide-react'
 
 import { COMPANIES, projectYear, type CompanyId, type FinanceProject, type FinanceWorkspace, type ProjectStatus } from './financeWorkspace'
 import { dateLabel, IDR, projectStatusLabel, projectView } from './financeView'
@@ -95,29 +95,10 @@ export default function ProjectCommandCenter({ workspace, onAdd, onEdit, onCompl
   const visible = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
   const changeYear = (next: number) => { setYear(next); setPage(0) }
   const asOf = projectAsOf(year, projectSnapshotDate(workspace))
-  const headingRef = useRef<HTMLElement | null>(null)
-  const [floatingAdd, setFloatingAdd] = useState(false)
-
-  useEffect(() => {
-    const heading = headingRef.current
-    if (!heading) return
-    let frame = 0
-    const measure = () => { frame = 0; setFloatingAdd(heading.getBoundingClientRect().bottom < 0) }
-    const onScroll = () => { if (!frame) frame = window.requestAnimationFrame(measure) }
-    measure()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    window.addEventListener('resize', onScroll)
-    return () => {
-      window.removeEventListener('scroll', onScroll)
-      window.removeEventListener('resize', onScroll)
-      if (frame) window.cancelAnimationFrame(frame)
-    }
-  }, [])
 
   return <section className="project-command-center" aria-busy={busy}>
-    <header className="command-head project-command-heading" ref={headingRef}><div><h1>Project</h1></div><div className="project-header-actions">{headerAction}{canAdd && <button type="button" className="primary-button" disabled={busy} onClick={onAdd}>Buat Project</button>}</div></header>
+    <header className="command-head project-command-heading"><div><h1>Project</h1></div><div className="project-header-actions">{headerAction}</div></header>
 
-    {canAdd && floatingAdd && <button type="button" className="project-floating-add primary-button" aria-label="Buat Project" disabled={busy} onClick={onAdd}><Plus size={17} aria-hidden="true" /><span>Buat Project</span></button>}
 
     <div className="project-year-selector"><label><span>Project per tahun</span><select value={year} onChange={(event) => changeYear(Number(event.target.value))} aria-label="Project per tahun">{years.map((item) => <option value={item} key={item}>{item}</option>)}</select></label></div>
 
