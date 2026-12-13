@@ -684,3 +684,25 @@ html[data-theme] .sidebar nav button.active svg { color: #f7b65d; }
 .transaction-direction-lanes.expense { color: var(--negative); }
 .transaction-direction-lanes.income svg { grid-column: 1; justify-self: start; }
 .transaction-direction-lanes.expense svg { grid-column: 2; justify-self: end; }
+
+.project-floating-add {
+  position: fixed;
+  z-index: 40;
+  right: max(20px, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  height: auto;
+  padding: 0 20px;
+  border-radius: 999px;
+  box-shadow: 0 12px 28px rgba(6, 46, 48, .28);
+}
+
+.project-floating-add:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 3px; }
+
+@media (max-width: 760px) {
+  .project-floating-add { left: 16px; right: 16px; padding: 0 16px; }
+}
