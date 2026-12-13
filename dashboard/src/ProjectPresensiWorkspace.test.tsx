@@ -5,16 +5,18 @@ import ProjectPresensiPanel from './ProjectPresensiPanel'
 import ProjectTransactionsWorkspace from './ProjectTransactionsWorkspace'
 import { seedFinanceWorkspace } from './financeWorkspace'
 
+const todayInJakarta = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+
 const records = [
   {
     id: 'prs-1', employee_id: 'pegawai-1', employee_name: 'Pegawai 1', project_id: 'p26-griya', project_name: 'Griya Wellness Center',
-    check_in: { id: 'evt-in', occurred_at: '2026-10-31T01:00:00Z', latitude: -6.2, longitude: 106.816666, accuracy_m: 12, photo_url: '/admin/api/presensi-photo.php?id=evt-in' },
-    check_out: { id: 'evt-out', occurred_at: '2026-10-31T09:15:00Z', latitude: -7.79558, longitude: 110.36949, accuracy_m: 9, photo_url: '/admin/api/presensi-photo.php?id=evt-out' },
+    check_in: { id: 'evt-in', occurred_at: `${todayInJakarta}T01:00:00Z`, latitude: -6.2, longitude: 106.816666, accuracy_m: 12, photo_url: '/admin/api/presensi-photo.php?id=evt-in' },
+    check_out: { id: 'evt-out', occurred_at: `${todayInJakarta}T09:15:00Z`, latitude: -7.79558, longitude: 110.36949, accuracy_m: 9, photo_url: '/admin/api/presensi-photo.php?id=evt-out' },
     status: 'completed', duration_minutes: 495,
   },
   {
     id: 'prs-2', employee_id: 'pegawai-2', employee_name: 'Pegawai 2', project_id: 'p26-griya', project_name: 'Griya Wellness Center',
-    check_in: { id: 'evt-in-2', occurred_at: '2026-10-31T02:00:00Z', latitude: -7.354647, longitude: 112.782624, accuracy_m: 8, photo_url: '/admin/api/presensi-photo.php?id=evt-in-2' },
+    check_in: { id: 'evt-in-2', occurred_at: `${todayInJakarta}T02:00:00Z`, latitude: -7.354647, longitude: 112.782624, accuracy_m: 8, photo_url: '/admin/api/presensi-photo.php?id=evt-in-2' },
     check_out: null, status: 'active', duration_minutes: null,
   },
 ]
@@ -47,6 +49,17 @@ describe('project presensi detail', () => {
     expect(screen.getAllByText('Sedang bekerja').length).toBeGreaterThan(0)
     expect(screen.getByText('8 jam 15 menit')).toBeTruthy()
     expect(fetch).toHaveBeenCalledWith('/admin/api/presensi.php?project_id=p26-griya', expect.objectContaining({ credentials: 'same-origin', cache: 'no-store' }))
+  })
+
+  it('opens a project QR that keeps login and proof requirements', async () => {
+    renderWorkspace()
+    fireEvent.click(screen.getByRole('button', { name: 'QR Presensi' }))
+    const dialog = await screen.findByRole('dialog', { name: 'QR Presensi Project' })
+    expect(dialog.querySelector('svg')).toBeTruthy()
+    expect(dialog.textContent).toContain(`${window.location.origin}/absen/presensi/?project_id=p26-griya`)
+    expect(dialog.textContent).toContain('Login, selfie, dan lokasi tetap diperlukan.')
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'QR Presensi Project' })).toBeNull()
   })
 
   it('shows Indonesian WhatsApp delivery badges and non-zero attempt counts', async () => {
@@ -108,6 +121,52 @@ describe('project presensi detail', () => {
     fireEvent.change(screen.getByLabelText('Cari presensi'), { target: { value: 'Pegawai 2' } })
     expect(screen.queryByText('Pegawai 1')).toBeNull()
     expect(screen.getByText('Pegawai 2')).toBeTruthy()
+  })
+
+  it('uses the live fallback when an older record has no selfie URL', async () => {
+    const recordWithoutPhoto = { ...records[0], check_in: { ...records[0].check_in, photo_url: '' } }
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ version: 'presensi.admin.v1', records: [recordWithoutPhoto] }) } as Response)
+    render(<ProjectPresensiPanel project={{ id: 'p26-griya', name: 'Griya Wellness Center' }} />)
+
+    await screen.findByText('Pegawai 1')
+    expect(screen.getByRole('img', { name: 'Foto tidak tersedia' })).toBeTruthy()
+    expect(screen.queryByRole('img', { name: 'Selfie check-in Pegawai 1' })).toBeNull()
+  })
+
+  it('replaces a failed protected photo request with an accessible placeholder', async () => {
+    render(<ProjectPresensiPanel project={{ id: 'p26-griya', name: 'Griya Wellness Center' }} />)
+
+    const image = await screen.findByRole('img', { name: 'Selfie check-in Pegawai 1' })
+    fireEvent.error(image)
+    expect(screen.getByRole('img', { name: 'Foto tidak tersedia' })).toBeTruthy()
+    expect(screen.queryByRole('img', { name: 'Selfie check-in Pegawai 1' })).toBeNull()
+  })
+
+  it('defaults to production all-history behavior and keeps overnight active sessions visible today', async () => {
+    const nightSession = {
+      ...records[0], id: 'prs-night', employee_id: 'pegawai-malam', employee_name: 'Pegawai Malam',
+      check_in: { ...records[0].check_in, id: 'evt-night-in', occurred_at: `${todayInJakarta}T10:00:00Z` },
+      check_out: { ...records[0].check_out, id: 'evt-night-out', occurred_at: `${todayInJakarta}T17:00:00Z` },
+      duration_minutes: 420,
+    }
+    const historySession = { ...records[0], id: 'prs-history', employee_id: 'pegawai-lama', employee_name: 'Pegawai Riwayat', check_in: { ...records[0].check_in, id: 'evt-history', occurred_at: '2020-01-01T01:00:00Z' } }
+    const yesterdayInJakarta = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() - 24 * 60 * 60 * 1000))
+    const overnightActiveSession = {
+      ...records[1], id: 'prs-overnight', employee_id: 'pegawai-aktif-malam', employee_name: 'Pegawai Aktif Malam',
+      check_in: { ...records[1].check_in, id: 'evt-overnight', occurred_at: `${yesterdayInJakarta}T15:00:00Z` },
+    }
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ version: 'presensi.admin.v1', records: [nightSession, historySession, overnightActiveSession] }) } as Response)
+    render(<ProjectPresensiPanel project={{ id: 'p26-griya', name: 'Griya Wellness Center' }} />)
+
+    expect(await screen.findByText('Pegawai Malam')).toBeTruthy()
+    expect(screen.getByText('Pegawai Riwayat')).toBeTruthy()
+    expect(screen.getByText('Pegawai Aktif Malam')).toBeTruthy()
+    const period = screen.getByLabelText('Rentang tanggal presensi') as HTMLSelectElement
+    expect(period.value).toBe('all')
+    fireEvent.change(period, { target: { value: 'today' } })
+    expect(screen.getByText('Pegawai Aktif Malam')).toBeTruthy()
+    expect(screen.getByText('7 jam')).toBeTruthy()
+    expect(screen.queryByText('Pegawai Riwayat')).toBeNull()
   })
 
   it('keeps the empty-state title and guidance visually separated', async () => {

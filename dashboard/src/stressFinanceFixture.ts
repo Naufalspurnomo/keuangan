@@ -115,6 +115,10 @@ export function stressFinanceFixtureRequested(
     || (development && hostname === '127.0.0.1')
 }
 
+export function workspaceStorageKey() {
+  return stressFinanceFixtureRequested() ? STRESS_FIXTURE_STORAGE_KEY : 'hollawall-finance-demo-v3'
+}
+
 export function seedStressFinanceWorkspace(seed = 20_261_201): FinanceWorkspace {
   const random = randomGenerator(seed)
   const projects: FinanceProject[] = []

@@ -20,7 +20,8 @@ class PresensiReleaseTests(unittest.TestCase):
         page = (ABSEN / "presensi" / "index.php").read_text(encoding="utf-8")
         script = (ABSEN / "assets" / "presensi.js").read_text(encoding="utf-8")
         self.assertIn("Presensi Hollawall", page)
-        self.assertIn("Lokasi aktual", page)
+        self.assertIn('id="location-copy"', page)
+        self.assertIn("position.latitude.toFixed(6)", script)
         self.assertNotIn("Lokasi proyek", page)
         self.assertIn("navigator.mediaDevices.getUserMedia", script)
         self.assertIn("facingMode", script)
@@ -29,6 +30,13 @@ class PresensiReleaseTests(unittest.TestCase):
         self.assertNotIn('type="file"', page)
         self.assertNotIn("webkitdirectory", page)
         self.assertNotIn("localStorage", script)
+        self.assertIn("new URLSearchParams(window.location.search)", script)
+        self.assertIn("Dipilih dari QR", script)
+
+    def test_employee_session_remembers_a_device_with_bounded_expiry(self) -> None:
+        common = (ROOT / "deploy" / "rumahweb-presensi" / "api" / "presensi-common.php").read_text(encoding="utf-8")
+        self.assertIn("const PRESENSI_SESSION_LIFETIME = 7_776_000;", common)
+        self.assertIn("const PRESENSI_SESSION_IDLE_LIFETIME = 2_592_000;", common)
 
     def test_public_api_and_admin_api_share_private_store_contract(self) -> None:
         for path in (
@@ -37,6 +45,7 @@ class PresensiReleaseTests(unittest.TestCase):
             ABSEN / "api" / "submit.php",
             ABSEN / "api" / "presensi-common.php",
             ADMIN / "api" / "presensi.php",
+            ADMIN / "api" / "presensi-all.php",
             ADMIN / "api" / "presensi-photo.php",
             ADMIN / "api" / "presensi-common.php",
             ABSEN / "bin" / "purge.php",
@@ -57,6 +66,11 @@ class PresensiReleaseTests(unittest.TestCase):
         self.assertIn(".hollawall-presensi", common)
         self.assertNotIn("public_html/.hollawall-presensi", common)
         self.assertIn("presensi_admin_session", photo)
+        global_feed = (ADMIN / "api" / "presensi-all.php").read_text(encoding="utf-8")
+        self.assertIn("presensi.admin.feed.v1", global_feed)
+        self.assertIn("presensi_admin_session", global_feed)
+        self.assertIn("$limit > 100", global_feed)
+        self.assertIn("next_offset", global_feed)
         self.assertIn("hollawall_admin_user", admin_common)
         self.assertIn("PRESENSI_ADMIN_SESSION_ABSOLUTE_LIFETIME", admin_common)
         self.assertIn("authenticated_at", admin_common)
@@ -79,29 +93,28 @@ class PresensiReleaseTests(unittest.TestCase):
     def test_employee_page_uses_hollawall_brand_system(self) -> None:
         page = (ABSEN / "presensi" / "index.php").read_text(encoding="utf-8")
         css = (ABSEN / "assets" / "presensi.css").read_text(encoding="utf-8")
-        self.assertIn('<meta name="theme-color" content="#FB9202" />', page)
-        self.assertIn("--orange: #FB9202;", css)
-        self.assertIn("--cyan: #18B8C6;", css)
+        self.assertIn('<meta name="theme-color" content="#163746" />', page)
+        self.assertIn("--holla-orange: #fb9202;", css)
+        self.assertIn("--holla-cyan: #18b8c6;", css)
         self.assertIn("font-family: 'Montserrat'", css)
-        self.assertIn("font-family: 'Staatliches'", css)
+        self.assertNotIn("font-family: 'Staatliches'", css)
         self.assertNotIn("font-family: Inter", css)
         self.assertNotIn("font-family: Georgia", css)
         for font in (
             "Montserrat-Regular.ttf",
             "Montserrat-SemiBold.ttf",
             "Montserrat-Bold.ttf",
-            "Staatliches-Regular.ttf",
         ):
             self.assertTrue((ABSEN / "fonts" / font).is_file(), font)
 
     def test_employee_primary_actions_use_accessible_ink_on_orange(self) -> None:
         css = (ABSEN / "assets" / "presensi.css").read_text(encoding="utf-8")
-        self.assertIn(".primary-button { color: var(--ink); background: var(--orange); }", css)
+        self.assertIn(".primary-button { color: #fff; background: var(--action-orange); }", css)
         submit = css.rsplit(".submit-button {", 1)[1].split("}", 1)[0]
-        self.assertIn("color: var(--ink);", submit)
-        self.assertIn(".submit-button small { color: var(--ink);", css)
-        self.assertIn("button:disabled { cursor: not-allowed; opacity: 1; }", css)
-        self.assertIn(".submit-button:disabled { color: #4b5563; background: #dedbd5;", css)
+        self.assertIn("color: #fff;", submit)
+        self.assertIn(".submit-button small { color: inherit;", css)
+        self.assertIn("button:disabled { color: var(--text-secondary); background: #e6edef; cursor: not-allowed; }", css)
+        self.assertIn(".submit-button:disabled { color: var(--text-secondary); background: #e6edef; }", css)
 
     def test_release_contains_no_runtime_data_or_secret(self) -> None:
         forbidden_names = {"events.json", "rate-limits.json", ".hollawall-presensi.php"}

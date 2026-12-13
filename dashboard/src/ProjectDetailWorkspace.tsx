@@ -1,4 +1,4 @@
-import { ArrowLeft, Ban, CheckCircle2, Landmark, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { ArrowLeft, Ban, CheckCircle2, Landmark, Pencil, Plus, QrCode, RotateCcw, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 
 import { actionProps, type ActionId } from './actionRegistry'
@@ -12,6 +12,7 @@ import {
   type ProjectRecord,
 } from './projectDocuments'
 import { visibleProjectStatus } from './projectStatus'
+import ProjectPresensiQrDialog from './ProjectPresensiQrDialog'
 import ProjectBrandMark from './ProjectBrandMark'
 
 const TABS: Array<{ id: ProjectDetailTab; label: string }> = [
@@ -91,6 +92,7 @@ export default function ProjectDetailWorkspace({
     : TABS
   const activeTab: ProjectDetailTab = tab === 'profitability' && !canSeeProfitability ? 'overview' : tab
   const [verticalTabs, setVerticalTabs] = useState(() => window.matchMedia?.('(min-width: 901px)').matches ?? false)
+  const [presensiQrOpen, setPresensiQrOpen] = useState(false)
   const [confirmCancel, setConfirmCancel] = useState(false)
   const activeTabRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -143,6 +145,7 @@ export default function ProjectDetailWorkspace({
 
       </div>
       <div className="project-lifecycle-actions">
+        {project.status === 'active' && tab === 'presensi' && <button type="button" className="secondary-button" onClick={() => setPresensiQrOpen(true)}><QrCode size={16} /> QR Presensi</button>}
         {tab === 'transactions' && (project.status === 'active' || project.status === 'completed') && onAddTransaction && <button type="button" className="primary-button" disabled={busy} onClick={() => onAddTransaction(project)} {...actionProps('projects.transaction-create')}><Plus size={16} /> Tambah transaksi</button>}
         {tab === 'debts' && onOpenDebt && <button type="button" className="primary-button" disabled={busy} onClick={() => onOpenDebt(project)} {...actionProps('projects.tab-debts')}><Landmark size={16} /> Buka Hutang</button>}
         {capabilities.projectWrites && onEdit && <button type="button" className="secondary-button" disabled={busy} onClick={() => onEdit(project)} {...actionProps('projects.edit')}><Pencil size={16} /> Ubah Project</button>}
@@ -177,6 +180,7 @@ export default function ProjectDetailWorkspace({
     </div>
     <p className="project-tabs-hint">Geser tab untuk melihat bagian lainnya <span aria-hidden="true">→</span></p>
     <div id={`project-${activeTab}-panel`} role="tabpanel" aria-labelledby={`project-${activeTab}-tab`} tabIndex={0} className={activeTab === 'transactions' ? 'project-transaction-detail' : undefined}>{panel}</div>
+    {presensiQrOpen && project.status === 'active' && <ProjectPresensiQrDialog projectName={project.name} projectId={project.id} onClose={() => setPresensiQrOpen(false)} />}
     {confirmCancel && <DeleteConfirmationDialog confirmation={{ title: 'Batalkan Project?', description: 'Project akan ditandai dibatalkan.', details: [{ label: 'Project', value: project.name }], consequence: 'Project dapat diaktifkan kembali nanti.', confirmLabel: 'Batalkan Project', busyLabel: 'Memproses…', icon: <Ban size={21} aria-hidden="true" />, onConfirm: () => onStatusChange?.('cancelled') }} onClose={() => setConfirmCancel(false)} />}
   </section>
 }

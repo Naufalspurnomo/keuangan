@@ -7,8 +7,8 @@ const PRESENSI_ADMIN_PATH = '/admin/';
 const PRESENSI_MAX_SELFIE_UPLOAD_BYTES = 3_145_728;
 const PRESENSI_MAX_STORED_SELFIE_BYTES = 250_000;
 const PRESENSI_MIN_SELFIE_BYTES = 1_024;
-const PRESENSI_SESSION_LIFETIME = 43_200;
-const PRESENSI_SESSION_IDLE_LIFETIME = 1_800;
+const PRESENSI_SESSION_LIFETIME = 7_776_000;
+const PRESENSI_SESSION_IDLE_LIFETIME = 2_592_000;
 const PRESENSI_ADMIN_SESSION_LIFETIME = 2_592_000;
 const PRESENSI_ADMIN_RENEW_AFTER = 86_400;
 const PRESENSI_ADMIN_SESSION_ABSOLUTE_LIFETIME = 604_800;
@@ -308,6 +308,25 @@ function presensi_active_projects(array $config): array
     return $projects;
 }
 
+function presensi_destinations(array $config): array
+{
+    $destinations = [[
+        'type' => 'office',
+        'id' => 'office',
+        'name' => 'Kantor',
+        'company' => 'Hollawall',
+    ]];
+    foreach (presensi_active_projects($config) as $project) {
+        $destinations[] = [
+            'type' => 'project',
+            'id' => $project['id'],
+            'name' => $project['name'],
+            'company' => $project['company'],
+        ];
+    }
+    return $destinations;
+}
+
 function presensi_trigger_delivery(array $config): void
 {
     $url = (string) ($config['delivery_trigger_url'] ?? '');
@@ -402,6 +421,15 @@ function presensi_read_events(array $paths): array
     return $decoded;
 }
 
+function presensi_write_file_complete(string $path, string $contents, string $partialWriteFault): bool
+{
+    $bytesToWrite = getenv('HOLLAWALL_PRESENSI_FAULT') === $partialWriteFault
+        ? substr($contents, 0, max(0, strlen($contents) - 1))
+        : $contents;
+    $written = @file_put_contents($path, $bytesToWrite, LOCK_EX);
+    return is_int($written) && $written === strlen($contents);
+}
+
 function presensi_write_events(array $paths, array $events): void
 {
     $json = json_encode($events, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
@@ -409,9 +437,10 @@ function presensi_write_events(array $paths, array $events): void
         throw new PresensiStorageException(500, 'encode_failed', 'Presensi belum dapat disimpan.');
     }
     $temporary = $paths['root'] . '/events.' . bin2hex(random_bytes(8)) . '.tmp';
+    $contents = $json . "\n";
     try {
         if (getenv('HOLLAWALL_PRESENSI_FAULT') === 'event_write'
-            || file_put_contents($temporary, $json . "\n", LOCK_EX) === false) {
+            || !presensi_write_file_complete($temporary, $contents, 'event_partial_write')) {
             throw new PresensiStorageException(503, 'storage_unavailable', 'Presensi belum dapat disimpan.');
         }
         chmod($temporary, 0600);
@@ -485,6 +514,25 @@ function presensi_open_event(array $events, string $employeeId): ?array
     }
     $latest = end($open);
     return is_array($latest) ? $latest : null;
+}
+
+function presensi_event_destination(array $event): array
+{
+    $type = (string) ($event['destination_type'] ?? '');
+    $id = (string) ($event['destination_id'] ?? '');
+    $name = (string) ($event['destination_name'] ?? '');
+    if ($type === 'office' && $id === 'office') {
+        return ['type' => 'office', 'id' => 'office', 'name' => $name !== '' ? $name : 'Kantor'];
+    }
+    $projectId = (string) ($event['project_id'] ?? '');
+    $projectName = (string) ($event['project_name'] ?? '');
+    if ($type === 'project' && $id !== '' && $name !== '') {
+        return ['type' => 'project', 'id' => $id, 'name' => $name];
+    }
+    if ($projectId !== '') {
+        return ['type' => 'project', 'id' => $projectId, 'name' => $projectName];
+    }
+    return ['type' => '', 'id' => '', 'name' => ''];
 }
 
 function presensi_validate_selfie(array $upload): array
@@ -574,7 +622,6 @@ function presensi_validate_selfie(array $upload): array
             imagedestroy($candidate);
         }
         if ($encoded && is_string($bytes)
-            && str_ends_with($bytes, "\xff\xd9")
             && strlen($bytes) >= PRESENSI_MIN_SELFIE_BYTES
             && strlen($bytes) <= PRESENSI_MAX_STORED_SELFIE_BYTES) {
             imagedestroy($target);
@@ -683,7 +730,12 @@ function presensi_login_attempts(array $paths, array $keys, bool $success): int
         }
         $temporary = $paths['root'] . '/login-attempts.' . bin2hex(random_bytes(8)) . '.tmp';
         $encoded = json_encode($rows, JSON_UNESCAPED_SLASHES);
-        if ($encoded === false || strlen($encoded) > PRESENSI_LOGIN_MAX_FILE_BYTES || file_put_contents($temporary, $encoded . "\n", LOCK_EX) === false) {
+        if ($encoded === false || strlen($encoded) + 1 > PRESENSI_LOGIN_MAX_FILE_BYTES) {
+            @unlink($temporary);
+            presensi_error(503, 'authentication_unavailable', 'Masuk belum dapat diproses.');
+        }
+        if (!presensi_write_file_complete($temporary, $encoded . "\n", 'login_partial_write')) {
+            @unlink($temporary);
             presensi_error(503, 'authentication_unavailable', 'Masuk belum dapat diproses.');
         }
         chmod($temporary, 0600);
@@ -848,9 +900,11 @@ function presensi_build_records(array $events, ?string $projectId = null): array
 {
     $records = [];
     foreach ($events as $event) {
-        if (!is_array($event) || ($projectId !== null && ($event['project_id'] ?? null) !== $projectId)) {
+        if (!is_array($event)) {
             continue;
         }
+        $destination = presensi_event_destination($event);
+        if ($destination['type'] === '' || ($projectId !== null && ($destination['type'] !== 'project' || $destination['id'] !== $projectId))) continue;
         $pair = (string) ($event['pair_id'] ?? '');
         if ($pair === '') {
             continue;
@@ -860,8 +914,11 @@ function presensi_build_records(array $events, ?string $projectId = null): array
                 'id' => $pair,
                 'employee_id' => (string) ($event['employee_id'] ?? ''),
                 'employee_name' => (string) ($event['employee_name'] ?? ''),
-                'project_id' => (string) ($event['project_id'] ?? ''),
-                'project_name' => (string) ($event['project_name'] ?? ''),
+                'destination_type' => $destination['type'],
+                'destination_id' => $destination['id'],
+                'destination_name' => $destination['name'],
+                'project_id' => $destination['type'] === 'project' ? $destination['id'] : null,
+                'project_name' => $destination['type'] === 'project' ? $destination['name'] : null,
                 'check_in' => null,
                 'check_out' => null,
             ];

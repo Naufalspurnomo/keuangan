@@ -14,6 +14,9 @@ import threading
 import time
 import unittest
 import zlib
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -31,7 +34,12 @@ PROJECT_B = "22222222-2222-4222-8222-222222222222"
 OUTBOX_SECRET = "synthetic-outbox-secret-at-least-32-chars"
 
 
-def proof_png(width: int = 640, height: int = 480, solid: tuple[int, int, int] | None = None) -> bytes:
+def proof_png(
+    width: int = 640,
+    height: int = 480,
+    solid: tuple[int, int, int] | None = None,
+    include_metadata: bool = False,
+) -> bytes:
     raw = bytearray()
     for y in range(height):
         raw.append(0)
@@ -41,8 +49,39 @@ def proof_png(width: int = 640, height: int = 480, solid: tuple[int, int, int] |
     def chunk(kind: bytes, body: bytes) -> bytes:
         return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
 
-    padding = chunk(b"tEXt", b"proof=" + bytes((index * 73) % 256 for index in range(2048))) if solid else b""
+    padding = chunk(b"tEXt", b"proof=" + bytes((index * 73) % 256 for index in range(2048))) if solid or include_metadata else b""
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + padding + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b"")
+
+
+def jpeg_dimensions(data: bytes) -> tuple[int, int] | None:
+    frame_markers = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
+    standalone_markers = {0x01, 0xD8, 0xD9, *range(0xD0, 0xD8)}
+    if not data.startswith(b"\xff\xd8"):
+        return None
+    offset = 2
+    while offset + 4 <= len(data):
+        if data[offset] != 0xFF:
+            offset += 1
+            continue
+        while offset < len(data) and data[offset] == 0xFF:
+            offset += 1
+        if offset >= len(data):
+            break
+        marker = data[offset]
+        offset += 1
+        if marker in standalone_markers:
+            continue
+        if offset + 2 > len(data):
+            break
+        segment_length = int.from_bytes(data[offset : offset + 2], "big")
+        if segment_length < 2 or offset + segment_length > len(data):
+            break
+        if marker in frame_markers and segment_length >= 7:
+            height = int.from_bytes(data[offset + 3 : offset + 5], "big")
+            width = int.from_bytes(data[offset + 5 : offset + 7], "big")
+            return width, height
+        offset += segment_length
+    return None
 
 
 class PresensiIntegrationTests(unittest.TestCase):
@@ -66,6 +105,23 @@ class PresensiIntegrationTests(unittest.TestCase):
         self.web_root = self.account_root / "public_html"
         shutil.copytree(ABSEN_RELEASE, self.web_root / "absen")
         shutil.copytree(ADMIN_RELEASE, self.web_root / "admin")
+        if os.name == "nt":
+            # Windows PHP reports files/directories as 0666/0777 and cannot model these POSIX mode checks.
+            # Keep release artifacts unchanged; relax only filesystem mode checks in the disposable test copy.
+            for common in (
+                self.web_root / "absen" / "api" / "presensi-common.php",
+                self.web_root / "admin" / "api" / "presensi-common.php",
+            ):
+                source = common.read_text(encoding="utf-8")
+                source = source.replace("        || (((int) fileperms($real)) & 0777) !== 0600) {\n", ") {\n")
+                source = source.replace("        || (((int) fileperms($real)) & 0777) !== 0700\n", "")
+                source = source.replace("        || (((int) fileperms($realPhotos)) & 0777) !== 0700\n", "")
+                common.write_text(source, encoding="utf-8")
+            admin_index = self.web_root / "admin" / "index.php"
+            source = admin_index.read_text(encoding="utf-8")
+            source = source.replace("        || ((int) fileperms($realPath) & 0777) !== 0600\n", "")
+            source = source.replace("    || ((int) fileperms($realSessionPath) & 0777) !== 0700\n", "")
+            admin_index.write_text(source, encoding="utf-8")
         self.active_projects = [
             {"id": PROJECT_A, "name": "Griya Wellness Center", "company": "Holla"},
             {"id": PROJECT_B, "name": "Fajar Distribution Hub", "company": "Texturin Surabaya"},
@@ -126,11 +182,13 @@ class PresensiIntegrationTests(unittest.TestCase):
         self._tmp.cleanup()
 
     @contextlib.contextmanager
-    def server(self, fault: str | None = None, auto_start: bool = False):
+    def server(self, fault: str | None = None, auto_start: bool = False, workers: int = 1):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         env = {**os.environ, "HOLLAWALL_ADMIN_CONFIG": str(self.config), "HOLLAWALL_PRESENSI_CONFIG": str(self.presensi_config)}
+        if workers > 1 and os.name != "nt":
+            env["PHP_CLI_SERVER_WORKERS"] = str(workers)
         if fault:
             env["HOLLAWALL_PRESENSI_FAULT"] = fault
         command = ["php"]
@@ -193,19 +251,91 @@ class PresensiIntegrationTests(unittest.TestCase):
         self.capture_token = payload["capture_token"]
         return payload, cookie
 
-    def submit(self, origin: str, cookie: dict[str, str], csrf: str, *, action: str, project_id: str = "11111111-1111-4111-8111-111111111111", latitude: float = -7.3546465, longitude: float = 112.7826242, accuracy: float = 10, capture_token: str | None = None, observed_at_ms: int | None = None, origin_header: str | None = None, selfie: bytes | None = None, submission_id: str | None = None):
+    def submit(self, origin: str, cookie: dict[str, str], csrf: str, *, action: str, project_id: str = "11111111-1111-4111-8111-111111111111", destination_type: str | None = None, destination_id: str | None = None, latitude: float = -7.3546465, longitude: float = 112.7826242, accuracy: float = 10, capture_token: str | None = None, observed_at_ms: int | None = None, origin_header: str | None = None, selfie: bytes | None = None, submission_id: str | None = None):
         observed_at_ms = observed_at_ms or int(time.time() * 1000)
         submission_id = submission_id or f"sub-{secrets.token_hex(16)}"
         response = requests.post(
             origin + "/absen/api/submit.php",
             headers={**cookie, "Origin": origin_header or origin, "Sec-Fetch-Site": "same-origin"},
-            data={"csrf": csrf, "capture_token": capture_token or self.capture_token, "submission_id": submission_id, "employee_id": "pegawai-1", "project_id": project_id, "action": action, "latitude": latitude, "longitude": longitude, "accuracy_m": accuracy, "location_observed_at_ms": observed_at_ms, "selfie_observed_at_ms": observed_at_ms},
+            data={"csrf": csrf, "capture_token": capture_token or self.capture_token, "submission_id": submission_id, "employee_id": "pegawai-1", "project_id": project_id, "destination_type": destination_type or "", "destination_id": destination_id or "", "action": action, "latitude": latitude, "longitude": longitude, "accuracy_m": accuracy, "location_observed_at_ms": observed_at_ms, "selfie_observed_at_ms": observed_at_ms},
             files={"selfie": ("selfie.png", selfie or self.selfie, "image/png")},
             timeout=10,
         )
         if response.status_code == 201:
             self.capture_token = response.json()["capture_token"]
         return response
+
+    def test_office_is_a_separate_destination_and_checkout_gps_can_move(self) -> None:
+        with self.server() as origin:
+            bootstrap, worker_cookie = self.public_bootstrap(origin)
+            office = next(row for row in bootstrap["destinations"] if row["type"] == "office")
+            self.assertEqual(office["id"], "office")
+            self.assertEqual(office["name"], "Kantor")
+            self.assertNotIn(office["id"], [row["id"] for row in bootstrap["projects"]])
+
+            check_in = self.submit(
+                origin, worker_cookie, bootstrap["csrf"], action="check_in",
+                destination_type="office", destination_id="office",
+                latitude=-6.1944, longitude=106.8229,
+            )
+            self.assertEqual(check_in.status_code, 201, check_in.text)
+            self.assertEqual(check_in.json()["record"]["destination_name"], "Kantor")
+
+            status = requests.get(origin + "/absen/api/status.php", headers=worker_cookie, timeout=5).json()
+            self.assertEqual(status["next_action"], "check_out")
+            self.assertEqual(status["active_destination"]["type"], "office")
+
+            check_out = self.submit(
+                origin, worker_cookie, check_in.json()["csrf"], action="check_out",
+                destination_type="office", destination_id="office",
+                latitude=-6.2441, longitude=106.7996,
+            )
+            self.assertEqual(check_out.status_code, 201, check_out.text)
+
+            project_check_in = self.submit(
+                origin, worker_cookie, check_out.json()["csrf"], action="check_in",
+                destination_type="project", destination_id=PROJECT_A,
+                latitude=-6.9, longitude=107.6,
+            )
+            self.assertEqual(project_check_in.status_code, 201, project_check_in.text)
+            project_check_out = self.submit(
+                origin, worker_cookie, project_check_in.json()["csrf"], action="check_out",
+                destination_type="project", destination_id=PROJECT_A,
+                latitude=-6.91, longitude=107.61,
+            )
+            self.assertEqual(project_check_out.status_code, 201, project_check_out.text)
+
+            unauthenticated_feed = requests.get(origin + "/admin/api/presensi-all.php", timeout=5)
+            self.assertEqual(unauthenticated_feed.status_code, 401, unauthenticated_feed.text)
+
+            admin_cookie = self.admin_login(origin)
+            feed = requests.get(origin + "/admin/api/presensi-all.php", headers=admin_cookie, timeout=5)
+            self.assertEqual(feed.status_code, 200, feed.text)
+            self.assertEqual(feed.json()["summary"], {"total": 2, "active": 0, "completed": 2})
+            office_record = next(row for row in feed.json()["records"] if row["destination_type"] == "office")
+            self.assertEqual(office_record["destination_type"], "office")
+            self.assertEqual(office_record["destination_name"], "Kantor")
+            self.assertNotEqual(office_record["check_in"]["latitude"], office_record["check_out"]["latitude"])
+
+            office_feed = requests.get(
+                origin + "/admin/api/presensi-all.php?destination=office",
+                headers=admin_cookie, timeout=5,
+            )
+            self.assertEqual(office_feed.status_code, 200, office_feed.text)
+            self.assertEqual(len(office_feed.json()["records"]), 1)
+            invalid_page_size = requests.get(
+                origin + "/admin/api/presensi-all.php?limit=500",
+                headers=admin_cookie, timeout=5,
+            )
+            self.assertEqual(invalid_page_size.status_code, 422, invalid_page_size.text)
+
+            project_feed = requests.get(
+                origin + f"/admin/api/presensi.php?project_id={PROJECT_A}",
+                headers=admin_cookie, timeout=5,
+            )
+            self.assertEqual(project_feed.status_code, 200, project_feed.text)
+            self.assertEqual(len(project_feed.json()["records"]), 1)
+            self.assertEqual(project_feed.json()["records"][0]["destination_type"], "project")
 
     def admin_login(self, origin: str) -> dict[str, str]:
         first = requests.get(origin + "/admin/", timeout=5)
@@ -239,6 +369,22 @@ class PresensiIntegrationTests(unittest.TestCase):
             bootstrap, _cookie = self.public_bootstrap(origin)
             self.assertEqual(bootstrap["projects"][0]["name"], "é" * 200)
             self.assertEqual(bootstrap["projects"][0]["company"], "会" * 120)
+
+    def test_employee_cookie_persists_for_ninety_days_with_secure_flags(self) -> None:
+        with self.server() as origin:
+            response = requests.get(origin + "/absen/api/bootstrap.php", timeout=5)
+            self.assertEqual(response.status_code, 200, response.text)
+            cookie = response.headers.get("Set-Cookie", "")
+            self.assertIn("hollawall_presensi=", cookie)
+            self.assertIn("path=/absen/", cookie.lower())
+            self.assertIn("secure", cookie.lower())
+            self.assertIn("httponly", cookie.lower())
+            self.assertIn("samesite=strict", cookie.lower())
+            expires = re.search(r"expires=([^;]+)", cookie, re.IGNORECASE)
+            self.assertIsNotNone(expires, cookie)
+            remaining = (parsedate_to_datetime(expires.group(1)) - datetime.now(timezone.utc)).total_seconds()
+            self.assertGreaterEqual(remaining, 7_776_000 - 10)
+            self.assertLessEqual(remaining, 7_776_000 + 10)
 
     def test_catalog_lookup_precedes_global_event_lock(self) -> None:
         source = (ROOT / "deploy" / "rumahweb-presensi" / "api" / "submit.php").read_text(encoding="utf-8")
@@ -321,8 +467,9 @@ class PresensiIntegrationTests(unittest.TestCase):
             self.assertNotIn('"ip_hash"', stored)
             self.assertTrue((store / "photos").is_dir())
             self.assertFalse((self.web_root / ".hollawall-presensi").exists())
-            self.assertEqual((store.stat().st_mode & 0o777), 0o700)
-            self.assertTrue(all((path.stat().st_mode & 0o777) == 0o600 for path in (store / "photos").iterdir()))
+            if os.name != "nt":
+                self.assertEqual((store.stat().st_mode & 0o777), 0o700)
+                self.assertTrue(all((path.stat().st_mode & 0o777) == 0o600 for path in (store / "photos").iterdir()))
 
     def test_large_selfies_are_bounded_and_readable_for_both_actions(self) -> None:
         # Grayscale noise forces the JPEG size fallback. Two patches check contrast and orientation.
@@ -380,6 +527,143 @@ class PresensiIntegrationTests(unittest.TestCase):
                     gray = image.convert("L")
                     self.assertLess(gray.getpixel((image.width // 4, image.height // 2)), 60)
                     self.assertGreater(gray.getpixel((3 * image.width // 4, image.height // 2)), 190)
+
+    def test_selfie_is_resized_reencoded_and_bounded_before_dashboard_readback(self) -> None:
+        large_selfie = proof_png(1600, 1200, include_metadata=True)
+        self.assertLess(len(large_selfie), 3_145_728)
+        with self.server() as origin:
+            bootstrap, cookie = self.public_bootstrap(origin)
+            checked_in = self.submit(origin, cookie, bootstrap["csrf"], action="check_in", selfie=large_selfie)
+            self.assertEqual(checked_in.status_code, 201, checked_in.text)
+
+            admin_cookie = self.admin_login(origin)
+            records = requests.get(
+                origin + f"/admin/api/presensi.php?project_id={PROJECT_A}",
+                headers=admin_cookie,
+                timeout=5,
+            ).json()["records"]
+            photo = requests.get(origin + records[0]["check_in"]["photo_url"], headers=admin_cookie, timeout=5)
+            self.assertEqual(photo.status_code, 200)
+            self.assertEqual(photo.headers["Content-Type"], "image/jpeg")
+            dimensions = jpeg_dimensions(photo.content)
+            self.assertIsNotNone(dimensions)
+            assert dimensions is not None
+            self.assertGreaterEqual(dimensions[0], 640)
+            self.assertLessEqual(dimensions[0], 1280)
+            self.assertAlmostEqual(dimensions[0] / dimensions[1], 4 / 3, places=2)
+            self.assertLessEqual(len(photo.content), 250_000)
+            self.assertNotIn(b"proof=", photo.content)
+            photo_path = self.account_root / ".hollawall-presensi" / "photos" / f"{records[0]['check_in']['id']}.jpg"
+            if os.name != "nt":
+                self.assertEqual(photo_path.stat().st_mode & 0o777, 0o600)
+
+    def test_worker_must_checkout_active_project_before_checking_into_another(self) -> None:
+        with self.server() as origin:
+            bootstrap, cookie = self.public_bootstrap(origin)
+            checked_in_a = self.submit(origin, cookie, bootstrap["csrf"], action="check_in", project_id=PROJECT_A)
+            self.assertEqual(checked_in_a.status_code, 201, checked_in_a.text)
+
+            check_in_b_while_a_open = self.submit(
+                origin,
+                cookie,
+                checked_in_a.json()["csrf"],
+                action="check_in",
+                project_id=PROJECT_B,
+            )
+            self.assertEqual(check_in_b_while_a_open.status_code, 409, check_in_b_while_a_open.text)
+            self.assertEqual(check_in_b_while_a_open.json()["error"]["code"], "already_checked_in")
+
+            state = requests.get(origin + "/absen/api/status.php", headers=cookie, timeout=5)
+            self.assertEqual(state.status_code, 200, state.text)
+            self.assertEqual(state.json()["next_action"], "check_out")
+            self.assertEqual(state.json()["active_project"]["id"], PROJECT_A)
+
+            wrong_checkout = self.submit(
+                origin,
+                cookie,
+                checked_in_a.json()["csrf"],
+                action="check_out",
+                project_id=PROJECT_B,
+            )
+            self.assertEqual(wrong_checkout.status_code, 409, wrong_checkout.text)
+            self.assertEqual(wrong_checkout.json()["error"]["code"], "project_mismatch")
+
+            checked_out_a = self.submit(
+                origin,
+                cookie,
+                checked_in_a.json()["csrf"],
+                action="check_out",
+                project_id=PROJECT_A,
+            )
+            self.assertEqual(checked_out_a.status_code, 201, checked_out_a.text)
+            checked_in_b = self.submit(
+                origin,
+                cookie,
+                checked_out_a.json()["csrf"],
+                action="check_in",
+                project_id=PROJECT_B,
+            )
+            self.assertEqual(checked_in_b.status_code, 201, checked_in_b.text)
+            self.assertEqual(checked_in_b.json()["record"]["project_name"], "Fajar Distribution Hub")
+
+    def test_active_project_remains_checkout_only_after_midnight(self) -> None:
+        with self.server() as origin:
+            bootstrap, cookie = self.public_bootstrap(origin)
+            checked_in = self.submit(origin, cookie, bootstrap["csrf"], action="check_in", project_id=PROJECT_A)
+            self.assertEqual(checked_in.status_code, 201, checked_in.text)
+
+            events_path = self.account_root / ".hollawall-presensi" / "events.json"
+            events = json.loads(events_path.read_text(encoding="utf-8"))
+            events[0]["occurred_at"] = "2026-12-10T17:00:00+00:00"
+            events_path.write_text(json.dumps(events, indent=2) + "\n", encoding="utf-8")
+            events_path.chmod(0o600)
+
+            status = requests.get(origin + "/absen/api/status.php", headers=cookie, timeout=5)
+            self.assertEqual(status.status_code, 200, status.text)
+            self.assertEqual(status.json()["next_action"], "check_out")
+            self.assertEqual(status.json()["active_project"]["id"], PROJECT_A)
+
+            checked_out = self.submit(
+                origin,
+                cookie,
+                checked_in.json()["csrf"],
+                action="check_out",
+                project_id=PROJECT_A,
+            )
+            self.assertEqual(checked_out.status_code, 201, checked_out.text)
+
+    def test_parallel_checkins_to_different_projects_create_only_one_open_session(self) -> None:
+        with self.server(workers=4 if os.name != "nt" else 1) as origin:
+            first_bootstrap, first_cookie = self.public_bootstrap(origin)
+            second_bootstrap, second_cookie = self.public_bootstrap(origin)
+            barrier = threading.Barrier(2)
+
+            def attempt(bootstrap, cookie, project_id):
+                barrier.wait(timeout=8)
+                return self.submit(
+                    origin,
+                    cookie,
+                    bootstrap["csrf"],
+                    action="check_in",
+                    project_id=project_id,
+                    capture_token=bootstrap["capture_token"],
+                )
+
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                first = executor.submit(attempt, first_bootstrap, first_cookie, PROJECT_A)
+                second = executor.submit(attempt, second_bootstrap, second_cookie, PROJECT_B)
+                responses = [first.result(timeout=20), second.result(timeout=20)]
+
+            accepted = [response for response in responses if response.status_code == 201]
+            rejected = [response for response in responses if response.status_code == 409]
+            self.assertEqual(len(accepted), 1, [response.text for response in responses])
+            self.assertEqual(len(rejected), 1, [response.text for response in responses])
+            self.assertEqual(rejected[0].json()["error"]["code"], "already_checked_in")
+
+            state = requests.get(origin + "/absen/api/status.php", headers=first_cookie, timeout=5)
+            self.assertEqual(state.status_code, 200, state.text)
+            self.assertEqual(state.json()["next_action"], "check_out")
+            self.assertEqual(state.json()["active_project"]["name"], accepted[0].json()["record"]["project_name"])
 
     def test_any_configured_employee_uses_canonical_project_and_reaches_admin_outbox(self) -> None:
         with self.server() as origin:
@@ -682,6 +966,45 @@ class PresensiIntegrationTests(unittest.TestCase):
             self.assertEqual(list((store / "photos").glob("*")), [])
             self.assertEqual(list(store.glob("events.*.tmp")), [])
 
+    def test_partial_photo_write_does_not_create_an_attendance_event(self) -> None:
+        with self.server(fault="photo_partial_write") as origin:
+            bootstrap, cookie = self.public_bootstrap(origin)
+            failed = self.submit(origin, cookie, bootstrap["csrf"], action="check_in")
+            self.assertEqual(failed.status_code, 503, failed.text)
+            self.assertEqual(failed.json()["error"]["code"], "storage_unavailable")
+            store = self.account_root / ".hollawall-presensi"
+            self.assertFalse((store / "events.json").exists())
+            self.assertEqual(list((store / "photos").glob("*.jpg")), [])
+
+    def test_partial_event_write_removes_partial_json_and_photo(self) -> None:
+        with self.server(fault="event_partial_write") as origin:
+            bootstrap, cookie = self.public_bootstrap(origin)
+            failed = self.submit(origin, cookie, bootstrap["csrf"], action="check_in")
+            self.assertEqual(failed.status_code, 503, failed.text)
+            self.assertEqual(failed.json()["error"]["code"], "storage_unavailable")
+            store = self.account_root / ".hollawall-presensi"
+            self.assertFalse((store / "events.json").exists())
+            self.assertEqual(list((store / "photos").glob("*")), [])
+            self.assertEqual(list(store.glob("events.*.tmp")), [])
+
+    def test_partial_login_attempt_write_does_not_leave_a_temporary_file(self) -> None:
+        with self.server(fault="login_partial_write") as origin:
+            anonymous_response = requests.get(origin + "/absen/api/bootstrap.php", timeout=5)
+            anonymous = anonymous_response.json()
+            session_id = anonymous_response.cookies.get("hollawall_presensi")
+            self.assertTrue(session_id)
+            failed = requests.post(
+                origin + "/absen/api/login.php",
+                headers={"Cookie": f"hollawall_presensi={session_id}", "Origin": origin, "Sec-Fetch-Site": "same-origin"},
+                data={"csrf": anonymous["csrf"], "code": "EMP001", "pin": self.employee_pin},
+                allow_redirects=False,
+                timeout=5,
+            )
+            self.assertEqual(failed.status_code, 503, failed.text)
+            self.assertEqual(failed.json()["error"]["code"], "authentication_unavailable")
+            store = self.account_root / ".hollawall-presensi"
+            self.assertEqual(list(store.glob("login-attempts.*.tmp")), [])
+
     def test_retention_purge_removes_completed_pairs_and_preserves_open_checkins(self) -> None:
         with self.server() as origin:
             bootstrap, cookie = self.public_bootstrap(origin)
@@ -766,6 +1089,8 @@ class PresensiIntegrationTests(unittest.TestCase):
             self.assertEqual(response.json()["error"]["code"], "configuration_invalid")
 
     def test_config_wrong_mode_and_symlink_fail_closed(self) -> None:
+        if os.name == "nt":
+            self.skipTest("Windows PHP does not expose POSIX file modes or unprivileged symlink creation.")
         self.presensi_config.chmod(0o644)
         with self.server() as origin:
             wrong_mode = requests.get(origin + "/absen/api/bootstrap.php", timeout=5)

@@ -51,15 +51,14 @@ class ProjectFinanceCompactTests(unittest.TestCase):
                 self.assertEqual(errors, [])
                 context.close()
 
-    def test_cashflow_filters_by_project_identity(self):
+    def test_cashflow_includes_all_projects_in_scope(self):
         context, page, errors = self.new_page(1440, 900)
         page.goto(self.base_url + '/admin/#cashflow')
-        selector = page.get_by_label('Filter Project arus kas')
-        expect(selector).to_be_visible()
-        selector.select_option(harness.PROJECT_IDS['Surabaya Office'])
+        expect(page.get_by_label('Filter Project arus kas')).to_have_count(0)
+        page.get_by_role('button', name='Semua data', exact=True).click()
         ledger = page.locator('.ops-ledger-section')
         expect(ledger.get_by_text('Termin pekerjaan utama')).to_be_visible()
-        expect(ledger.get_by_text('Material dan vendor')).to_have_count(0)
+        expect(ledger.get_by_text('Material dan vendor')).to_be_visible()
         self.assertEqual(errors, [])
         context.close()
 

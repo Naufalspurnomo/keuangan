@@ -1,6 +1,7 @@
 import { lazy, Suspense, type ReactNode } from 'react'
-import { BarChart3, CircleDollarSign, Download, Pencil, Plus, Trash2, WalletCards } from 'lucide-react'
+import { ArrowUpRight, BarChart3, CircleDollarSign, Download, Pencil, Plus, Trash2, WalletCards } from 'lucide-react'
 
+import CashDesk from './CashDesk'
 import BusinessSectionReport from './BusinessSectionReport'
 import { actionProps } from './actionRegistry'
 import { CashflowWorkspace, WalletWorkspace } from './FinancialOperationsWorkspace'
@@ -10,7 +11,7 @@ import { cashTrend, chartProjects, chartTransactions, chartWallets, dateLabel, d
 
 const FinancialChart = lazy(() => import('./FinancialChart'))
 
-export function OverviewWorkspace({ workspace, onOpenProjects, onAddProject, onOpenOffice, onOpenReviews, readOnly = false }: { workspace: FinanceWorkspace; onOpenProjects: () => void; onAddProject?: () => void; onOpenOffice: () => void; onOpenReviews?: () => void; readOnly?: boolean }) {
+export function OverviewWorkspace({ workspace, onProject, onOpenProjects, onAddProject, onOpenOffice, onOpenReviews, readOnly = false }: { workspace: FinanceWorkspace; onProject: (id: string) => void; onOpenProjects: () => void; onAddProject?: () => void; onOpenOffice: () => void; onOpenReviews?: () => void; readOnly?: boolean }) {
   const totals = workspaceTotals(workspace)
   const balances = walletBalances(workspace)
   const transactions = chartTransactions(workspace)
@@ -22,24 +23,110 @@ export function OverviewWorkspace({ workspace, onOpenProjects, onAddProject, onO
   const openDebt = sumMoney(workspace.debts.map((debt) => debt.amount - debt.repaid), 'saldo hutang')
   const recent = [...workspace.transactions].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6)
   const audit = [...workspace.audit].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6)
+  const through = workspaceDataThrough(workspace)
+  const sections = [
+    ['monthly', 'Arus bulanan'], ['position', 'Posisi kas'], ['units', 'Analisis unit'],
+    ['timeline', 'Jadwal project'], ...(!readOnly ? [['history', 'Riwayat']] : []),
+  ]
+  const jump = (id: string) => {
+    const target = document.getElementById('overview-' + id)
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView?.({ block: 'start' })
+  }
   return <div className="finance-page-stack overview-showcase">
-    <section className="overview-command"><div><h1>Dashboard</h1><p>Posisi keuangan dan aktivitas seluruh usaha.</p></div><div className="quick-actions"><button className="primary-button" onClick={onOpenProjects} {...actionProps('dashboard.projects-view')}>Lihat Project</button>{onAddProject && <button className="secondary-button" onClick={onAddProject} {...actionProps('dashboard.projects-view')}><Plus size={16} /> Tambah Project</button>}<button className="secondary-button" onClick={onOpenOffice} {...actionProps('dashboard.office-view')}>Operasional kantor</button>{onOpenReviews && <button className="secondary-button" onClick={onOpenReviews} {...actionProps('dashboard.reviews-view')}>Perlu ditinjau</button>}</div></section>
-    <div className="overview-workbench">
-      <section className="workbench-position" aria-label="Posisi keuangan">
-        <div className="workbench-balance"><div><span>Kas konsolidasi</span><strong className={totals.net >= 0 ? 'positive' : 'negative'}>{IDR.format(totals.net)}</strong></div><p><span><b className="positive">{IDR.format(totals.income)}</b> masuk</span><span><b className="negative">{IDR.format(totals.expense)}</b> keluar</span></p></div>
-        <div className="workbench-metrics" aria-label="Ringkasan operasional"><article><small>Project aktif</small><strong>{active}</strong><span>{completed} Project selesai</span></article><article><small>Biaya kantor</small><strong>{IDR.format(totals.office)}</strong><span>Terpisah dari Project</span></article><article><small>Hutang internal terbuka</small><strong>{IDR.format(openDebt)}</strong><span>Tidak mengubah kas konsolidasi</span></article></div>
-      </section>
-      <section className="workbench-wallets" aria-label="Saldo per dompet"><header><h2>Dompet</h2><span>{balances.length} sumber dana</span></header><div>{balances.map((item) => { const expenseShare = item.income ? Math.round((item.expense / item.income) * 100) : null; return <article key={item.wallet}><div><span><WalletCards size={16} aria-hidden="true" />{item.wallet}</span>{item.adjusted !== item.balance && <small>Saldo + piutang − hutang: {IDR.format(item.adjusted)}</small>}</div><div><strong>{IDR.format(item.balance)}</strong><small>{expenseShare === null ? 'Belum ada pemasukan' : `${expenseShare}% pemasukan digunakan`}</small></div></article> })}</div></section>
-      <section className="workbench-trend" aria-label="Tren kas 12 bulan"><header><div><h2>Pergerakan kas</h2><span>Saldo berjalan · 12 bulan terakhir</span></div></header><div className="workbench-chart"><Suspense fallback={<div className="chart-skeleton" />}><FinancialChart kind="cash" cashTrend={trend} /></Suspense></div></section>
-      <section className="workbench-activity" aria-label="Transaksi terbaru"><header><h2>Transaksi terbaru</h2><span>{recent.length} terakhir</span></header>{recent.length ? <ol>{recent.map((row) => { const project = workspace.projects.find((item) => item.id === row.project_id); const context = row.scope === 'project' ? projectLabel(project) : 'Operasional kantor'; const contextRepeated = row.notes?.toLocaleLowerCase('id-ID').includes(context.toLocaleLowerCase('id-ID')); return <li key={row.id}><time dateTime={row.date}>{dateLabel(row.date)}</time><div><strong>{row.notes}</strong><small>{!contextRepeated && <>{context} · </>}{row.wallet}</small></div><span className={row.direction === 'income' ? 'positive' : 'negative'}>{row.direction === 'income' ? '+' : '−'}{IDR.format(row.amount)}</span></li> })}</ol> : <p className="workbench-empty">Belum ada transaksi tercatat.</p>}</section>
+    <section className="overview-command">
+      <div><h1>Dashboard</h1>{through && <p>Data sampai <time dateTime={through}>{dateLabel(through)}</time></p>}</div>
+      <div className="quick-actions">
+        {onOpenReviews && <button className="secondary-button" onClick={onOpenReviews} {...actionProps('dashboard.reviews-view')}>Perlu ditinjau</button>}
+        {onAddProject && <button className="primary-button" onClick={onAddProject} {...actionProps('dashboard.projects-view')}><Plus size={16} /> Tambah Project</button>}
+      </div>
+    </section>
+    <nav className="desk-index" aria-label="Bagian dashboard">
+      {sections.map(([id, label]) => <button key={id} onClick={() => jump(id)}>{label}</button>)}
+      <select aria-label="Buka bagian dashboard" value="" onChange={event => jump(event.target.value)}>
+        <option value="" disabled>Buka bagian dashboard</option>
+        {sections.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select>
+    </nav>
+    <div id="overview-monthly" tabIndex={-1}>
+      {through ? <CashDesk consolidated={totals.net} workspace={workspace} through={through} onProject={onProject} onOffice={onOpenOffice} />
+        : <section aria-label="Tren kas 12 bulan"><h2>Pergerakan kas</h2><p className="workbench-empty">Belum ada transaksi untuk dianalisis.</p></section>}
     </div>
-    <BusinessSectionReport transactions={transactions} wallets={wallets} />
+    <div className="overview-workbench" id="overview-position" tabIndex={-1}>
+      <section className="workbench-position" aria-label="Posisi keuangan">
+        <h2>Kas konsolidasi · seluruh periode</h2>
+        <strong className={totals.net < 0 ? 'negative' : undefined}>{IDR.format(totals.net)}</strong>
+        <dl>
+          <div><dt>Pemasukan</dt><dd className="positive">{IDR.format(totals.income)}</dd></div>
+          <div><dt>Pengeluaran</dt><dd className="negative">{IDR.format(totals.expense)}</dd></div>
+        </dl>
+        <section className="workbench-trend" aria-label="Saldo berjalan">
+          <header><div><h2>Saldo berjalan</h2><span>12 bulan terakhir</span></div></header>
+          <div className="workbench-chart">
+            <Suspense fallback={<div className="chart-skeleton" />}>
+              <FinancialChart kind="cash" cashTrend={trend} />
+            </Suspense>
+          </div>
+        </section>
+      </section>
+      <div className="workbench-breakdown">
+        <section className="workbench-wallets" aria-label="Saldo per dompet">
+          <header><h2>Dompet</h2><span>{balances.length} sumber dana</span></header>
+          <div>
+            {!balances.length && <p className="workbench-empty">Belum ada dompet.</p>}
+            {balances.map((item) => {
+              const expenseShare = item.income ? Math.round((item.expense / item.income) * 100) : null
+              return <article key={item.wallet}>
+                <div>
+                  <span><WalletCards size={16} aria-hidden="true" />{item.wallet}</span>
+                  {item.adjusted !== item.balance && <small>Saldo + piutang − hutang: {IDR.format(item.adjusted)}</small>}
+                </div>
+                <div>
+                  <strong>{IDR.format(item.balance)}</strong>
+                  <small>{expenseShare === null ? 'Belum ada pemasukan' : `${expenseShare}% pemasukan digunakan`}</small>
+                </div>
+              </article>
+            })}
+          </div>
+        </section>
+        <section className="workbench-operations" aria-label="Ringkasan operasional">
+          <h2>Operasional</h2>
+          <div><span>Project aktif</span><strong>{active}</strong></div>
+          <div><span>Project selesai</span><strong>{completed}</strong></div>
+          <div><span>Biaya kantor</span><strong>{IDR.format(totals.office)}</strong></div>
+          <div><span>Hutang internal terbuka</span><strong>{IDR.format(openDebt)}</strong></div>
+          <footer>
+            <button onClick={onOpenProjects} {...actionProps('dashboard.projects-view')}>Lihat Project <ArrowUpRight size={15} aria-hidden="true" /></button>
+            <button onClick={onOpenOffice} {...actionProps('dashboard.office-view')}>Operasional kantor <ArrowUpRight size={15} aria-hidden="true" /></button>
+          </footer>
+        </section>
+      </div>
+      <section className="workbench-activity" aria-label="Transaksi terbaru">
+        <header><h2>Transaksi terbaru</h2></header>
+        {recent.length ? <ol>{recent.map((row) => {
+          const project = workspace.projects.find((item) => item.id === row.project_id)
+          const context = row.scope === 'project' ? projectLabel(project) : 'Operasional kantor'
+          const contextRepeated = row.notes?.toLocaleLowerCase('id-ID').includes(context.toLocaleLowerCase('id-ID'))
+          return <li key={row.id}>
+            <time dateTime={row.date}>{dateLabel(row.date)}</time>
+            <div>
+              <strong>{row.notes || context}</strong>
+              <small>{row.notes && !contextRepeated && <>{context} · </>}{row.wallet}</small>
+            </div>
+            <span className={row.direction === 'income' ? 'positive' : 'negative'}>
+              {row.direction === 'income' ? '+' : '−'}{IDR.format(row.amount)}
+            </span>
+          </li>
+        })}</ol> : <p className="workbench-empty">Belum ada transaksi tercatat.</p>}
+      </section>
+    </div>
+    <div id="overview-units" tabIndex={-1}><BusinessSectionReport transactions={transactions} wallets={wallets} /></div>
     <section className="overview-chart-grid" aria-label="Analitik utama">
       <article className="showcase-chart"><header><div><p className="eyebrow">LIKUIDITAS</p><h2>Sebaran saldo dompet</h2></div><span>{wallets.length} sumber dana</span></header><div><Suspense fallback={<div className="chart-skeleton" />}><FinancialChart kind="wallets" wallets={wallets} /></Suspense></div></article>
       <article className="showcase-chart"><header><div><p className="eyebrow">PROJECT</p><h2>Kontribusi Project terbesar</h2></div><span>Arus bersih Project</span></header><div><Suspense fallback={<div className="chart-skeleton" />}><FinancialChart kind="projects" projects={projects} /></Suspense></div></article>
     </section>
-    <ProjectReportTimeline transactions={transactions} projects={projects} asOf={workspaceDataThrough(workspace)} dataThrough={workspaceDataThrough(workspace)} onAddProject={onAddProject} />
-    {!readOnly && <section className="audit-command"><header><div><p className="eyebrow">RIWAYAT PERUBAHAN</p><h2>Riwayat perubahan</h2></div><small>{workspace.audit.length} perubahan tercatat</small></header>{audit.length ? <ol>{audit.map((event) => <li key={event.id}><span className={`audit-action ${event.action}`}>{event.action === 'create' ? 'Tambah' : event.action === 'update' ? 'Ubah' : event.action === 'delete' ? 'Hapus' : 'Atur ulang'}</span><div><strong>{event.summary}</strong><small>{new Date(event.at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}</small></div></li>)}</ol> : <div className="audit-empty">Belum ada perubahan manual.</div>}</section>}
+    <div id="overview-timeline" tabIndex={-1}><ProjectReportTimeline transactions={transactions} projects={projects} asOf={through} dataThrough={through} onAddProject={onAddProject} /></div>
+    {!readOnly && <section id="overview-history" tabIndex={-1} className="audit-command"><header><div><p className="eyebrow">RIWAYAT PERUBAHAN</p><h2>Riwayat perubahan</h2></div><small>{workspace.audit.length} perubahan tercatat</small></header>{audit.length ? <ol>{audit.map((event) => <li key={event.id}><span className={`audit-action ${event.action}`}>{event.action === 'create' ? 'Tambah' : event.action === 'update' ? 'Ubah' : event.action === 'delete' ? 'Hapus' : 'Atur ulang'}</span><div><strong>{event.summary}</strong><small>{new Date(event.at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}</small></div></li>)}</ol> : <div className="audit-empty">Belum ada perubahan manual.</div>}</section>}
   </div>
 }
 

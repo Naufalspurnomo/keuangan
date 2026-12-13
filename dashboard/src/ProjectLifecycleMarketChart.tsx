@@ -8,6 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 
+import ProjectBrandMark from './ProjectBrandMark'
 import { type CompanyId, type FinanceProject, type FinanceTransaction } from './financeWorkspace'
 import { dateLabel, IDR, projectStatusLabel } from './financeView'
 import { visibleProjectStatus } from './projectStatus'
@@ -341,7 +342,7 @@ export default function ProjectLifecycleMarketChart({ projects, transactions, ye
 
   return <section className="project-market-report" aria-label={`Lifecycle Project ${year}`}>
     <header className="project-market-report-head">
-      <div><h3>Umur dan status Project</h3><p>Lihat beban tiap perusahaan dahulu, lalu buka satu timeline untuk membaca Project tanpa berebut konteks.</p></div>
+      <div><h3>Umur dan status Project</h3></div>
       <strong>{active} / {projects.length} aktif</strong>
     </header>
 
@@ -350,15 +351,15 @@ export default function ProjectLifecycleMarketChart({ projects, transactions, ye
         <button type="button" className={companyView === 'all' ? 'is-active' : ''} aria-current={companyView === 'all' ? 'page' : undefined} onClick={() => chooseCompany('all')}>Semua perusahaan</button>
         {groups.map((group) => <button type="button" key={group.company} className={companyView === group.company ? 'is-active' : ''} aria-pressed={companyView === group.company} onClick={() => chooseCompany(group.company)}><span>{group.company}</span><small>{group.active} aktif</small></button>)}
       </nav>
-      <label className="market-company-select">Tampilan portfolio<select aria-label="Perusahaan grafik" value={companyView} onChange={(event) => chooseCompany(event.target.value as CompanyView)}><option value="all">Semua perusahaan</option>{MARKET_COMPANIES.map((company) => <option key={company} value={company}>{company}</option>)}</select></label>
+      <label className="market-company-select">Perusahaan pada timeline<select aria-label="Perusahaan grafik" value={companyView} onChange={(event) => chooseCompany(event.target.value as CompanyView)}><option value="all">Semua perusahaan</option>{MARKET_COMPANIES.map((company) => <option key={company} value={company}>{company}</option>)}</select></label>
     </div>
 
     {companyView === 'all' ? <section className="project-market-overview" aria-label={`Ringkasan portfolio ${year}`}>
-      <header><strong>Pilih perusahaan untuk membuka timeline</strong><span>Ringkasan ini menunjukkan beban kerja, bukan empat grafik sekaligus.</span></header>
+      <header><strong>Pilih perusahaan untuk membuka timeline</strong></header>
       <div>{groups.map((group) => {
         const oldestActive = group.projects.find(({ project }) => project.status === 'active')
         return <button type="button" data-company-summary={group.company} key={group.company} onClick={() => chooseCompany(group.company)} aria-label={`Lihat timeline ${group.company}`}>
-          <span className="project-market-overview-title"><span><strong>{group.company}</strong><small>{companyCopy[group.company]}</small></span><i aria-hidden="true">↗</i></span>
+          <span className="project-market-overview-title"><ProjectBrandMark company={group.company} /><span><strong>{group.company}</strong><small>{companyCopy[group.company]}</small></span><i aria-hidden="true">↗</i></span>
           <span className="project-market-overview-count"><b>{group.projects.length}</b><small>Project pada {year}</small></span>
           <span className="project-market-overview-status"><span><b>{group.active}</b> aktif</span><span><b>{group.completed}</b> selesai</span></span>
           <span className="project-market-overview-oldest"><small>{oldestActive ? 'Aktif paling lama' : 'Kondisi portfolio'}</small><strong>{oldestActive ? oldestActive.project.name : group.projects.length ? 'Tidak ada Project aktif' : 'Belum ada Project'}</strong>{oldestActive && <span>{oldestActive.days} hari</span>}</span>
@@ -366,7 +367,7 @@ export default function ProjectLifecycleMarketChart({ projects, transactions, ye
       })}</div>
     </section> : <>
       <div className="project-market-controls">
-        <p><strong>Skala kolom {Math.round(zoom * 100)}%</strong><span>Seret mendatar untuk menelusuri Project. Klik satu Project untuk melihat rincian.</span></p>
+        <p><ProjectBrandMark company={companyView} /><strong>Skala kolom {Math.round(zoom * 100)}%</strong><span>Geser untuk menelusuri, pilih Project untuk melihat rincian.</span></p>
         <div className="project-market-global-toolbar" role="group" aria-label="Kontrol timeline Project">
           <button type="button" onClick={() => setBoundedZoom(zoomRef.current / 1.2)} aria-label="Perkecil timeline">−</button>
           <button type="button" onClick={() => setBoundedZoom(zoomRef.current * 1.2)} aria-label="Perbesar timeline">+</button>

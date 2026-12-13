@@ -7,6 +7,8 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import stat
 from pathlib import Path
 from typing import Mapping
 
@@ -18,6 +20,18 @@ FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 
 class ManifestError(RuntimeError):
     """Raised when an artifact manifest is invalid or cannot remain immutable."""
+
+
+def remove_generated_tree(path: Path) -> None:
+    """Remove a prior build, including immutable files on Windows checkouts."""
+    def make_writable_and_retry(function, target, _error_info) -> None:
+        try:
+            os.chmod(target, stat.S_IREAD | stat.S_IWRITE | stat.S_IEXEC)
+            function(target)
+        except OSError as error:
+            raise ManifestError("existing release output cannot be replaced") from error
+
+    shutil.rmtree(path, onerror=make_writable_and_retry)
 
 
 def sha256_file(path: Path) -> str:

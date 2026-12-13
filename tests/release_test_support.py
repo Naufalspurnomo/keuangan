@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -40,7 +41,7 @@ def build_release(root: Path, script: str) -> None:
         provenance.write_text(json.dumps(evidence), encoding="utf-8")
         subprocess.run(
             [
-                "python3",
+                sys.executable,
                 f"scripts/{script}",
                 "--provenance",
                 str(provenance),

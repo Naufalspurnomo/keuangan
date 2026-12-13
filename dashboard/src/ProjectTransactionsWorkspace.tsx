@@ -1,8 +1,9 @@
-import { ArrowLeft, CheckCircle2, Plus, RotateCcw, Search } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, Plus, QrCode, RotateCcw, Search } from 'lucide-react'
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 
 import { TransactionRows } from './FinancePages'
 import ProjectPresensiPanel from './ProjectPresensiPanel'
+import ProjectPresensiQrDialog from './ProjectPresensiQrDialog'
 import ProjectBrandMark from './ProjectBrandMark'
 import { projectTotals, type FinanceProject, type FinanceTransaction, type FinanceWorkspace } from './financeWorkspace'
 import { IDR, projectStatusLabel } from './financeView'
@@ -26,6 +27,8 @@ export default function ProjectTransactionsWorkspace({ workspace, project: sourc
     ? { ...sourceProject, status: visibleProjectStatus(sourceProject.status) }
     : sourceProject
   const [tab, setTab] = useState<ProjectDetailTab>('transactions')
+  const [presensiQrOpen, setPresensiQrOpen] = useState(false)
+  const presensiProjectId = project.presensi_project_id ?? (workspace.mode === 'demo' ? project.id : undefined)
   const [query, setQuery] = useState('')
   useEffect(() => { setTab('transactions'); setQuery('') }, [project.id])
   const projectRows = useMemo(() => workspace.transactions
@@ -52,7 +55,10 @@ export default function ProjectTransactionsWorkspace({ workspace, project: sourc
   return <section className="finance-page-stack project-transaction-detail">
     <header className="project-detail-head">
       <div className="project-detail-identity"><button type="button" className="secondary-button project-detail-back" onClick={onBack}><ArrowLeft size={17} /> Kembali ke Project</button><div className="project-detail-copy"><div className="project-detail-title-row"><ProjectBrandMark company={project.company} /><div><p className="eyebrow">PROJECT</p><h1>{project.name}</h1></div></div><p>{project.company} · <span className={`status-chip ${project.status}`}>{projectStatusLabel(project.status)}</span>{project.client ? ` · ${project.client}` : ''}</p></div></div>
-      {(!readOnly || (canCreateTransactions && project.write_mapping)) && tab === 'transactions' && <div className="project-lifecycle-actions"><button type="button" className="primary-button" onClick={() => onAdd(project)}><Plus size={16} /> Tambah transaksi</button></div>}
+      {(project.status === 'active' && presensiProjectId || (!readOnly || (canCreateTransactions && project.write_mapping)) && tab === 'transactions') && <div className="project-lifecycle-actions project-detail-header-actions">
+        {project.status === 'active' && presensiProjectId && <button type="button" className="secondary-button" onClick={() => setPresensiQrOpen(true)}><QrCode size={16} /> QR Presensi</button>}
+        {(!readOnly || (canCreateTransactions && project.write_mapping)) && tab === 'transactions' && <button type="button" className="primary-button" onClick={() => onAdd(project)}><Plus size={16} /> Tambah transaksi</button>}
+      </div>}
     </header>
     {readOnly && canCreateTransactions && !project.write_mapping && <p className="form-error" role="status">Pencatatan belum tersedia untuk Project ini.</p>}
     <section className="project-status-control" aria-label="Status Project">
@@ -81,5 +87,6 @@ export default function ProjectTransactionsWorkspace({ workspace, project: sourc
           ? <TransactionRows projectContext showWallet={false} rows={rows} projects={workspace.projects} onEdit={readOnly ? undefined : onEdit} onDelete={readOnly ? undefined : onDelete} />
           : <div className="project-detail-empty"><strong>Belum ada transaksi untuk {project.name}</strong><span>Tambahkan transaksi pertama untuk memulai ledger Project ini.</span></div>}
       </div>}
+    {presensiQrOpen && presensiProjectId && <ProjectPresensiQrDialog projectName={project.name} projectId={presensiProjectId} onClose={() => setPresensiQrOpen(false)} />}
   </section>
 }
