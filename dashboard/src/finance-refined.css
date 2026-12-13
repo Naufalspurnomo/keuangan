@@ -685,7 +685,7 @@ html[data-theme] .sidebar nav button.active svg { color: #f7b65d; }
 .transaction-direction-lanes.income svg { grid-column: 1; justify-self: start; }
 .transaction-direction-lanes.expense svg { grid-column: 2; justify-self: end; }
 
-.app-shell button.project-floating-add {
+.app-shell .content button.project-floating-add {
   position: fixed;
   z-index: 40;
   right: max(20px, env(safe-area-inset-right));
@@ -701,8 +701,8 @@ html[data-theme] .sidebar nav button.active svg { color: #f7b65d; }
   box-shadow: 0 12px 28px rgba(6, 46, 48, .28);
 }
 
-.app-shell button.project-floating-add:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 3px; }
+.app-shell .content button.project-floating-add:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 3px; }
 
 @media (max-width: 760px) {
-  .app-shell button.project-floating-add { left: 16px; right: 16px; padding: 0 16px; }
+  .app-shell .content button.project-floating-add { left: 16px; right: 16px; padding: 0 16px; }
 }
