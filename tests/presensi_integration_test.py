@@ -265,6 +265,69 @@ class PresensiIntegrationTests(unittest.TestCase):
             self.capture_token = response.json()["capture_token"]
         return response
 
+    def test_employee_directory_lifecycle(self):
+        with self.server() as origin:
+            url = origin + "/admin/api/presensi-employees.php"
+            self.assertEqual(requests.get(url, timeout=5).status_code, 401)
+            admin = self.admin_login(origin)
+            listing = requests.get(url, headers=admin, timeout=5)
+            self.assertEqual(listing.status_code, 200)
+            self.assertNotIn("pin_hash", listing.text)
+            headers = {**admin, "Origin": origin, "X-CSRF-Token": listing.json()["csrf"]}
+
+            def change(payload, status=200):
+                response = requests.post(url, headers=headers, json=payload, timeout=10)
+                self.assertEqual(response.status_code, status)
+                self.assertNotIn("pin_hash", response.text)
+                return response.json().get("employees", [])
+
+            create = dict(action="create", name="Tim Uji", code="hw041", pin="047128")
+            self.assertEqual(requests.post(url, headers={**admin, "Origin": origin}, json=create, timeout=5).status_code, 403)
+            change({**create, "pin": "short"}, 422)
+            row = change(create)[-1]
+            self.assertEqual(row["code"], "HW041")
+            change(create, 409)
+            self.employee_pin = create["pin"]
+            payload, cookie = self.public_bootstrap(origin, code=row["code"], expected_employee_id=row["id"])
+            checked = self.submit(origin, cookie, payload["csrf"], action="check_in")
+            self.assertEqual(checked.status_code, 201)
+            stale = dict(id=row["id"], revision=row["revision"])
+            row = change(dict(**stale, action="disable"))[-1]
+            self.assertFalse(row["active"])
+            change(dict(**stale, action="disable"), 409)
+            status_url = origin + "/absen/api/status.php"
+            self.assertEqual(requests.get(status_url, headers=cookie, timeout=5).status_code, 401)
+            row = change(dict(id=row["id"], revision=row["revision"], action="enable"))[-1]
+            self.assertTrue(row["active"])
+            self.assertEqual(requests.get(status_url, headers=cookie, timeout=5).status_code, 401)
+            _, second = self.public_bootstrap(origin, code=row["code"], expected_employee_id=row["id"])
+            self.employee_pin = "724159"
+            change(dict(id=row["id"], revision=row["revision"], action="reset_pin", pin=self.employee_pin))
+            self.assertEqual(requests.get(status_url, headers=second, timeout=5).status_code, 401)
+            _, current = self.public_bootstrap(origin, code=row["code"], expected_employee_id=row["id"])
+            self.assertEqual(requests.get(status_url, headers=current, timeout=5).json()["next_action"], "check_out")
+            store = self.account_root / ".hollawall-presensi" / "employees.json"
+            self.assertNotIn(self.employee_pin, store.read_text())
+            self.assertNotIn(create["pin"], store.read_text())
+            if os.name != "nt":
+                self.assertEqual(store.stat().st_mode & 0o777, 0o600)
+
+    def test_employee_override_configured_account_and_corrupt_directory(self):
+        with self.server() as origin:
+            _, worker = self.public_bootstrap(origin)
+            admin = self.admin_login(origin)
+            url = origin + "/admin/api/presensi-employees.php"
+            result = requests.get(url, headers=admin, timeout=5).json()
+            headers = {**admin, "Origin": origin, "X-CSRF-Token": result["csrf"]}
+            row = result["employees"][0]
+            response = requests.post(url, headers=headers, json=dict(action="disable", id=row["id"], revision=row["revision"]), timeout=5)
+            self.assertEqual(response.status_code, 200)
+            self.assertFalse(requests.get(origin + "/absen/api/bootstrap.php", headers=worker, timeout=5).json()["authenticated"])
+            self.public_bootstrap(origin, code="EMP002", expected_employee_id="pegawai-2")
+            store = self.account_root / ".hollawall-presensi" / "employees.json"
+            store.write_text("{")
+            self.assertEqual(requests.get(url, headers=admin, timeout=5).status_code, 503)
+
     def test_office_is_a_separate_destination_and_checkout_gps_can_move(self) -> None:
         with self.server() as origin:
             bootstrap, worker_cookie = self.public_bootstrap(origin)
