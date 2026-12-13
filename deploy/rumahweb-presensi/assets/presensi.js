@@ -96,7 +96,7 @@
     if (preview.src) URL.revokeObjectURL(preview.src)
     selfieBlob = null; selfieObservedAtMs = 0; position = null; locationObservedAtMs = 0
     video.hidden = true; preview.hidden = true; preview.removeAttribute('src'); placeholder.hidden = false
-    captureButton.disabled = true; retakeButton.hidden = true; openCameraButton.hidden = false
+    captureButton.hidden = true; captureButton.disabled = true; retakeButton.hidden = true; openCameraButton.hidden = false
     cameraState.textContent = 'Belum siap'; cameraState.className = 'state-pill'
     locationState.textContent = 'Belum siap'; locationState.className = 'state-pill'
     locationCopy.textContent = 'Aktifkan GPS untuk melanjutkan'
@@ -258,7 +258,7 @@
           ? (window.clearTimeout(deadline), requestAnimationFrame(() => requestAnimationFrame(resolve))) : requestAnimationFrame(ready)
         ready()
       })
-      captureButton.disabled = false; cameraState.textContent = 'Kamera aktif'; cameraState.className = 'state-pill ready'
+      captureButton.hidden = false; captureButton.disabled = false; cameraState.textContent = 'Kamera aktif'; cameraState.className = 'state-pill ready'
     } catch { show(notice, 'Kamera belum dapat digunakan. Izinkan Kamera lalu coba lagi.'); resetProof() }
     finally {
       cameraBusy = false; updateCameraAvailability()
@@ -272,8 +272,11 @@
     })
   }
   async function frameBlob() {
-    const sourceWidth = video.videoWidth || 960
-    const sourceHeight = video.videoHeight || 720
+    const sourceWidth = video.videoWidth
+    const sourceHeight = video.videoHeight
+    if (sourceWidth < 320 || sourceHeight < 240) throw new Error('Gambar kamera belum siap. Ambil ulang selfie.')
+    // Freeze the frame once, so retries cannot capture a later pose.
+    let frame = null
     const profiles = [
       { maxDimension: 1280, quality: 0.86 },
       { maxDimension: 1024, quality: 0.78 },
@@ -290,7 +293,14 @@
       canvas.width = width; canvas.height = height
       const context = canvas.getContext('2d')
       if (!context) throw new Error('Selfie tidak dapat diproses.')
-      context.translate(width, 0); context.scale(-1, 1); context.drawImage(video, 0, 0, width, height)
+      if (!frame) {
+        context.translate(width, 0)
+        context.scale(-1, 1)
+        context.drawImage(video, 0, 0, width, height)
+        frame = canvas
+      } else {
+        context.drawImage(frame, 0, 0, width, height)
+      }
       const blob = await new Promise((resolve, reject) => {
         canvas.toBlob((result) => result ? resolve(result) : reject(new Error('Selfie tidak dapat diproses.')), 'image/jpeg', profile.quality)
       })
@@ -306,7 +316,7 @@
     try {
       const [blob, observed] = await Promise.all([frameBlob(), getLocation()])
       selfieBlob = blob; selfieObservedAtMs = Date.now(); position = observed.coords; locationObservedAtMs = Number(observed.timestamp) || Date.now(); stopCamera()
-      preview.src = URL.createObjectURL(blob); preview.hidden = false; video.hidden = true; placeholder.hidden = true; retakeButton.hidden = false; openCameraButton.hidden = true
+      preview.src = URL.createObjectURL(blob); preview.hidden = false; captureButton.hidden = true; video.hidden = true; placeholder.hidden = true; retakeButton.hidden = false; openCameraButton.hidden = true
       cameraState.textContent = 'Selfie siap'; cameraState.className = 'state-pill ready'; locationState.textContent = 'GPS siap'; locationState.className = 'state-pill ready'
       locationCopy.textContent = `${position.latitude.toFixed(6)}, ${position.longitude.toFixed(6)}`; locationDetail.textContent = `Akurasi ±${Math.round(position.accuracy)} m.`
     } catch (error) { show(notice, error instanceof Error ? error.message : 'Bukti belum lengkap.'); selfieBlob = null; position = null; locationState.textContent = 'Bukti belum lengkap'; locationState.className = 'state-pill error'; captureButton.disabled = false }
