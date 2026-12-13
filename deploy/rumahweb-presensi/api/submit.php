@@ -35,11 +35,7 @@ $accuracy = filter_var($_POST['accuracy_m'] ?? null, FILTER_VALIDATE_FLOAT);
 presensi_require_fresh_observation($_POST['location_observed_at_ms'] ?? null, 'location_stale', 'Lokasi sudah tidak segar. Ambil selfie dan lokasi lagi.');
 presensi_require_fresh_observation($_POST['selfie_observed_at_ms'] ?? null, 'selfie_stale', 'Selfie sudah tidak segar. Ambil selfie dan lokasi lagi.');
 $config = presensi_config();
-$employee = presensi_find_named($config['employees'], $employeeId);
 $destination = null;
-if ($employee === null) {
-    presensi_error(422, 'employee_invalid', 'Pegawai tidak valid.');
-}
 if (!in_array($action, ['check_in', 'check_out'], true)) {
     presensi_error(422, 'action_invalid', 'Jenis presensi tidak valid.');
 }
@@ -61,6 +57,8 @@ $photoPath = null;
 $storageFailure = null;
 $now = time();
 try {
+    // Recheck under the same lock as account changes after processing the image.
+    $employee = presensi_public_employee();
     $events = presensi_read_events($paths);
     foreach ($events as $existing) {
         if (hash_equals((string) ($existing['submission_id'] ?? ''), $submissionId)) {

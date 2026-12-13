@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { localAttendance, type LocalDestination } from './localAttendance'
 import { jakartaDateKey, PresensiRecords, type PresensiRecord } from './ProjectPresensiPanel'
 import EmployeePreview from './EmployeePreview'
+import EmployeeDirectory from './EmployeeDirectory'
 
 interface PresensiFeed {
   version: string
@@ -19,7 +20,7 @@ const PAGE_SIZE = 50
 
 export default function PresensiWorkspace({ localProjects }: { localProjects?: readonly LocalDestination[] }) {
   const [employees, setEmployees] = useState(() => window.location.hash === '#presensi?view=karyawan')
-  if (!import.meta.env.DEV || !localProjects) return <AttendanceFeed localProjects={localProjects} />
+  if (import.meta.env.DEV && !localProjects) return <AttendanceFeed />
   const selectView = (showEmployees: boolean) => {
     setEmployees(showEmployees)
     window.history.replaceState(window.history.state, '', showEmployees ? '#presensi?view=karyawan' : '#presensi')
@@ -30,7 +31,7 @@ export default function PresensiWorkspace({ localProjects }: { localProjects?: r
       <button aria-pressed={employees} onClick={() => selectView(true)}>Karyawan</button>
     </nav>
     <div hidden={employees}><AttendanceFeed localProjects={localProjects} /></div>
-    {employees && <EmployeePreview />}
+    {employees && (import.meta.env.DEV && localProjects ? <EmployeePreview /> : <EmployeeDirectory />)}
   </>
 }
 

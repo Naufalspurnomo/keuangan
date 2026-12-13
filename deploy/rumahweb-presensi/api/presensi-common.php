@@ -655,6 +655,49 @@ function presensi_consume_capture_token(): string
     return presensi_issue_capture_token();
 }
 
+// Managed accounts and changes to configured accounts survive public_html swaps.
+// An override never recreates a configured account removed by the operator.
+function presensi_directory(array $paths, array $configured): array
+{
+    $rows = [];
+    foreach ($configured as $employee) {
+        $rows[$employee['id']] = $employee + ['active' => true, 'revision' => '0', 'managed' => false];
+    }
+    $file = $paths['root'] . '/employees.json';
+    clearstatcache(true, $file);
+    if (!file_exists($file) && !is_link($file)) return [$rows, []];
+    $real = realpath($file);
+    if (!$real || is_link($file) || !is_file($real) || dirname($real) !== $paths['root']
+        || fileowner($real) !== fileowner($paths['root'])
+        || (((int) fileperms($real)) & 0777) !== 0600) {
+        presensi_error(503, 'directory_unavailable', 'Penyimpanan karyawan tidak tersedia.');
+    }
+    $data = json_decode((string) @file_get_contents($real), true);
+    $invalid = static function (): never {
+        presensi_error(503, 'directory_invalid', 'Daftar karyawan tidak dapat dibaca. Hubungi pengelola sistem.');
+    };
+    if (($data['version'] ?? null) !== 1 || !is_array($data['accounts'] ?? null) || !$data['accounts']) $invalid();
+    foreach ($data['accounts'] as $key => $row) {
+        if (!is_array($row) || !is_string($row['id'] ?? null) || $row['id'] !== (string) $key
+            || !is_bool($row['managed'] ?? null) || !is_bool($row['active'] ?? null)
+            || !is_string($row['revision'] ?? null) || !preg_match('/^[a-f0-9]{32}$/D', $row['revision'])
+            || !is_string($row['name'] ?? null) || trim($row['name']) === '' || strlen($row['name']) > 100
+            || !is_string($row['code'] ?? null) || !preg_match('/^[A-Z0-9][A-Z0-9-]{2,31}$/D', $row['code'])
+            || !is_string($row['pin_hash'] ?? null) || password_get_info($row['pin_hash'])['algoName'] === 'unknown') $invalid();
+        if ($row['managed']) {
+            if (isset($rows[$key]) || !preg_match('/^staff-[a-f0-9]{24}$/D', $row['id'])) $invalid();
+        } else {
+            if (!isset($rows[$key])) continue;
+            if ($rows[$key]['code'] !== $row['code']) $invalid();
+            $row['name'] = $rows[$key]['name'];
+            if (empty($row['pin_changed'])) $row['pin_hash'] = $rows[$key]['pin_hash'];
+        }
+        $rows[$key] = $row;
+    }
+    if (count(array_unique(array_column($rows, 'code'))) !== count($rows)) $invalid();
+    return [$rows, $data['accounts']];
+}
+
 function presensi_public_employee(bool $required = true): ?array
 {
     $employeeId = (string) ($_SESSION['presensi_employee_id'] ?? '');
@@ -662,7 +705,13 @@ function presensi_public_employee(bool $required = true): ?array
     $now = time();
     $authenticatedAt = (int) ($_SESSION['presensi_authenticated_at'] ?? 0);
     $lastSeen = (int) ($_SESSION['presensi_last_seen'] ?? 0);
-    if ($employeeId === '' || $employeeName === '' || $authenticatedAt <= 0
+    $account = null;
+    if ($employeeId !== '') {
+        [$directory] = presensi_directory(presensi_store_paths(), presensi_config()['employees']);
+        $account = $directory[$employeeId] ?? null;
+    }
+    if (!$account || !$account['active'] || $account['revision'] !== ($_SESSION['presensi_revision'] ?? '0')
+        || $employeeName === '' || $authenticatedAt <= 0
         || $now - $authenticatedAt > PRESENSI_SESSION_LIFETIME
         || ($lastSeen > 0 && $now - $lastSeen > PRESENSI_SESSION_IDLE_LIFETIME)) {
         unset($_SESSION['presensi_employee_id'], $_SESSION['presensi_employee_name'], $_SESSION['presensi_authenticated_at'], $_SESSION['presensi_last_seen']);
@@ -672,7 +721,7 @@ function presensi_public_employee(bool $required = true): ?array
         return null;
     }
     $_SESSION['presensi_last_seen'] = $now;
-    return ['id' => $employeeId, 'name' => $employeeName];
+    return ['id' => $employeeId, 'name' => $account['name']];
 }
 
 function presensi_login_keys(string $code): array
