@@ -1,4 +1,4 @@
-name: Presensi storage audit (read only)
+name: Presensi storage audit and snapshot
 on:
   workflow_dispatch:
     inputs:
@@ -65,4 +65,79 @@ jobs:
               try: ftp.quit()
               except Exception: pass
           PY
+
+  snapshot:
+    if: ${{ inputs.revision == 'snapshot' }}
+    needs: audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Save and verify a private pre-release snapshot
+        env:
+          FTP_HOST: ${{ secrets.RUMAHWEB_FTP_HOST }}
+          FTP_USER: ${{ secrets.RUMAHWEB_FTP_USER }}
+          FTP_PASSWORD: ${{ secrets.RUMAHWEB_FTP_PASSWORD }}
+        run: |
+          python - <<'PY'
+          import datetime, ftplib, hashlib, io, json, os, re, secrets, ssl
+          ftp = ftplib.FTP_TLS(context=ssl.create_default_context(), timeout=40)
+          root = '.hollawall-presensi'
+          snapshot = None
+          try:
+              ftp.connect(os.environ['FTP_HOST'], 21)
+              ftp.login(os.environ['FTP_USER'], os.environ['FTP_PASSWORD'])
+              ftp.prot_p()
+              def read(path):
+                  buf = io.BytesIO()
+                  ftp.retrbinary('RETR ' + path, buf.write)
+                  return buf.getvalue()
+              def digest(data):
+                  return hashlib.sha256(data).hexdigest()
+              start = ftp.pwd()
+              ftp.cwd(root)
+              private = ftp.pwd()
+              root_entries = {name for name, facts in ftp.mlsd() if facts.get('type') == 'file'}
+              events_before = read('events.json')
+              events = json.loads(events_before)
+              if not isinstance(events, list) or not all(isinstance(row, dict) for row in events):
+                  raise ValueError('invalid source')
+              names = sorted({row['photo_name'] for row in events if row.get('photo_name')})
+              if not all(isinstance(n, str) and re.fullmatch(r'evt-[a-f0-9]{24}\.jpg', n) for n in names):
+                  raise ValueError('invalid photo name')
+              data = {'events.json': events_before}
+              if 'employees.json' in root_entries:
+                  data['employees.json'] = read('employees.json')
+              for name in names:
+                  data['photos/' + name] = read('photos/' + name)
+              if read('events.json') != events_before:
+                  raise ValueError('source changed')
+              if 'employees.json' in data and read('employees.json') != data['employees.json']:
+                  raise ValueError('source changed')
+              stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+              snapshot = '.pre-release-' + stamp + '-' + secrets.token_hex(4)
+              ftp.mkd(snapshot)
+              ftp.sendcmd('SITE CHMOD 700 ' + snapshot)
+              ftp.mkd(snapshot + '/photos')
+              ftp.sendcmd('SITE CHMOD 700 ' + snapshot + '/photos')
+              manifest = {'version': 1, 'created_at_utc': stamp, 'files': {name: {'bytes': len(content), 'sha256': digest(content)} for name, content in data.items()}}
+              encoded = (json.dumps(manifest, sort_keys=True) + '\n').encode()
+              data['manifest.json'] = encoded
+              for name, content in data.items():
+                  path = snapshot + '/' + name
+                  ftp.storbinary('STOR ' + path, io.BytesIO(content))
+                  ftp.sendcmd('SITE CHMOD 600 ' + path)
+                  if digest(read(path)) != digest(content):
+                      raise ValueError('verification failed')
+              print(json.dumps({'snapshot_verified': True, 'location': root + '/' + snapshot, 'events_bytes': len(events_before),
+                                'photos': len(names), 'photo_bytes': sum(len(data['photos/' + n]) for n in names),
+                                'employee_file_included': 'employees.json' in data, 'files_verified': len(data),
+                                'manifest_sha256': digest(encoded)}, sort_keys=True))
+          except Exception:
+              print(json.dumps({'snapshot_verified': False, 'partial_directory_created': snapshot is not None}))
+              raise SystemExit(1)
+          finally:
+              try: ftp.quit()
+              except Exception: pass
+          PY
+
 
