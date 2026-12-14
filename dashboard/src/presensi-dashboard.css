@@ -37,6 +37,17 @@
   font-size:11px;
 }
 .project-presensi-panel { display: grid; gap: 18px; }
+.presensi-employee-summary { border: 1px solid var(--border); background: var(--surface); padding: 14px; }
+.presensi-employee-summary summary { cursor: pointer; font-weight: 700; }
+.presensi-employee-summary p { color: var(--text-secondary); font-size: 12px; }
+.presensi-summary-scroll { overflow-x: auto; }
+.presensi-summary-scroll table { width: 100%; min-width: 430px; border-collapse: collapse; font-size: 13px; text-align: left; }
+.presensi-summary-scroll th, .presensi-summary-scroll td { padding: 10px 12px; border-bottom: var(--rule); }
+.presensi-summary-scroll td { font-variant-numeric: tabular-nums; }
+.presensi-export { display: grid; justify-items: end; gap: 6px; color: var(--text-secondary); font-size: 12px; }
+.presensi-export-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+.presensi-export [role="alert"] { color: var(--negative); }
+@media (max-width: 680px) { .presensi-export { justify-items: start; } }
 .project-detail-header-actions { display: flex; align-items: center; flex-wrap: wrap; }
 .project-presensi-qr-dialog { width: min(540px, calc(100vw - 28px)); max-height: min(92vh, 760px); overflow-y: auto; }
 .project-presensi-qr-dialog > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 18px 20px; border-bottom: 1px solid var(--border-subtle); }

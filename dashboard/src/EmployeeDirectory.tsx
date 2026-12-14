@@ -19,7 +19,7 @@ async function directoryRequest(options: RequestInit): Promise<Directory> {
   return data
 }
 
-export default function EmployeeDirectory() {
+export default function EmployeeDirectory({ onShowHistory }: { onShowHistory?: (id: string, name: string) => void }) {
   const [directory, setDirectory] = useState<Directory | null>(null)
   const [reload, setReload] = useState(0)
   const [query, setQuery] = useState('')
@@ -102,6 +102,7 @@ export default function EmployeeDirectory() {
         <div><strong>{row.name}</strong><small>{row.code}</small></div>
         <span>{row.active ? 'Aktif' : 'Nonaktif'}</span>
         <div className="employee-actions">
+          {onShowHistory && <button className="secondary-button" aria-label={'Lihat riwayat ' + row.name} onClick={() => onShowHistory(row.id, row.name)}>Riwayat</button>}
           {row.active && <button className="secondary-button" aria-label={'Ganti PIN ' + row.name} onClick={() => change({ action: 'reset_pin', row })}>Ganti PIN</button>}
           <button className="secondary-button" aria-label={(row.active ? 'Nonaktifkan ' : 'Aktifkan kembali ') + row.name}
             onClick={() => change({ action: row.active ? 'disable' : 'enable', row })}>{row.active ? 'Nonaktifkan' : 'Aktifkan kembali'}</button>

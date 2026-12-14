@@ -981,7 +981,8 @@ function presensi_build_records(array $events, ?string $projectId = null): array
             'latitude' => $latitude === false ? null : (float) $latitude,
             'longitude' => $longitude === false ? null : (float) $longitude,
             'accuracy_m' => (float) ($event['accuracy_m'] ?? 0),
-            'photo_url' => PRESENSI_ADMIN_PATH . 'api/presensi-photo.php?id=' . rawurlencode((string) ($event['id'] ?? '')),
+            'photo_url' => !empty($event['photo_name']) ? PRESENSI_ADMIN_PATH . 'api/presensi-photo.php?id=' . rawurlencode((string) ($event['id'] ?? '')) : '',
+            'photo_expired' => !empty($event['photo_expired_at']),
             'whatsapp_delivery' => [
                 'status' => $delivery['status'],
                 'attempts' => $delivery['attempts'],

@@ -8,6 +8,14 @@ const row = { id: 'test-id', name: 'Operator Uji', code: 'HW101', active: true, 
 const directory = { version: 'presensi.employees.v1', employees: [row], csrf: 'test-form' }
 const response = (data: object, ok = true) => ({ ok, json: async () => data })
 
+it('opens attendance history using the stable employee identity', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(directory)))
+  const open = vi.fn()
+  render(<EmployeeDirectory onShowHistory={open} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Lihat riwayat Operator Uji' }))
+  expect(open).toHaveBeenCalledWith('test-id', 'Operator Uji')
+})
+
 it('waits for the server before changing access and shows a conflict without dropping the row', async () => {
   const request = vi.fn().mockResolvedValueOnce(response(directory))
     .mockResolvedValueOnce(response({ error: { message: 'Akun sudah berubah.' } }, false))
