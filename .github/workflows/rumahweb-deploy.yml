@@ -141,3 +141,75 @@ jobs:
           PY
 
 
+  verify:
+    if: ${{ inputs.revision == 'verify' }}
+    needs: audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify pre-release attendance against live private store
+        env:
+          FTP_HOST: ${{ secrets.RUMAHWEB_FTP_HOST }}
+          FTP_USER: ${{ secrets.RUMAHWEB_FTP_USER }}
+          FTP_PASSWORD: ${{ secrets.RUMAHWEB_FTP_PASSWORD }}
+        run: |
+          python - <<'PY'
+          import ftplib, hashlib, io, json, os, ssl
+          ftp = ftplib.FTP_TLS(context=ssl.create_default_context(), timeout=40)
+          try:
+              ftp.connect(os.environ['FTP_HOST'], 21)
+              ftp.login(os.environ['FTP_USER'], os.environ['FTP_PASSWORD'])
+              ftp.prot_p()
+              ftp.cwd('.hollawall-presensi')
+              def read(path):
+                  buf = io.BytesIO()
+                  ftp.retrbinary('RETR ' + path, buf.write)
+                  return buf.getvalue()
+              snapshot = '.pre-release-20261214T092856Z-35446d2f'
+              baseline = json.loads(read(snapshot + '/events.json'))
+              live_bytes = read('events.json')
+              live = json.loads(live_bytes)
+              if not isinstance(baseline, list) or not isinstance(live, list):
+                  raise ValueError('invalid event data')
+              old = {row['id']: row for row in baseline}
+              now = {row['id']: row for row in live}
+              if len(old) != len(baseline) or len(now) != len(live):
+                  raise ValueError('duplicate event id')
+              keys = ('id', 'pair_id', 'action', 'employee_id', 'destination_type', 'destination_id', 'project_id', 'occurred_at')
+              missing = set(old) - set(now)
+              changed = [key for key in old.keys() & now.keys() if any(old[key].get(k) != now[key].get(k) for k in keys)]
+              mismatched_photos = 0
+              expired_photos = 0
+              checked_photos = 0
+              for key in old.keys() & now.keys():
+                  name = old[key].get('photo_name')
+                  if not name: continue
+                  if now[key].get('photo_expired_at'):
+                      expired_photos += 1
+                      continue
+                  if now[key].get('photo_name') != name:
+                      mismatched_photos += 1
+                      continue
+                  try:
+                      original = read(snapshot + '/photos/' + name)
+                      current = read('photos/' + name)
+                      if hashlib.sha256(original).digest() != hashlib.sha256(current).digest():
+                          mismatched_photos += 1
+                      checked_photos += 1
+                  except ftplib.all_errors:
+                      mismatched_photos += 1
+              if read('events.json') != live_bytes:
+                  raise ValueError('source changed during verification')
+              print(json.dumps({'verified': not missing and not changed and not mismatched_photos,
+                                'records_checked': len(old), 'records_missing': len(missing),
+                                'records_changed': len(changed), 'photos_checked': checked_photos,
+                                'photos_expired': expired_photos, 'photos_mismatched': mismatched_photos}, sort_keys=True))
+              if missing or changed or mismatched_photos: raise SystemExit(1)
+          except Exception:
+              print(json.dumps({'verified': False, 'reason': 'verification_unavailable_or_source_changed'}))
+              raise SystemExit(1)
+          finally:
+              try: ftp.quit()
+              except Exception: pass
+          PY
+
