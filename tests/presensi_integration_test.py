@@ -420,7 +420,9 @@ class PresensiIntegrationTests(unittest.TestCase):
             admin_cookie = self.admin_login(origin)
             feed = requests.get(origin + "/admin/api/presensi-all.php", headers=admin_cookie, timeout=5)
             self.assertEqual(feed.status_code, 200, feed.text)
-            self.assertEqual(feed.json()["summary"], {"total": 2, "active": 0, "completed": 2})
+            summary = feed.json()["summary"]
+            self.assertEqual({key: summary[key] for key in ("total", "active", "completed")}, {"total": 2, "active": 0, "completed": 2})
+            self.assertEqual(summary["people"], 1)
             office_record = next(row for row in feed.json()["records"] if row["destination_type"] == "office")
             self.assertEqual(office_record["destination_type"], "office")
             self.assertEqual(office_record["destination_name"], "Kantor")
