@@ -5,21 +5,24 @@ import { localAttendance, type LocalDestination } from './localAttendance'
 import { jakartaDateKey, PresensiRecords, type PresensiRecord } from './ProjectPresensiPanel'
 import EmployeePreview from './EmployeePreview'
 import EmployeeDirectory from './EmployeeDirectory'
+import { sessionTouchesDay, summarizeProjectSessions } from './presensiSummary'
+import PresensiExportActions from './PresensiExportActions'
 
 interface PresensiFeed {
   version: string
   records: PresensiRecord[]
-  summary: { total: number; active: number; completed: number }
+  summary: { total: number; active: number; completed: number; people?: number; completed_minutes?: number; destinations?: { name: string; destination_id: string; destination_type: string; sessions: number; minutes: number; people: number }[]; employees?: { id: string; name: string; sessions: number; minutes: number; days: number; destinations: number }[] }
   pagination: { limit: number; offset: number; next_offset: number | null }
 }
 
 type DestinationFilter = 'all' | 'office' | 'project'
-type PeriodFilter = 'today' | 'all'
+type PeriodFilter = 'today' | 'all' | 'range'
 
 const PAGE_SIZE = 50
 
 export default function PresensiWorkspace({ localProjects }: { localProjects?: readonly LocalDestination[] }) {
   const [employees, setEmployees] = useState(() => window.location.hash === '#presensi?view=karyawan')
+  const [historyTarget, setHistoryTarget] = useState<{ id: string; name: string } | null>(null)
   if (import.meta.env.DEV && !localProjects) return <AttendanceFeed />
   const selectView = (showEmployees: boolean) => {
     setEmployees(showEmployees)
@@ -30,18 +33,30 @@ export default function PresensiWorkspace({ localProjects }: { localProjects?: r
       <button aria-pressed={!employees} onClick={() => selectView(false)}>Presensi harian</button>
       <button aria-pressed={employees} onClick={() => selectView(true)}>Karyawan</button>
     </nav>
-    <div hidden={employees}><AttendanceFeed localProjects={localProjects} /></div>
-    {employees && (import.meta.env.DEV && localProjects ? <EmployeePreview /> : <EmployeeDirectory />)}
+    <div hidden={employees}><AttendanceFeed localProjects={localProjects} historyTarget={historyTarget} /></div>
+    {employees && (import.meta.env.DEV && localProjects ? <EmployeePreview /> : <EmployeeDirectory onShowHistory={(id, name) => {
+      setHistoryTarget({ id, name })
+      selectView(false)
+    }} />)}
   </>
 }
 
-function AttendanceFeed({ localProjects }: { localProjects?: readonly LocalDestination[] }) {
+function AttendanceFeed({ localProjects, historyTarget }: { localProjects?: readonly LocalDestination[]; historyTarget?: { id: string; name: string } | null }) {
   const [destination, setDestination] = useState<DestinationFilter>('all')
   const [period, setPeriod] = useState<PeriodFilter>('today')
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
+  const [employeeFilter, setEmployeeFilter] = useState('')
+  const [destinationFilter, setDestinationFilter] = useState('')
+  const [catalog, setCatalog] = useState<{ employees: { id: string; name: string }[]; destinations: { destination_id: string; name: string }[] } | null>(null)
+  const [catalogLoading, setCatalogLoading] = useState(false)
+  const [catalogError, setCatalogError] = useState(false)
+  const catalogRequested = useRef(false)
   const [search, setSearch] = useState('')
   const [settledSearch, setSettledSearch] = useState('')
   const [records, setRecords] = useState<PresensiRecord[]>([])
-  const [summary, setSummary] = useState({ total: 0, active: 0, completed: 0 })
+  const [localRecords, setLocalRecords] = useState<PresensiRecord[]>([])
+  const [summary, setSummary] = useState<PresensiFeed['summary']>({ total: 0, active: 0, completed: 0 })
   const [nextOffset, setNextOffset] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -49,6 +64,17 @@ function AttendanceFeed({ localProjects }: { localProjects?: readonly LocalDesti
   const [view, setView] = useState('all')
   const panel = useRef<HTMLElement>(null)
   const controllerRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    if (!historyTarget) return
+    setEmployeeFilter(historyTarget.id)
+    setDestinationFilter('')
+    setDestination('all')
+    setPeriod('all')
+    setSearch('')
+    setSettledSearch('')
+    setView('all')
+  }, [historyTarget])
 
   useEffect(() => {
     const timeout = window.setTimeout(() => setSettledSearch(search.trim()), 250)
@@ -72,13 +98,24 @@ function AttendanceFeed({ localProjects }: { localProjects?: readonly LocalDesti
       const today = jakartaDateKey(new Date())
       const entries = [null, ...localProjects].flatMap(project => localAttendance(project))
         .filter(row => destination === 'all' || row.destination_type === destination)
-        .filter(row => period === 'all' || row.status === 'active' || jakartaDateKey(row.check_in.occurred_at) === today)
+        .filter(row => !employeeFilter || row.employee_id === employeeFilter)
+        .filter(row => !destinationFilter || (row.destination_id ?? row.project_id) === destinationFilter)
+        .filter(row => period === 'all' || (period === 'today' ? row.status === 'active' || sessionTouchesDay(row, today)
+          : (!fromDate || (row.check_out ? jakartaDateKey(row.check_out.occurred_at) : today) >= fromDate) && (!toDate || jakartaDateKey(row.check_in.occurred_at) <= toDate)))
         .filter(row => !needle || `${row.employee_name} ${row.destination_name}`.toLocaleLowerCase('id-ID').includes(needle))
         .sort((a, b) => b.check_in.occurred_at.localeCompare(a.check_in.occurred_at))
       const active = entries.filter(row => row.status === 'active').length
       const end = offset + PAGE_SIZE
+      const localSummary = summarizeProjectSessions(entries)
+      const destinations = [...new Map(entries.map(row => [(row.destination_type ?? 'project') + ':' + (row.destination_id ?? row.project_id), row])).entries()].map(([key, row]) => {
+        const grouped = entries.filter(entry => (entry.destination_type ?? 'project') + ':' + (entry.destination_id ?? entry.project_id) === key)
+        const stats = summarizeProjectSessions(grouped)
+        return { name: row.destination_name ?? row.project_name ?? '', destination_id: row.destination_id ?? row.project_id ?? '', destination_type: row.destination_type ?? 'project', sessions: stats.sessions, minutes: stats.completedMinutes, people: stats.people }
+      })
       setRecords(entries.slice(0, end))
-      setSummary({ total: entries.length, active, completed: entries.length - active })
+      setLocalRecords(entries)
+      setSummary({ total: entries.length, active, completed: entries.length - active, people: localSummary.people, completed_minutes: localSummary.completedMinutes, destinations,
+        employees: localSummary.employees.map(person => ({ ...person, destinations: new Set(entries.filter(row => row.employee_id === person.id).map(row => (row.destination_type ?? 'project') + ':' + (row.destination_id ?? row.project_id))).size })) })
       setNextOffset(entries.length > end ? end : null)
       setLoading(false)
       setLoadingMore(false)
@@ -87,6 +124,10 @@ function AttendanceFeed({ localProjects }: { localProjects?: readonly LocalDesti
 
     const params = new URLSearchParams({ destination, period, limit: String(PAGE_SIZE), offset: String(offset) })
     if (settledSearch) params.set('search', settledSearch)
+    if (employeeFilter) params.set('employee_id', employeeFilter)
+    if (destinationFilter) params.set('destination_id', destinationFilter)
+    if (period === 'range' && fromDate) params.set('from', fromDate)
+    if (period === 'range' && toDate) params.set('to', toDate)
     try {
       const response = await fetch(`/admin/api/presensi-all.php?${params.toString()}`, {
         credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
@@ -113,7 +154,7 @@ function AttendanceFeed({ localProjects }: { localProjects?: readonly LocalDesti
         setLoadingMore(false)
       }
     }
-  }, [destination, period, settledSearch, localProjects])
+  }, [destination, period, settledSearch, localProjects, fromDate, toDate, employeeFilter, destinationFilter])
 
   useEffect(() => {
     void loadRecords()
@@ -129,7 +170,50 @@ function AttendanceFeed({ localProjects }: { localProjects?: readonly LocalDesti
     return () => window.removeEventListener('focus', refreshOnFocus)
   }, [loadRecords, records.length, loadingMore])
 
-  const retry = () => { void loadRecords() }
+  const loadCatalog = async () => {
+    if (catalogRequested.current) return
+    catalogRequested.current = true
+    setCatalogLoading(true)
+    setCatalogError(false)
+    try {
+      if (localProjects) {
+        const all = [null, ...localProjects].flatMap(project => localAttendance(project))
+        setCatalog({
+          employees: [...new Map(all.map(row => [row.employee_id, { id: row.employee_id, name: row.employee_name }])).values()],
+          destinations: [...new Map(all.map(row => [row.destination_id ?? row.project_id ?? '', { destination_id: row.destination_id ?? row.project_id ?? '', name: row.destination_name ?? row.project_name ?? 'Kantor' }])).values()],
+        })
+      } else {
+        const response = await fetch('/admin/api/presensi-all.php?destination=all&period=all&limit=1&offset=0', { credentials: 'same-origin', cache: 'no-store' })
+        if (!response.ok) throw new Error()
+        const payload = await response.json() as PresensiFeed
+        if (!Array.isArray(payload.summary?.employees) || !Array.isArray(payload.summary?.destinations)) throw new Error()
+        setCatalog({ employees: payload.summary.employees, destinations: payload.summary.destinations })
+      }
+    } catch {
+      setCatalogError(true)
+      catalogRequested.current = false
+    } finally { setCatalogLoading(false) }
+  }
+  const retry = () => { catalogRequested.current = false; void loadRecords() }
+  const exportRecords = async () => {
+    let all: PresensiRecord[]
+    if (localProjects) all = localRecords
+    else {
+      const params = new URLSearchParams({ destination, period, limit: String(PAGE_SIZE), offset: '0', export: '1' })
+      if (settledSearch) params.set('search', settledSearch)
+      if (employeeFilter) params.set('employee_id', employeeFilter)
+      if (destinationFilter) params.set('destination_id', destinationFilter)
+      if (period === 'range' && fromDate) params.set('from', fromDate)
+      if (period === 'range' && toDate) params.set('to', toDate)
+      const response = await fetch(`/admin/api/presensi-all.php?${params}`, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(60_000) })
+      if (!response.ok) throw new Error('Data ekspor belum dapat diambil. Coba lagi.')
+      const payload = await response.json() as PresensiFeed
+      if (payload.version !== 'presensi.admin.feed.v1' || !Array.isArray(payload.records) || payload.pagination.next_offset !== null
+        || payload.records.length !== payload.summary.total) throw new Error('Data ekspor tidak lengkap. Coba lagi.')
+      all = payload.records
+    }
+    return all.filter(row => view === 'all' || row.status === view)
+  }
 
   return <section ref={panel} className="project-presensi-panel global-presensi-workspace" aria-label="Presensi seluruh pegawai" aria-busy={loading || loadingMore}>
     <div className="presensi-panel-actions">
@@ -145,22 +229,48 @@ function AttendanceFeed({ localProjects }: { localProjects?: readonly LocalDesti
       <article><small>Total presensi</small><strong>{summary.total}</strong></article>
       <article><small>Sedang bekerja</small><strong className="positive">{summary.active}</strong></article>
       <article><small>Selesai</small><strong>{summary.completed}</strong></article>
+      {typeof summary.people === 'number' && <article><small>Karyawan</small><strong>{summary.people}</strong></article>}
+      {typeof summary.completed_minutes === 'number' && <article><small>Durasi sesi selesai</small><strong>{Math.floor(summary.completed_minutes / 60)} jam {summary.completed_minutes % 60} menit</strong></article>}
     </section>}
+    {!loading && !error && !!summary.destinations?.length && <details className="presensi-employee-summary"><summary>Rekap per tujuan</summary>
+      <p>Durasi sesi selesai dihitung penuh sekali dalam rentang yang dipilih.</p>
+      <div className="presensi-summary-scroll"><table><thead><tr><th scope="col">Tujuan</th><th scope="col">Karyawan</th><th scope="col">Sesi</th><th scope="col">Durasi selesai</th></tr></thead>
+        <tbody>{summary.destinations.map(item => <tr key={item.destination_type + ':' + item.destination_id}><th scope="row">{item.name}</th><td>{item.people}</td><td>{item.sessions}</td><td>{Math.floor(item.minutes / 60)} jam {item.minutes % 60} menit</td></tr>)}</tbody></table></div>
+    </details>}
+    {!loading && !error && !!summary.employees?.length && <details className="presensi-employee-summary"><summary>Rekap per karyawan</summary>
+      <p>Hari dihitung berdasarkan tanggal mulai di WIB. Durasi sesi selesai dihitung penuh sekali dalam rentang yang dipilih.</p>
+      <div className="presensi-summary-scroll"><table><thead><tr><th scope="col">Karyawan</th><th scope="col">Hari</th><th scope="col">Tujuan</th><th scope="col">Sesi</th><th scope="col">Durasi selesai</th></tr></thead>
+        <tbody>{summary.employees.map(item => <tr key={item.id}><th scope="row">{item.name}</th><td>{item.days}</td><td>{item.destinations}</td><td>{item.sessions}</td><td>{Math.floor(item.minutes / 60)} jam {item.minutes % 60} menit</td></tr>)}</tbody></table></div>
+    </details>}
     <section className="workspace-filters project-detail-filter presensi-filters" aria-label="Filter presensi">
       <label className="command-search"><Search size={17} /><input aria-label="Cari pegawai atau tujuan" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari pegawai atau tujuan" /></label>
       <label className="presensi-select-filter"><span>Tujuan</span><select aria-label="Tujuan presensi" value={destination} onChange={(event) => setDestination(event.target.value as DestinationFilter)}>
         <option value="all">Semua tujuan</option><option value="office">Kantor</option><option value="project">Project</option>
       </select></label>
-      <label className="presensi-select-filter"><span>Periode</span><select aria-label="Rentang tanggal presensi" value={period} onChange={(event) => setPeriod(event.target.value as PeriodFilter)}>
-        <option value="today">Hari ini + sesi aktif</option><option value="all">Semua riwayat</option>
+      <label className="presensi-select-filter"><span>Karyawan</span><select aria-label="Filter karyawan" value={employeeFilter} onFocus={() => void loadCatalog()} onChange={event => setEmployeeFilter(event.target.value)}>
+        <option value="">Semua karyawan</option>{historyTarget && employeeFilter === historyTarget.id && !catalog?.employees.some(row => row.id === historyTarget.id) && <option value={historyTarget.id}>{historyTarget.name}</option>}{catalog?.employees.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
       </select></label>
+      <label className="presensi-select-filter"><span>Tujuan spesifik</span><select aria-label="Filter tujuan spesifik" value={destinationFilter} onFocus={() => void loadCatalog()} onChange={event => setDestinationFilter(event.target.value)}>
+        <option value="">Semua tujuan</option>{catalog?.destinations.map(row => <option key={row.destination_id} value={row.destination_id}>{row.name}</option>)}
+      </select></label>
+      <label className="presensi-select-filter"><span>Periode</span><select aria-label="Rentang tanggal presensi" value={period} onChange={(event) => setPeriod(event.target.value as PeriodFilter)}>
+        <option value="today">Hari ini + sesi aktif</option><option value="all">Semua riwayat</option><option value="range">Pilih tanggal</option>
+      </select></label>
+      {period === 'range' && <><label className="presensi-date-filter">Mulai<input type="date" aria-label="Tanggal mulai presensi" value={fromDate} max={toDate || undefined} onChange={event => setFromDate(event.target.value)} /></label><label className="presensi-date-filter">Sampai<input type="date" aria-label="Tanggal akhir presensi" value={toDate} min={fromDate || undefined} onChange={event => setToDate(event.target.value)} /></label></>}
+      {catalogLoading && <span role="status">Memuat pilihan…</span>}
+      {catalogError && <span role="alert">Pilihan belum dapat dimuat. Fokus kembali pada filter untuk mencoba lagi.</span>}
 
     </section>
+    <PresensiExportActions
+      scope={`${destinationFilter ? catalog?.destinations.find(row => row.destination_id === destinationFilter)?.name || 'Tujuan terpilih' : destination === 'all' ? 'Semua tujuan' : destination === 'office' ? 'Kantor' : 'Semua Project'}${employeeFilter ? ' · ' + (catalog?.employees.find(row => row.id === employeeFilter)?.name || (historyTarget?.id === employeeFilter ? historyTarget.name : 'Karyawan terpilih')) : ''} · ${period === 'range' ? `${fromDate || 'awal'} sampai ${toDate || 'sekarang'}` : period === 'today' ? 'Hari ini dan sesi aktif' : 'Semua riwayat'} · ${view === 'active' ? 'Sesi berjalan' : view === 'completed' ? 'Sesi selesai' : 'Semua status'}${settledSearch ? ' · Pencarian: ' + settledSearch : ''} · WIB`}
+      disabledReason={view === 'review' ? 'Pilih Semua, Belum pulang, atau Selesai untuk ekspor.' : loading || loadingMore || error || search.trim() !== settledSearch ? 'Tunggu data tersedia untuk ekspor.' : undefined}
+      getRecords={exportRecords}
+    />
     {loading && !records.length ? <div className="project-detail-empty" role="status" aria-live="polite"><strong>Memuat data presensi…</strong><span>Mengambil bukti terbaru dari server.</span></div>
       : records.length ? <>
         <PresensiRecords records={records} total={summary.total} view={view} setView={setView} />
         {nextOffset !== null && <div className="presensi-load-more"><button type="button" className="secondary-button" onClick={() => { void loadRecords(nextOffset, true) }} disabled={loadingMore}>{loadingMore ? 'Memuat…' : `Muat berikutnya · ${Math.max(0, summary.total - records.length)} tersisa`}</button></div>}
       </>
-      : !error && <div className="project-detail-empty"><strong>{search.trim() ? 'Tidak ada presensi yang cocok dengan pencarian.' : 'Belum ada presensi untuk filter ini.'}</strong><span>{search.trim() ? 'Coba nama pegawai atau tujuan lain.' : 'Check-in pegawai akan muncul di sini setelah bukti pertama dikirim.'}</span>{search.trim() && <button type="button" className="secondary-button" onClick={() => setSearch('')}>Hapus pencarian</button>}</div>}
+      : !error && <div className="project-detail-empty"><strong>{search.trim() ? 'Tidak ada presensi yang cocok dengan pencarian.' : 'Belum ada presensi untuk filter ini.'}</strong><span>{search.trim() ? 'Coba nama pegawai atau tujuan lain.' : 'Ubah periode atau tujuan untuk melihat riwayat lainnya.'}</span>{search.trim() && <button type="button" className="secondary-button" onClick={() => setSearch('')}>Hapus pencarian</button>}</div>}
   </section>
 }

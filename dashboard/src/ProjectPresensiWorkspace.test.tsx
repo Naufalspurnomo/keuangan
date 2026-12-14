@@ -47,7 +47,7 @@ describe('project presensi detail', () => {
     expect(screen.getByText('Pegawai 2')).toBeTruthy()
     expect(screen.getAllByText('Selesai').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Sedang bekerja').length).toBeGreaterThan(0)
-    expect(screen.getByText('8 jam 15 menit')).toBeTruthy()
+    expect(screen.getAllByText('8 jam 15 menit').length).toBeGreaterThan(0)
     expect(fetch).toHaveBeenCalledWith('/admin/api/presensi.php?project_id=p26-griya', expect.objectContaining({ credentials: 'same-origin', cache: 'no-store' }))
   })
 
@@ -149,7 +149,7 @@ describe('project presensi detail', () => {
       check_out: { ...records[0].check_out, id: 'evt-night-out', occurred_at: `${todayInJakarta}T17:00:00Z` },
       duration_minutes: 420,
     }
-    const historySession = { ...records[0], id: 'prs-history', employee_id: 'pegawai-lama', employee_name: 'Pegawai Riwayat', check_in: { ...records[0].check_in, id: 'evt-history', occurred_at: '2020-01-01T01:00:00Z' } }
+    const historySession = { ...records[0], id: 'prs-history', employee_id: 'pegawai-lama', employee_name: 'Pegawai Riwayat', check_in: { ...records[0].check_in, id: 'evt-history', occurred_at: '2020-01-01T01:00:00Z' }, check_out: { ...records[0].check_out, id: 'evt-history-out', occurred_at: '2020-01-01T09:15:00Z' } }
     const yesterdayInJakarta = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() - 24 * 60 * 60 * 1000))
     const overnightActiveSession = {
       ...records[1], id: 'prs-overnight', employee_id: 'pegawai-aktif-malam', employee_name: 'Pegawai Aktif Malam',
@@ -165,7 +165,7 @@ describe('project presensi detail', () => {
     expect(period.value).toBe('all')
     fireEvent.change(period, { target: { value: 'today' } })
     expect(screen.getByText('Pegawai Aktif Malam')).toBeTruthy()
-    expect(screen.getByText('7 jam')).toBeTruthy()
+    expect(screen.getAllByText('7 jam').length).toBeGreaterThan(0)
     expect(screen.queryByText('Pegawai Riwayat')).toBeNull()
   })
 

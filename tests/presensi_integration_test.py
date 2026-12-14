@@ -15,7 +15,7 @@ import time
 import unittest
 import zlib
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -327,6 +327,52 @@ class PresensiIntegrationTests(unittest.TestCase):
             store = self.account_root / ".hollawall-presensi" / "employees.json"
             store.write_text("{")
             self.assertEqual(requests.get(url, headers=admin, timeout=5).status_code, 503)
+
+    def test_range_finds_a_cross_midnight_session_once(self) -> None:
+        with self.server() as origin:
+            bootstrap, cookie = self.public_bootstrap(origin)
+            first = self.submit(origin, cookie, bootstrap['csrf'], action='check_in')
+            second = self.submit(origin, cookie, first.json()['csrf'], action='check_out')
+            self.assertEqual(second.status_code, 201)
+            events_path = self.account_root / '.hollawall-presensi' / 'events.json'
+            events = json.loads(events_path.read_text(encoding='utf-8'))
+            events[0]['occurred_at'] = '2026-12-14T14:00:00+00:00'
+            events[1]['occurred_at'] = '2026-12-14T19:00:00+00:00'
+            events_path.write_text(json.dumps(events), encoding='utf-8')
+            admin = self.admin_login(origin)
+            endpoint = origin + '/admin/api/presensi-all.php'
+            for day in ['2026-12-14', '2026-12-15']:
+                response = requests.get(endpoint, headers=admin, params={'period': 'range', 'from': day, 'to': day}, timeout=5)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json()['summary']['total'], 1)
+                self.assertEqual(response.json()['summary']['people'], 1)
+                self.assertEqual(response.json()['summary']['completed_minutes'], 300)
+                self.assertEqual(response.json()['summary']['destinations'][0]['minutes'], 300)
+                self.assertEqual(response.json()['summary']['employees'][0]['days'], 1)
+                self.assertEqual(response.json()['summary']['employees'][0]['minutes'], 300)
+                self.assertEqual(response.json()['records'][0]['duration_minutes'], 300)
+            self.assertEqual(requests.get(endpoint, headers=admin, params={'period': 'range', 'from': '2026-12-16', 'to': '2026-12-16'}, timeout=5).json()['summary']['total'], 0)
+            self.assertEqual(requests.get(endpoint, headers=admin, params={'period': 'range', 'from': '2026-02-30'}, timeout=5).status_code, 422)
+            second_pair = [{**event, 'id': 'second-' + event['id'], 'pair_id': 'prs-synthetic-second'} for event in events]
+            events_path.write_text(json.dumps(events + second_pair), encoding='utf-8')
+            params = {'period': 'range', 'from': '2026-12-14', 'to': '2026-12-15', 'limit': 1}
+            page = requests.get(endpoint, headers=admin, params=params, timeout=5).json()
+            self.assertEqual(len(page['records']), 1)
+            exported = requests.get(endpoint, headers=admin, params={**params, 'export': '1'}, timeout=5).json()
+            self.assertEqual(len(exported['records']), 2)
+            self.assertIsNone(exported['pagination']['next_offset'])
+            self.assertEqual(requests.get(endpoint, headers=admin, params={**params, 'employee_id': 'nobody'}, timeout=5).json()['summary']['total'], 0)
+            self.assertEqual(requests.get(endpoint, headers=admin, params={**params, 'employee_id': 'pegawai-1'}, timeout=5).json()['summary']['total'], 2)
+            self.assertEqual(requests.get(endpoint, headers=admin, params={**params, 'destination_id': 'office'}, timeout=5).json()['summary']['total'], 0)
+            self.assertEqual(requests.get(endpoint, headers=admin, params={**params, 'destination_id': PROJECT_A}, timeout=5).json()['summary']['total'], 2)
+            jakarta_now = datetime.now(timezone(timedelta(hours=7)))
+            for index, event in enumerate(events):
+                event['occurred_at'] = (jakarta_now.replace(hour=21, minute=0, second=0, microsecond=0) - timedelta(days=1) if index == 0
+                    else jakarta_now.replace(hour=2, minute=0, second=0, microsecond=0)).isoformat()
+            events_path.write_text(json.dumps(events), encoding='utf-8')
+            today = requests.get(endpoint, headers=admin, params={'period': 'today'}, timeout=5).json()
+            self.assertEqual(today['summary']['total'], 1)
+
 
     def test_office_is_a_separate_destination_and_checkout_gps_can_move(self) -> None:
         with self.server() as origin:
@@ -1068,7 +1114,7 @@ class PresensiIntegrationTests(unittest.TestCase):
             store = self.account_root / ".hollawall-presensi"
             self.assertEqual(list(store.glob("login-attempts.*.tmp")), [])
 
-    def test_retention_purge_removes_completed_pairs_and_preserves_open_checkins(self) -> None:
+    def test_retention_purge_keeps_history_and_open_checkins(self) -> None:
         with self.server() as origin:
             bootstrap, cookie = self.public_bootstrap(origin)
             first = self.submit(origin, cookie, bootstrap["csrf"], action="check_in")
@@ -1090,13 +1136,25 @@ class PresensiIntegrationTests(unittest.TestCase):
             events_path.chmod(0o600)
             env = {**os.environ, "HOLLAWALL_PRESENSI_CONFIG": str(self.presensi_config)}
             command = ["php", str(self.web_root / "absen" / "bin" / "purge.php")]
+            pending = subprocess.run(command, env=env, capture_output=True, text=True, check=True)
+            self.assertEqual(json.loads(pending.stdout)["removed_photos"], 0)
+            for event in events[:2]:
+                event["whatsapp_delivery"] = {"status": "sent", "attempts": 1}
+            events_path.write_text(json.dumps(events) + "\n", encoding="utf-8")
             purged = subprocess.run(command, env=env, capture_output=True, text=True, check=True)
-            self.assertIn('"removed_events":2', purged.stdout)
+            self.assertEqual(json.loads(purged.stdout)["removed_photos"], 2)
             remaining = json.loads(events_path.read_text(encoding="utf-8"))
-            self.assertEqual([event["id"] for event in remaining], ["evt-open-proof"])
+            self.assertEqual(len(remaining), 3)
+            self.assertTrue(all(event.get("photo_expired_at") and "photo_name" not in event for event in remaining[:2]))
+            self.assertEqual(remaining[2]["id"], "evt-open-proof")
             self.assertEqual([path.name for path in (store / "photos").iterdir()], [open_photo])
+            admin = self.admin_login(origin)
+            record = requests.get(origin + f"/admin/api/presensi.php?project_id={PROJECT_A}", headers=admin, timeout=5).json()["records"]
+            completed = next(item for item in record if item["status"] == "completed")
+            self.assertTrue(completed["check_in"]["photo_expired"])
+            self.assertEqual(completed["check_in"]["photo_url"], "")
             rerun = subprocess.run(command, env=env, capture_output=True, text=True, check=True)
-            self.assertIn('"removed_events":0', rerun.stdout)
+            self.assertEqual(json.loads(rerun.stdout)["removed_photos"], 0)
 
     def test_purge_reconciles_precommit_and_postcommit_quarantines(self) -> None:
         store = self.account_root / ".hollawall-presensi"
@@ -1121,8 +1179,10 @@ class PresensiIntegrationTests(unittest.TestCase):
         env = {**os.environ, "HOLLAWALL_PRESENSI_CONFIG": str(self.presensi_config)}
         command = ["php", str(self.web_root / "absen" / "bin" / "purge.php")]
         first = subprocess.run(command, env=env, capture_output=True, text=True, check=True)
-        self.assertIn('"removed_events":2', first.stdout)
-        self.assertEqual(json.loads(events_path.read_text(encoding="utf-8")), [])
+        self.assertEqual(json.loads(first.stdout)["removed_photos"], 2)
+        saved = json.loads(events_path.read_text(encoding="utf-8"))
+        self.assertEqual(len(saved), 2)
+        self.assertTrue(all(event.get("photo_expired_at") for event in saved))
         self.assertEqual(list(photos.iterdir()), [])
         second = subprocess.run(command, env=env, capture_output=True, text=True, check=True)
         self.assertIn('"removed_events":0', second.stdout)

@@ -45,6 +45,29 @@ describe('global presensi workspace', () => {
 
   afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
+  it('filters by exact employee and destination identities', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      const params = new URL(url, 'http://localhost').searchParams
+      return { ok: true, json: async () => ({
+        version: 'presensi.admin.feed.v1', records: params.get('employee_id') === 'rani' ? [records[1]] : records,
+        summary: { total: params.get('employee_id') === 'rani' ? 1 : 2, active: 1, completed: 1,
+          employees: [{ id: 'rani', name: 'Rani', sessions: 1, days: 1, destinations: 1, minutes: 60 }],
+          destinations: [{ destination_id: 'project-a', destination_type: 'project', name: 'Mural Holla Bandung', sessions: 1, minutes: 60, people: 1 }] },
+        pagination: { limit: 50, offset: 0, next_offset: null },
+      }) }
+    })
+    render(<PresensiWorkspace />)
+    await screen.findByText('Anton')
+    const employee = screen.getByLabelText('Filter karyawan')
+    fireEvent.focus(employee)
+    await screen.findByRole('option', { name: 'Rani' })
+    fireEvent.change(employee, { target: { value: 'rani' } })
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('employee_id=rani'))).toBe(true))
+    const project = screen.getByLabelText('Filter tujuan spesifik')
+    fireEvent.change(project, { target: { value: 'project-a' } })
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('destination_id=project-a'))).toBe(true))
+  })
+
   it('keeps the session open when returning from evidence and retains the status filter on refresh', async () => {
     render(<PresensiWorkspace />)
     const row = (await screen.findByText('Anton')).closest('details')!
