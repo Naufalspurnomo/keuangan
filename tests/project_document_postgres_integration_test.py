@@ -303,8 +303,14 @@ def test_canonical_evidence_uses_stable_root_across_corrections(repository, dsn)
     assert repository.list_transaction_evidence(first["id"])[0]["ledger_source_key"] == source_key
     assert repository.list_transaction_evidence(first["id"])[0]["id"] == uploaded["id"]
     repository.update_project(first["id"], {"status": "completed"}, expected_version=first["lock_version"], idempotency_key="canonical-evidence-complete-01", actor=ACTOR)
-    completed_upload = repository.upload_transaction_evidence(first["id"], ledger_source_key=source_key, mime_type="image/png", original_name="nota2.png", image_bytes=image + b"second", idempotency_key="canonical-evidence-upload-002", actor=ACTOR)
+    completed_upload = repository.replace_transaction_evidence(
+        uploaded["id"], mime_type="image/png", original_name="nota2.png",
+        image_bytes=image + b"second", reason="Ganti bukti setelah project selesai",
+        expected_version=uploaded["lock_version"],
+        idempotency_key="canonical-evidence-replace-001", actor=ACTOR,
+    )
     assert completed_upload["ledger_source_key"] == source_key
+    assert completed_upload["id"] != uploaded["id"]
 
 
 def test_canonical_project_income_reduces_contract_without_receipt_and_tracks_revisions(repository, dsn):
@@ -4061,7 +4067,7 @@ def test_transaction_evidence_rejects_cross_project_invalid_bytes_and_duplicate(
         original_name="first.jpg", image_bytes=image,
         idempotency_key="evidence-valid-image-0001", actor=ACTOR,
     )
-    with pytest.raises(ProjectDocumentConflict, match="identical evidence"):
+    with pytest.raises(ProjectDocumentConflict, match="already has evidence"):
         repository.upload_transaction_evidence(
             first_id, ledger_source_key=source_key, mime_type="image/jpeg",
             original_name="duplicate.jpg", image_bytes=image,
