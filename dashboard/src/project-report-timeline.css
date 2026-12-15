@@ -102,3 +102,27 @@
   .project-timeline-detail { margin-inline: 12px; padding: 16px; }
   .project-detail-dates, .project-detail-money { grid-template-columns: 1fr; }
 }
+
+.project-report-module .vertical-project-section > header .timeline-add-project {
+  display: inline-grid;
+  flex: 0 0 44px;
+  inline-size: 44px;
+  block-size: 44px;
+  place-items: center;
+  justify-self: end;
+  margin-inline-start: auto;
+  padding: 0;
+  border: 1px solid var(--report-line);
+  border-radius: 8px;
+  background: var(--report-sheet);
+  color: var(--report-ink);
+  cursor: pointer;
+}
+.project-report-module .vertical-project-section > header .timeline-add-project:hover {
+  border-color: var(--report-ink);
+  background: var(--report-paper);
+}
+.project-report-module .vertical-project-section > header .timeline-add-project:focus-visible {
+  outline: 2px solid var(--report-ink);
+  outline-offset: 2px;
+}
