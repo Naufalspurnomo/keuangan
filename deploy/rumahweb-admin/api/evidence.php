@@ -254,6 +254,78 @@ if ($action === 'upload') {
     ], $payload, false);
 }
 
+if ($action === 'replace') {
+    if (count($_GET) !== 2) {
+        ev_error(422, 'unsupported_fields', 'Evidence query fields are invalid.');
+    }
+    $evidence = ev_uuid($_GET['evidence_id'] ?? null);
+    if (array_keys($_POST) !== ['expected_version', 'reason'] || array_keys($_FILES) !== ['evidence']) {
+        ev_error(422, 'invalid_evidence_replace', 'Evidence replacement fields are invalid.');
+    }
+    $expected = (string) ($_POST['expected_version'] ?? '');
+    if (!preg_match('/^(?:0|[1-9][0-9]*)$/D', $expected) || (string) ((int) $expected) !== $expected) {
+        ev_error(422, 'expected_version_required', 'A non-negative integer expected_version is required.');
+    }
+    $reason = trim((string) ($_POST['reason'] ?? ''));
+    if ($reason === '' || strlen($reason) > 1000) {
+        ev_error(422, 'invalid_evidence_replace', 'A bounded replacement reason is required.');
+    }
+    $file = $_FILES['evidence'];
+    if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
+        || !is_uploaded_file((string) ($file['tmp_name'] ?? ''))
+        || (int) ($file['size'] ?? 0) < 1 || (int) $file['size'] > EV_MAX_IMAGE_BYTES) {
+        ev_error(413, 'request_too_large', 'Evidence image must be 1 byte to 5 MiB.');
+    }
+    $mime = (new finfo(FILEINFO_MIME_TYPE))->file((string) $file['tmp_name']);
+    if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
+        ev_error(415, 'invalid_evidence_image', 'Evidence must be JPEG, PNG, or WebP.');
+    }
+    $curlFile = new CURLFile((string) $file['tmp_name'], $mime, basename((string) $file['name']));
+    $payload = [
+        'expected_version' => $expected,
+        'reason' => $reason,
+        'evidence' => $curlFile,
+    ];
+    session_write_close();
+    ev_proxy('POST', $base . '/evidence/' . $evidence . '/replace', $token, [
+        'Accept: application/json',
+        'Idempotency-Key: ' . $key,
+        'If-Match: "' . $expected . '"',
+    ], $payload, false);
+}
+
+if ($action === 'remove') {
+    if (count($_GET) !== 2) {
+        ev_error(422, 'unsupported_fields', 'Evidence query fields are invalid.');
+    }
+    $evidence = ev_uuid($_GET['evidence_id'] ?? null);
+    $raw = file_get_contents('php://input', false, null, 0, 262145);
+    try {
+        $body = json_decode((string) $raw, true, 16, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
+    } catch (JsonException $exception) {
+        ev_error(422, 'invalid_json', 'Request body contains invalid JSON.');
+    }
+    if (!is_array($body) || array_is_list($body)
+        || array_diff(array_keys($body), ['expected_version', 'reason'])
+        || count($body) !== 2
+        || !is_int($body['expected_version'] ?? null)
+        || $body['expected_version'] < 0
+        || !is_string($body['reason'] ?? null)
+        || trim($body['reason']) === '' || strlen(trim($body['reason'])) > 1000) {
+        ev_error(422, 'invalid_evidence_remove', 'Evidence removal fields are invalid.');
+    }
+    $payload = json_encode([
+        'idempotency_key' => $key,
+        'expected_version' => $body['expected_version'],
+        'reason' => trim($body['reason']),
+    ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    session_write_close();
+    ev_proxy('POST', $base . '/evidence/' . $evidence . '/remove', $token, [
+        'Accept: application/json', 'Content-Type: application/json',
+        'Idempotency-Key: ' . $key, 'If-Match: "' . $body['expected_version'] . '"',
+    ], $payload, false);
+}
+
 if ($action === 'review') {
     if (count($_GET) !== 2) {
         ev_error(422, 'unsupported_fields', 'Evidence query fields are invalid.');

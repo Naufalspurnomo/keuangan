@@ -45,6 +45,35 @@ describe('projectEvidenceApi', () => {
     expect(request).toHaveBeenCalledTimes(1)
   })
 
+  it('replaces and removes evidence with an explicit reason and optimistic lock', async () => {
+    const keys = ['evidence-replace-key-0001', 'evidence-remove-key-0002']
+    const replacement = { ...item, original_name: 'bukti-baru.png' }
+    const request = vi.fn(async (url: string, init?: RequestInit) => {
+      const headers = new Headers(init?.headers)
+      expect(headers.get('If-Match')).toBe('"0"')
+      if (url.includes('action=replace')) {
+        expect(init?.body).toBeInstanceOf(FormData)
+        const body = init?.body as FormData
+        expect(body.get('expected_version')).toBe('0')
+        expect(body.get('reason')).toBe('Foto lebih jelas')
+        return response(replacement)
+      }
+      expect(url).toContain(`evidence_id=${evidenceId}`)
+      expect(JSON.parse(String(init?.body))).toEqual({
+        idempotency_key: 'evidence-remove-key-0002', expected_version: 0, reason: 'Bukti tidak relevan',
+      })
+      return response({ id: evidenceId, project_id: projectId, removed: true })
+    })
+    const api = createProjectEvidenceApi({ request: request as typeof fetch, keyFactory: () => keys.shift()! })
+    const file = new File([new Uint8Array([137, 80, 78, 71])], 'bukti-baru.png', { type: 'image/png' })
+
+    const next = await api.replace(item as never, file, 'Foto lebih jelas', session)
+    await api.remove(next, 'Bukti tidak relevan', session)
+
+    expect(next.original_name).toBe('bukti-baru.png')
+    expect(request).toHaveBeenCalledTimes(2)
+  })
+
   it('rejects unsupported or oversized files before network', async () => {
     const request = vi.fn()
     const api = createProjectEvidenceApi({ request: request as typeof fetch })

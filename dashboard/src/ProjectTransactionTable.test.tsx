@@ -22,15 +22,17 @@ describe('Project transaction evidence', () => {
     expect(screen.queryByLabelText(`Tambah bukti ${row.notes || row.id}`)).toBeNull()
   })
 
-  it('shows all evidence attached to a transaction', async () => {
+  it('shows one evidence slot when legacy duplicates exist', async () => {
     const workspace = seedFinanceWorkspace()
     const row = workspace.transactions.find((item) => item.project_id)!
     const project = workspace.projects.find((item) => item.id === row.project_id)!
     const items = ['nota-1.png', 'nota-2.png'].map((name, index) => ({ id: `evidence-${index}`, project_id: project.id, ledger_source_key: row.id, review_status: 'approved', original_name: name }))
     const evidence = { list: vi.fn(async () => items) } as unknown as ProjectEvidenceApi
     render(<ProjectTransactionTable project={project} rows={[row]} projects={[project]} evidenceApi={evidence} session={{} as ProjectDocumentSession} canWriteEvidence={false} />)
-    expect(await screen.findByRole('button', { name: 'Lihat bukti nota-1.png' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Lihat bukti nota-2.png' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Lihat bukti' })).toBeInTheDocument()
+    expect(screen.getByText('2 file tercatat; bukti terbaru ditampilkan')).toBeInTheDocument()
+    expect(screen.queryByText('Disetujui')).toBeNull()
+    expect(screen.queryByText('Review bukti')).toBeNull()
   })
 
   it('uploads against the root and fails closed if a canonical root is missing', async () => {
@@ -89,25 +91,7 @@ describe('Project transaction evidence', () => {
     expect(screen.queryByText('Bukan biaya')).toBeNull()
   })
 
-  it('requires a reason in the dashboard dialog before rejecting evidence', async () => {
-    const workspace = seedFinanceWorkspace()
-    const row = workspace.transactions.find((item) => item.project_id)!
-    const project = workspace.projects.find((item) => item.id === row.project_id)!
-    const item = { id: 'evidence-1', project_id: project.id, ledger_source_key: row.id, review_status: 'pending' }
-    const evidence = { list: vi.fn(async () => [item]), review: vi.fn(async () => item) } as unknown as ProjectEvidenceApi
-    const session = { csrfToken: 'local', capabilities: { documentWrites: true } } as ProjectDocumentSession
-    render(<ProjectTransactionTable project={project} rows={[row]} projects={[project]} evidenceApi={evidence} session={session} onEdit={vi.fn()} onDelete={vi.fn()} />)
-    fireEvent.click(await screen.findByText('Review bukti'))
-    fireEvent.click(screen.getByRole('button', { name: 'Tolak' }))
-    const dialog = screen.getByRole('dialog', { name: 'Tolak bukti' })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Tolak bukti' }))
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('Alasan penolakan wajib diisi')
-    expect(evidence.review).not.toHaveBeenCalled()
-    fireEvent.change(within(dialog).getByLabelText('Alasan penolakan'), { target: { value: 'Nominal tidak terbaca' } })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Tolak bukti' }))
-    await waitFor(() => expect(evidence.review).toHaveBeenCalledWith(item, 'rejected', 'Nominal tidak terbaca', session))
-  })
-  it('uploads evidence on the matching transaction and shows its review state', async () => {
+  it('uploads evidence on the matching transaction without an approval state', async () => {
     const workspace = seedFinanceWorkspace()
     const row = workspace.transactions.find((item) => item.project_id)!
     const project = workspace.projects.find((item) => item.id === row.project_id)!
@@ -119,7 +103,8 @@ describe('Project transaction evidence', () => {
     const file = new File(['test'], 'nota.png', { type: 'image/png' })
     fireEvent.change(input, { target: { files: [file] } })
     await waitFor(() => expect(evidence.upload).toHaveBeenCalledWith(project.id, row.id, file, session))
-    expect(await screen.findByText('Menunggu review')).toBeTruthy()
+    expect(screen.queryByText('Menunggu review')).toBeNull()
+    expect(screen.queryByText('Disetujui')).toBeNull()
     expect(screen.getByRole('button', { name: 'Lihat bukti' })).toBeTruthy()
   })
   it('does not offer uploads when the existing evidence list is unavailable', async () => {

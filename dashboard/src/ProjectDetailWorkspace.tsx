@@ -153,12 +153,17 @@ export default function ProjectDetailWorkspace({
     </header>
 
     <section className="project-status-control" aria-label="Status Project">
-      <div><small>STATUS PROJECT</small><span className={`status-chip ${project.status}`}>{projectStatusLabel(project.status)}</span></div>
-      {capabilities.projectWrites ? <div className="project-lifecycle-actions">
-        {project.status === 'active' && <button type="button" className="secondary-button" disabled={busy} onClick={() => onStatusChange?.('completed')} {...actionProps('projects.status-change')}><CheckCircle2 size={16} /> Selesaikan Project</button>}
-        {(project.status === 'completed' || project.status === 'cancelled') && <button type="button" className="secondary-button" disabled={busy} onClick={() => onStatusChange?.('active')} {...actionProps('projects.status-change')}><RotateCcw size={16} /> Aktifkan Project</button>}
-        {project.status === 'active' && <button type="button" className="secondary-button danger" disabled={busy} onClick={() => setConfirmCancel(true)} {...actionProps('projects.status-change')}><Ban size={16} /> Batalkan Project</button>}
-        {capabilities.hardDelete && <button type="button" className="secondary-button danger" disabled={busy} onClick={onDelete} {...actionProps('projects.delete')}><Trash2 size={16} /> Hapus Project permanen</button>}
+      <div className="project-status-copy"><small>STATUS PROJECT</small><span className={`status-chip ${project.status}`}>{projectStatusLabel(project.status)}</span><p>{project.status === 'active' ? 'Project sedang berjalan dan transaksi dapat dicatat.' : project.status === 'completed' ? 'Project telah selesai. Transaksi susulan tetap dapat dicatat secara realtime.' : 'Project dibatalkan. Aktifkan kembali sebelum mencatat transaksi.'}</p></div>
+      {capabilities.projectWrites ? <div className="project-status-actions">
+        {project.status === 'active' && <button type="button" className="primary-button" disabled={busy} onClick={() => onStatusChange?.('completed')} {...actionProps('projects.status-change')}><CheckCircle2 size={16} /> Selesaikan Project</button>}
+        {(project.status === 'completed' || project.status === 'cancelled') && <button type="button" className="primary-button" disabled={busy} onClick={() => onStatusChange?.('active')} {...actionProps('projects.status-change')}><RotateCcw size={16} /> Aktifkan Project</button>}
+        {(project.status === 'active' || capabilities.hardDelete) && <details className="project-danger-actions">
+          <summary>Tindakan berisiko</summary>
+          <div>
+            {project.status === 'active' && <button type="button" className="secondary-button danger" disabled={busy} onClick={() => setConfirmCancel(true)} {...actionProps('projects.status-change')}><Ban size={16} /> Batalkan Project</button>}
+            {capabilities.hardDelete && <button type="button" className="secondary-button danger" disabled={busy} onClick={onDelete} {...actionProps('projects.delete')}><Trash2 size={16} /> Hapus Project permanen</button>}
+          </div>
+        </details>}
       </div> : <p className="write-disabled-note">Perubahan Project belum diaktifkan.</p>}
     </section>
 

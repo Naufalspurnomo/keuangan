@@ -942,6 +942,7 @@ def ensure_project_document_schema(dsn: str | None = None) -> dict[str, bool]:
         "033_project_referral_name.sql",
         "034_project_ideal_targets.sql",
         "000_project_expense_classification.sql",
+        "000_project_transaction_evidence_lifecycle.sql",
     ]
     # Migration 031 is a numbered contract migration owned by the canonical
     # ledger runner. Startup only verifies its constraint when the feature flag
@@ -2882,8 +2883,22 @@ class ProjectDocumentRepository:
                         SELECT id, project_id, ledger_source_key, mime_type, byte_size, sha256,
                                original_name, review_status, review_note, reviewed_by, reviewed_at,
                                created_by, created_at, lock_version
-                        FROM project_transaction_evidence
-                        WHERE project_id = %s
+                        FROM (
+                            SELECT DISTINCT ON (e.ledger_source_key)
+                                   e.id, e.project_id, e.ledger_source_key, e.mime_type,
+                                   e.byte_size, e.sha256, e.original_name, e.review_status,
+                                   e.review_note, e.reviewed_by, e.reviewed_at, e.created_by,
+                                   e.created_at, e.lock_version
+                            FROM project_transaction_evidence e
+                            WHERE e.project_id = %s
+                              AND NOT EXISTS (
+                                  SELECT 1
+                                  FROM project_transaction_evidence_events lifecycle
+                                  WHERE lifecycle.evidence_id = e.id
+                                    AND lifecycle.event_type IN ('evidence.replaced', 'evidence.removed')
+                              )
+                            ORDER BY e.ledger_source_key, e.created_at DESC, e.id DESC
+                        ) active_evidence
                         ORDER BY created_at DESC, id DESC
                         """,
                         (project_id,),
@@ -2991,6 +3006,25 @@ class ProjectDocumentRepository:
                             raise ProjectDocumentConflict("evidence transaction does not match canonical project")
                     cursor.execute(
                         """
+                        SELECT 1
+                        FROM project_transaction_evidence e
+                        WHERE e.project_id = %s AND e.ledger_source_key = %s
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM project_transaction_evidence_events lifecycle
+                              WHERE lifecycle.evidence_id = e.id
+                                AND lifecycle.event_type IN ('evidence.replaced', 'evidence.removed')
+                          )
+                        LIMIT 1
+                        """,
+                        (project_id, source_key),
+                    )
+                    if cursor.fetchone() is not None:
+                        raise ProjectDocumentConflict(
+                            "transaction already has evidence; replace it from transaction correction"
+                        )
+                    cursor.execute(
+                        """
                         INSERT INTO project_transaction_evidence (
                             id, project_id, ledger_source_key, mime_type, byte_size, sha256,
                             original_name, image_bytes, created_by
@@ -3019,6 +3053,213 @@ class ProjectDocumentRepository:
         except Exception as exc:
             if "uq_project_transaction_evidence_content" in str(exc):
                 raise ProjectDocumentConflict("identical evidence already exists") from exc
+            raise ProjectDocumentUnavailable(
+                f"Project evidence database unavailable: {type(exc).__name__}"
+            ) from exc
+
+    def replace_transaction_evidence(
+        self,
+        evidence_id: str,
+        *,
+        mime_type: str,
+        original_name: str,
+        image_bytes: bytes,
+        reason: str,
+        expected_version: int,
+        idempotency_key: str,
+        actor: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        name = str(original_name or "").strip()
+        note = str(reason or "").strip()
+        if not name or len(name) > 255 or not note or len(note) > 1000:
+            raise ValueError("invalid evidence replacement details")
+        if type(expected_version) is not int or expected_version < 0:
+            raise ValueError("invalid evidence version")
+        if mime_type not in {"image/jpeg", "image/png", "image/webp"}:
+            raise ValueError("invalid evidence image")
+        if not isinstance(image_bytes, bytes) or not 0 < len(image_bytes) <= 5 * 1024 * 1024:
+            raise ValueError("invalid evidence size")
+        magic_ok = (
+            (mime_type == "image/jpeg" and image_bytes.startswith(b"\xff\xd8\xff"))
+            or (mime_type == "image/png" and image_bytes.startswith(b"\x89PNG\r\n\x1a\n"))
+            or (
+                mime_type == "image/webp" and len(image_bytes) >= 12
+                and image_bytes.startswith(b"RIFF") and image_bytes[8:12] == b"WEBP"
+            )
+        )
+        if not magic_ok:
+            raise ValueError("invalid evidence image")
+        digest = hashlib.sha256(image_bytes).hexdigest()
+        request = {
+            "evidence_id": evidence_id,
+            "mime_type": mime_type,
+            "original_name": name,
+            "byte_size": len(image_bytes),
+            "sha256": digest,
+            "reason": note,
+            "expected_version": expected_version,
+        }
+        actor_json, _ = _actor(actor)
+        replacement_id = str(uuid.uuid4())
+        try:
+            with self._connect() as connection:
+                with connection.cursor() as cursor:
+                    key_hash, _, replay = self._claim(
+                        cursor, "evidence.replace", idempotency_key, request
+                    )
+                    if replay is not None:
+                        return replay
+                    cursor.execute(
+                        """
+                        SELECT e.project_id, e.ledger_source_key, e.lock_version
+                        FROM project_transaction_evidence e
+                        WHERE e.id = %s AND e.lock_version = %s
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM project_transaction_evidence_events lifecycle
+                              WHERE lifecycle.evidence_id = e.id
+                                AND lifecycle.event_type IN ('evidence.replaced', 'evidence.removed')
+                          )
+                        FOR UPDATE
+                        """,
+                        (evidence_id, expected_version),
+                    )
+                    source = cursor.fetchone()
+                    if source is None:
+                        cursor.execute(
+                            "SELECT 1 FROM project_transaction_evidence WHERE id = %s",
+                            (evidence_id,),
+                        )
+                        if cursor.fetchone() is None:
+                            raise ProjectDocumentNotFound("evidence not found")
+                        raise ProjectDocumentConflict("evidence changed; reload before replacing")
+                    project_id, source_key, _lock_version = source
+                    cursor.execute(
+                        "SELECT status FROM projects WHERE id = %s FOR SHARE",
+                        (project_id,),
+                    )
+                    project = cursor.fetchone()
+                    if not project or str(project[0]) not in {"active", "completed"}:
+                        raise ProjectDocumentConflict("evidence project must be active or completed")
+                    cursor.execute(
+                        """
+                        INSERT INTO project_transaction_evidence (
+                            id, project_id, ledger_source_key, mime_type, byte_size, sha256,
+                            original_name, image_bytes, created_by
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+                        RETURNING id, project_id, ledger_source_key, mime_type, byte_size, sha256,
+                                  original_name, review_status, review_note, reviewed_by, reviewed_at,
+                                  created_by, created_at, lock_version
+                        """,
+                        (
+                            replacement_id, project_id, source_key, mime_type, len(image_bytes),
+                            digest, name, image_bytes, actor_json,
+                        ),
+                    )
+                    result = self._evidence_metadata(cursor.fetchone()) or {}
+                    cursor.execute(
+                        """
+                        INSERT INTO project_transaction_evidence_events (
+                            evidence_id, event_type, actor, data
+                        ) VALUES (%s, 'evidence.replaced', %s::jsonb, %s::jsonb)
+                        """,
+                        (
+                            evidence_id, actor_json,
+                            json.dumps({
+                                "replacement_id": replacement_id,
+                                "sha256": digest,
+                                "byte_size": len(image_bytes),
+                                "reason": note,
+                            }),
+                        ),
+                    )
+                    cursor.execute(
+                        """
+                        INSERT INTO project_transaction_evidence_events (
+                            evidence_id, event_type, actor, data
+                        ) VALUES (%s, 'evidence.uploaded', %s::jsonb, %s::jsonb)
+                        """,
+                        (replacement_id, actor_json, json.dumps({"sha256": digest, "byte_size": len(image_bytes), "replaces": evidence_id})),
+                    )
+                    return self._complete(cursor, key_hash, result)
+        except (ProjectDocumentError, ValueError, TypeError):
+            raise
+        except Exception as exc:
+            if "uq_project_transaction_evidence_content" in str(exc):
+                raise ProjectDocumentConflict("identical evidence already exists") from exc
+            raise ProjectDocumentUnavailable(
+                f"Project evidence database unavailable: {type(exc).__name__}"
+            ) from exc
+
+    def remove_transaction_evidence(
+        self,
+        evidence_id: str,
+        *,
+        reason: str,
+        expected_version: int,
+        idempotency_key: str,
+        actor: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        note = str(reason or "").strip()
+        if not note or len(note) > 1000:
+            raise ValueError("evidence removal reason is required")
+        if type(expected_version) is not int or expected_version < 0:
+            raise ValueError("invalid evidence version")
+        request = {
+            "evidence_id": evidence_id,
+            "reason": note,
+            "expected_version": expected_version,
+        }
+        actor_json, _ = _actor(actor)
+        try:
+            with self._connect() as connection:
+                with connection.cursor() as cursor:
+                    key_hash, _, replay = self._claim(
+                        cursor, "evidence.remove", idempotency_key, request
+                    )
+                    if replay is not None:
+                        return replay
+                    cursor.execute(
+                        """
+                        SELECT e.project_id
+                        FROM project_transaction_evidence e
+                        WHERE e.id = %s AND e.lock_version = %s
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM project_transaction_evidence_events lifecycle
+                              WHERE lifecycle.evidence_id = e.id
+                                AND lifecycle.event_type IN ('evidence.replaced', 'evidence.removed')
+                          )
+                        FOR UPDATE
+                        """,
+                        (evidence_id, expected_version),
+                    )
+                    current = cursor.fetchone()
+                    if current is None:
+                        cursor.execute(
+                            "SELECT 1 FROM project_transaction_evidence WHERE id = %s",
+                            (evidence_id,),
+                        )
+                        if cursor.fetchone() is None:
+                            raise ProjectDocumentNotFound("evidence not found")
+                        raise ProjectDocumentConflict("evidence changed; reload before removing")
+                    cursor.execute(
+                        """
+                        INSERT INTO project_transaction_evidence_events (
+                            evidence_id, event_type, actor, data
+                        ) VALUES (%s, 'evidence.removed', %s::jsonb, %s::jsonb)
+                        """,
+                        (evidence_id, actor_json, json.dumps({"reason": note})),
+                    )
+                    result = {
+                        "id": evidence_id,
+                        "project_id": str(current[0]),
+                        "removed": True,
+                    }
+                    return self._complete(cursor, key_hash, result)
+        except (ProjectDocumentError, ValueError, TypeError):
+            raise
+        except Exception as exc:
             raise ProjectDocumentUnavailable(
                 f"Project evidence database unavailable: {type(exc).__name__}"
             ) from exc
@@ -3057,6 +3298,12 @@ class ProjectDocumentRepository:
                         SET review_status = %s, review_note = %s, reviewed_by = %s::jsonb,
                             reviewed_at = NOW(), lock_version = lock_version + 1
                         WHERE id = %s AND lock_version = %s AND review_status = 'pending'
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM project_transaction_evidence_events lifecycle
+                              WHERE lifecycle.evidence_id = project_transaction_evidence.id
+                                AND lifecycle.event_type IN ('evidence.replaced', 'evidence.removed')
+                          )
                         RETURNING id, project_id, ledger_source_key, mime_type, byte_size, sha256,
                                   original_name, review_status, review_note, reviewed_by, reviewed_at,
                                   created_by, created_at, lock_version
@@ -3094,7 +3341,14 @@ class ProjectDocumentRepository:
                     cursor.execute(
                         """
                         SELECT mime_type, byte_size, sha256, original_name, image_bytes
-                        FROM project_transaction_evidence WHERE id = %s
+                        FROM project_transaction_evidence e
+                        WHERE e.id = %s
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM project_transaction_evidence_events lifecycle
+                              WHERE lifecycle.evidence_id = e.id
+                                AND lifecycle.event_type IN ('evidence.replaced', 'evidence.removed')
+                          )
                         """,
                         (evidence_id,),
                     )

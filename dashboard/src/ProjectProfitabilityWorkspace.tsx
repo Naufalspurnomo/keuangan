@@ -1,10 +1,10 @@
-import { Eye, RefreshCw, ScanLine, ShieldCheck, Upload } from 'lucide-react'
+import { Eye, RefreshCw, ScanLine, ShieldCheck } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
 import { projectProfitAndLoss, transactionTotal, type FinanceProject, type FinanceTransaction } from './financeWorkspace'
 import { paymentSummaryErrorMessage, type ExpenseClassification, type ProjectDocumentApi, type ProjectDocumentSession } from './projectDocumentApi'
-import { createProjectEvidenceApi, type ProjectEvidenceApi, type ProjectTransactionEvidence } from './projectEvidenceApi'
+import { createProjectEvidenceApi, projectTransactionEvidenceKey, type ProjectEvidenceApi, type ProjectTransactionEvidence } from './projectEvidenceApi'
 import type { ProjectPaymentSummary } from './projectDocuments'
 import { visibleProjectStatus } from './projectStatus'
 import { useNotification } from './Notifications'
@@ -122,39 +122,6 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
 
   useEffect(() => { void loadEvidence() }, [loadEvidence])
 
-  const uploadEvidence = async (row: FinanceTransaction, file: File | undefined) => {
-    if (!file || !session) return
-    setEvidenceBusy(row.id)
-    setEvidenceError('')
-    try {
-      await evidenceApi.upload(project.id, row.id, file, session)
-      notify('Bukti berhasil diunggah.', 'success')
-      await loadEvidence()
-    } catch (uploadError) {
-      setEvidenceError(uploadError instanceof Error ? uploadError.message : 'Bukti gagal diunggah.')
-    } finally {
-      setEvidenceBusy('')
-    }
-  }
-
-  const reviewEvidence = async (item: ProjectTransactionEvidence, status: 'approved' | 'rejected') => {
-    if (!session) return
-    const note = status === 'rejected' ? window.prompt('Alasan penolakan bukti:') : ''
-    if (note === null || (status === 'rejected' && !note.trim())) return
-    if (!window.confirm(status === 'approved' ? 'Setujui bukti ini?' : 'Tolak bukti ini?')) return
-    setEvidenceBusy(item.id)
-    setEvidenceError('')
-    try {
-      await evidenceApi.review(item, status, note, session)
-      notify(status === 'approved' ? 'Bukti disetujui.' : 'Bukti ditolak.', 'success')
-      await loadEvidence()
-    } catch (reviewError) {
-      setEvidenceError(reviewError instanceof Error ? reviewError.message : 'Review bukti gagal.')
-    } finally {
-      setEvidenceBusy('')
-    }
-  }
-
   const openEvidence = async (item: ProjectTransactionEvidence) => {
     setEvidenceBusy(item.id)
     setEvidenceError('')
@@ -254,23 +221,19 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
       </section>
     </div>
     <section className="project-evidence-list" aria-label="Bukti transaksi Project">
-      <header><div><ShieldCheck size={17} /><strong>Bukti transaksi</strong></div><span>File privat · review manual</span></header>
+      <header><div><ShieldCheck size={17} /><strong>Bukti transaksi</strong></div><span>File privat · dikelola admin</span></header>
       {evidenceError && <p role="alert" className="document-state-alert">{evidenceError}</p>}
       {!filteredRows.length && <p>Tidak ada transaksi untuk periode ini.</p>}
       {(showAllRows ? filteredRows : filteredRows.slice(0, 5)).map((row) => {
-        const item = evidenceBySource.get(row.id)
+        const item = evidenceBySource.get(projectTransactionEvidenceKey(row) ?? row.id)
         return <article key={row.id}>
           <ScanLine size={16} />
-          <div><strong>{row.notes || row.category || 'Transaksi Project'}</strong><span>{evidenceLabel(row)}{row.recorded_by ? ` · ${row.recorded_by}` : ''}</span>{item && <span>SHA-256 {item.sha256.slice(0, 12)}… · {item.review_status === 'pending' ? 'Menunggu review' : item.review_status === 'approved' ? 'Disetujui' : 'Ditolak'}</span>}{localReview && row.direction === 'expense' && <div className="local-expense-review" role="group" aria-label={`Peninjauan pengeluaran ${row.notes}`}><span>Peninjauan lokal · tidak mengubah perhitungan</span>{(['project_cost', 'non_cost'] as const).map((kind) => <button key={kind} type="button" disabled={classifying === row.id} aria-pressed={classifications?.some((entry) => entry.source_key === row.id && entry.classification === kind && entry.amount === row.amount && entry.date === row.date && entry.description === row.notes && entry.category === (row.category ?? null)) ?? false} onClick={() => void classify(row, kind)}>{kind === 'project_cost' ? 'Biaya Project' : 'Bukan biaya'}</button>)}</div>}</div>
+          <div><strong>{row.notes || row.category || 'Transaksi Project'}</strong><span>{evidenceLabel(row)}{row.recorded_by ? ` · ${row.recorded_by}` : ''}</span>{item && <span>SHA-256 {item.sha256.slice(0, 12)}…</span>}{localReview && row.direction === 'expense' && <div className="local-expense-review" role="group" aria-label={`Peninjauan pengeluaran ${row.notes}`}><span>Peninjauan lokal · tidak mengubah perhitungan</span>{(['project_cost', 'non_cost'] as const).map((kind) => <button key={kind} type="button" disabled={classifying === row.id} aria-pressed={classifications?.some((entry) => entry.source_key === row.id && entry.classification === kind && entry.amount === row.amount && entry.date === row.date && entry.description === row.notes && entry.category === (row.category ?? null)) ?? false} onClick={() => void classify(row, kind)}>{kind === 'project_cost' ? 'Biaya Project' : 'Bukan biaya'}</button>)}</div>}</div>
           <b className={row.direction === 'income' ? 'positive' : 'negative'}>{row.direction === 'income' ? '+' : '−'}{IDR.format(row.amount)}</b>
           <div className="project-evidence-actions">
             {item ? <>
               <button type="button" className="secondary-button" disabled={evidenceBusy === item.id} onClick={() => void openEvidence(item)}><Eye size={14} /> Buka</button>
-              {item.review_status === 'pending' && session?.capabilities.documentWrites && <>
-                <button type="button" className="secondary-button" disabled={evidenceBusy === item.id} onClick={() => void reviewEvidence(item, 'approved')}>Setujui</button>
-                <button type="button" className="danger-button" disabled={evidenceBusy === item.id} onClick={() => void reviewEvidence(item, 'rejected')}>Tolak</button>
-              </>}
-            </> : session?.capabilities.documentWrites ? <label className="secondary-button evidence-upload"><Upload size={14} /> {evidenceBusy === row.id ? 'Mengunggah…' : 'Unggah bukti'}<input aria-label={`Unggah bukti ${row.notes || row.id}`} type="file" accept="image/jpeg,image/png,image/webp" disabled={evidenceBusy === row.id} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void uploadEvidence(row, file) }} /></label> : <span>Belum ada file bukti</span>}
+            </> : <span>Belum ada bukti · buka Edit transaksi untuk menambahkannya</span>}
           </div>
         </article>
       })}

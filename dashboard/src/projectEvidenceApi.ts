@@ -1,4 +1,5 @@
 import type { ProjectDocumentSession } from './projectDocumentApi'
+import type { FinanceTransaction } from './financeWorkspace'
 
 export const EVIDENCE_ENDPOINT = '/admin/api/evidence.php'
 
@@ -15,6 +16,11 @@ export interface ProjectTransactionEvidence {
   reviewed_at: string | null
   created_at: string
   lock_version: number
+}
+
+export function projectTransactionEvidenceKey(row: FinanceTransaction): string | null {
+  if (row.canonical_transaction_root_id) return `canonical:${row.canonical_transaction_root_id.toLowerCase()}`
+  return row.canonical_transaction_id ? null : row.id
 }
 
 interface EvidenceApiOptions {
@@ -38,6 +44,12 @@ function key() {
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Respons bukti tidak valid.')
   return value as Record<string, unknown>
+}
+
+function validateImage(file: File) {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size < 1 || file.size > 5 * 1024 * 1024) {
+    throw new Error('Bukti wajib JPEG, PNG, atau WebP maksimal 5 MiB.')
+  }
 }
 
 function normalize(value: unknown): ProjectTransactionEvidence {
@@ -86,7 +98,7 @@ export function createProjectEvidenceApi(options: EvidenceApiOptions = {}) {
       return data.items.map(normalize)
     },
     async upload(projectId: string, ledgerSourceKey: string, file: File, session: ProjectDocumentSession) {
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size < 1 || file.size > 5 * 1024 * 1024) throw new Error('Bukti wajib JPEG, PNG, atau WebP maksimal 5 MiB.')
+      validateImage(file)
       const { idempotencyKey, csrf } = sessionHeaders(session)
       const body = new FormData()
       body.set('ledger_source_key', ledgerSourceKey)
@@ -96,6 +108,38 @@ export function createProjectEvidenceApi(options: EvidenceApiOptions = {}) {
         headers: { Accept: 'application/json', 'X-CSRF-Token': csrf, 'Idempotency-Key': idempotencyKey }, body,
       })
       return normalize(await jsonResponse(response))
+    },
+    async replace(evidence: ProjectTransactionEvidence, file: File, reason: string, session: ProjectDocumentSession) {
+      validateImage(file)
+      const cleanReason = reason.trim()
+      if (!cleanReason || cleanReason.length > 1000) throw new Error('Alasan perubahan bukti wajib diisi.')
+      const { idempotencyKey, csrf } = sessionHeaders(session)
+      const body = new FormData()
+      body.set('expected_version', String(evidence.lock_version))
+      body.set('reason', cleanReason)
+      body.set('evidence', file)
+      const response = await request(`${endpoint}?action=replace&evidence_id=${encodeURIComponent(uuid(evidence.id))}`, {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+        headers: {
+          Accept: 'application/json', 'X-CSRF-Token': csrf,
+          'Idempotency-Key': idempotencyKey, 'If-Match': `"${evidence.lock_version}"`,
+        }, body,
+      })
+      return normalize(await jsonResponse(response))
+    },
+    async remove(evidence: ProjectTransactionEvidence, reason: string, session: ProjectDocumentSession) {
+      const cleanReason = reason.trim()
+      if (!cleanReason || cleanReason.length > 1000) throw new Error('Alasan penghapusan bukti wajib diisi.')
+      const { idempotencyKey, csrf } = sessionHeaders(session)
+      const response = await request(`${endpoint}?action=remove&evidence_id=${encodeURIComponent(uuid(evidence.id))}`, {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+        headers: {
+          Accept: 'application/json', 'Content-Type': 'application/json',
+          'X-CSRF-Token': csrf, 'Idempotency-Key': idempotencyKey,
+          'If-Match': `"${evidence.lock_version}"`,
+        }, body: JSON.stringify({ idempotency_key: idempotencyKey, expected_version: evidence.lock_version, reason: cleanReason }),
+      })
+      await jsonResponse(response)
     },
     async review(evidence: ProjectTransactionEvidence, status: 'approved' | 'rejected', note: string, session: ProjectDocumentSession) {
       const { idempotencyKey, csrf } = sessionHeaders(session)

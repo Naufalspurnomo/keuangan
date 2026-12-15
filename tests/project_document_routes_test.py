@@ -22,6 +22,7 @@ IDEMPOTENCY_KEY = "project-document-test-0001"
 PROJECT_ID = "11111111-1111-4111-8111-111111111111"
 DOCUMENT_ID = "22222222-2222-4222-8222-222222222222"
 EVIDENCE_ID = "44444444-4444-4444-8444-444444444444"
+REPLACED_EVIDENCE_ID = "55555555-5555-4555-8555-555555555555"
 
 
 class FakeDashboardRepository:
@@ -228,6 +229,24 @@ class FakeProjectDocumentRepository:
         self._raise()
         self.calls.append(("review_transaction_evidence", evidence_id, kwargs))
         return {**self.list_transaction_evidence(PROJECT_ID)[0], "review_status": kwargs["status"], "review_note": kwargs["note"], "lock_version": kwargs["expected_version"] + 1}
+
+    def replace_transaction_evidence(self, evidence_id, **kwargs):
+        self._raise()
+        self.calls.append(("replace_transaction_evidence", evidence_id, kwargs))
+        current = self.list_transaction_evidence(PROJECT_ID)[0]
+        return {
+            **current,
+            "id": REPLACED_EVIDENCE_ID,
+            "sha256": hashlib.sha256(kwargs["image_bytes"]).hexdigest(),
+            "byte_size": len(kwargs["image_bytes"]),
+            "original_name": kwargs["original_name"],
+            "lock_version": 0,
+        }
+
+    def remove_transaction_evidence(self, evidence_id, **kwargs):
+        self._raise()
+        self.calls.append(("remove_transaction_evidence", evidence_id, kwargs))
+        return {"id": evidence_id, "project_id": PROJECT_ID, "removed": True}
 
     def get_transaction_evidence_bytes(self, evidence_id):
         self._raise()
@@ -740,6 +759,68 @@ class ProjectDocumentRouteTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 415)
         self.assertFalse(any(call[0] == "upload_transaction_evidence" for call in repository.calls))
+
+    def test_evidence_replace_and_remove_are_owner_scoped_and_reasoned(self):
+        app, repository = self.make_app(enabled=True)
+        client = app.test_client()
+        self.login(client)
+        image = b"\x89PNG\r\n\x1a\nreplacement"
+
+        replaced = client.post(
+            f"/api/dashboard/v1/evidence/{EVIDENCE_ID}/replace",
+            data={
+                "expected_version": "0",
+                "reason": "Foto lebih jelas",
+                "evidence": (io.BytesIO(image), "bukti-baru.png", "image/png"),
+            },
+            headers={
+                "X-CSRF-Token": CSRF_TOKEN,
+                "Idempotency-Key": IDEMPOTENCY_KEY,
+                "If-Match": '"0"',
+            },
+        )
+        self.assertEqual(replaced.status_code, 200, replaced.get_data(as_text=True))
+        self.assertEqual(self.envelope(replaced)["data"]["id"], REPLACED_EVIDENCE_ID)
+        replace_call = next(call for call in repository.calls if call[0] == "replace_transaction_evidence")
+        self.assertEqual(replace_call[1], EVIDENCE_ID)
+        self.assertEqual(replace_call[2]["reason"], "Foto lebih jelas")
+        self.assertEqual(replace_call[2]["expected_version"], 0)
+        self.assertEqual(replace_call[2]["image_bytes"], image)
+
+        removed = client.post(
+            f"/api/dashboard/v1/evidence/{EVIDENCE_ID}/remove",
+            headers=self.write_headers(version='"0"'),
+            json={
+                "idempotency_key": IDEMPOTENCY_KEY,
+                "expected_version": 0,
+                "reason": "Bukti salah transaksi",
+            },
+        )
+        self.assertEqual(removed.status_code, 200, removed.get_data(as_text=True))
+        self.assertEqual(self.envelope(removed)["data"], {"id": EVIDENCE_ID, "project_id": PROJECT_ID, "removed": True})
+        remove_call = next(call for call in repository.calls if call[0] == "remove_transaction_evidence")
+        self.assertEqual(remove_call[1], EVIDENCE_ID)
+        self.assertEqual(remove_call[2]["reason"], "Bukti salah transaksi")
+
+    def test_evidence_replace_rejects_invalid_signature_before_repository(self):
+        app, repository = self.make_app(enabled=True)
+        client = app.test_client()
+        self.login(client)
+        response = client.post(
+            f"/api/dashboard/v1/evidence/{EVIDENCE_ID}/replace",
+            data={
+                "expected_version": "0",
+                "reason": "Foto lebih jelas",
+                "evidence": (io.BytesIO(b"not-an-image"), "bukti.png", "image/png"),
+            },
+            headers={
+                "X-CSRF-Token": CSRF_TOKEN,
+                "Idempotency-Key": IDEMPOTENCY_KEY,
+                "If-Match": '"0"',
+            },
+        )
+        self.assertEqual(response.status_code, 415)
+        self.assertFalse(any(call[0] == "replace_transaction_evidence" for call in repository.calls))
 
     def test_quotation_routes_preserve_version_and_apply_to_sales_order(self):
         app, repository = self.make_app(enabled=True)

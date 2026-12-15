@@ -547,6 +547,67 @@ def create_project_document_blueprint(repository: Any) -> Blueprint:
         )
         return _response(result, 201)
 
+    @blueprint.post("/evidence/<uuid:evidence_id>/replace")
+    @owner_required
+    def replace_transaction_evidence(evidence_id: UUID):
+        if not current_app.config.get("PROJECT_DOCUMENT_WRITES_ENABLED", False):
+            raise RequestContractError(
+                "project_document_writes_disabled", "Project and document writes are disabled", 503
+            )
+        if not write_csrf_valid():
+            raise RequestContractError("csrf_validation_failed", "CSRF validation failed", 403)
+        content_length = request.content_length
+        if content_length is not None and content_length > MAX_EVIDENCE_BYTES + 96 * 1024:
+            raise RequestContractError("request_too_large", "Evidence image is too large", 413)
+        key = str(request.headers.get("Idempotency-Key") or "")
+        if not _IDEMPOTENCY_KEY.fullmatch(key):
+            raise RequestContractError("invalid_idempotency_key", "Idempotency-Key header is invalid")
+        if set(request.form) != {"expected_version", "reason"} or set(request.files) != {"evidence"}:
+            raise RequestContractError("invalid_evidence_replace", "Evidence replacement fields are invalid")
+        expected_raw = str(request.form.get("expected_version") or "")
+        if not re.fullmatch(r"0|[1-9][0-9]*", expected_raw):
+            raise RequestContractError("expected_version_required", "A non-negative integer expected_version is required")
+        expected_version = int(expected_raw)
+        if str(request.headers.get("If-Match") or "").strip() != f'"{expected_version}"':
+            raise RequestContractError("if_match_failed", "If-Match must match expected_version", 412)
+        reason = str(request.form.get("reason") or "").strip()
+        if not reason or len(reason) > 1000:
+            raise RequestContractError("invalid_evidence_replace", "A bounded replacement reason is required")
+        upload = request.files["evidence"]
+        raw = upload.stream.read(MAX_EVIDENCE_BYTES + 1)
+        if not raw or len(raw) > MAX_EVIDENCE_BYTES:
+            raise RequestContractError("request_too_large", "Evidence image must be 1 byte to 5 MiB", 413)
+        mime_type = str(upload.mimetype or "").casefold()
+        magic_ok = (
+            (mime_type == "image/jpeg" and raw.startswith(b"\xff\xd8\xff"))
+            or (mime_type == "image/png" and raw.startswith(b"\x89PNG\r\n\x1a\n"))
+            or (mime_type == "image/webp" and len(raw) >= 12 and raw.startswith(b"RIFF") and raw[8:12] == b"WEBP")
+        )
+        if mime_type not in _EVIDENCE_MIME_TYPES or not magic_ok:
+            raise RequestContractError("invalid_evidence_image", "Evidence must be a valid JPEG, PNG, or WebP", 415)
+        original_name = str(upload.filename or "evidence").replace("\\", "/").rsplit("/", 1)[-1].strip()
+        result = repository.replace_transaction_evidence(
+            str(evidence_id), mime_type=mime_type, original_name=original_name,
+            image_bytes=raw, reason=reason, expected_version=expected_version,
+            idempotency_key=key, actor=_actor(),
+        )
+        return _response(result)
+
+    @blueprint.post("/evidence/<uuid:evidence_id>/remove")
+    @owner_required
+    def remove_transaction_evidence(evidence_id: UUID):
+        body, key, version, actor = _write_request(
+            allowed_fields=frozenset({"idempotency_key", "expected_version", "reason"})
+        )
+        reason = str(body.get("reason") or "").strip()
+        if not reason or len(reason) > 1000:
+            raise RequestContractError("invalid_evidence_remove", "A bounded removal reason is required")
+        result = repository.remove_transaction_evidence(
+            str(evidence_id), reason=reason, expected_version=int(version),
+            idempotency_key=key, actor=actor,
+        )
+        return _response(result)
+
     @blueprint.post("/evidence/<uuid:evidence_id>/review")
     @owner_required
     def review_transaction_evidence(evidence_id: UUID):
