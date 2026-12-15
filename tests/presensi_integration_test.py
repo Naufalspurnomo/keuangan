@@ -1116,6 +1116,26 @@ class PresensiIntegrationTests(unittest.TestCase):
             store = self.account_root / ".hollawall-presensi"
             self.assertEqual(list(store.glob("login-attempts.*.tmp")), [])
 
+    def test_purge_removes_orphaned_photo_without_deleting_referenced_evidence(self) -> None:
+        with self.server() as origin:
+            bootstrap, cookie = self.public_bootstrap(origin)
+            checked_in = self.submit(origin, cookie, bootstrap["csrf"], action="check_in")
+            self.assertEqual(checked_in.status_code, 201, checked_in.text)
+            store = self.account_root / ".hollawall-presensi"
+            orphan = store / "photos" / "evt-ffffffffffffffffffffffff.jpg"
+            orphan.write_bytes(self.selfie)
+            orphan.chmod(0o600)
+
+            env = {**os.environ, "HOLLAWALL_PRESENSI_CONFIG": str(self.presensi_config)}
+            command = ["php", str(self.web_root / "absen" / "bin" / "purge.php")]
+            purged = subprocess.run(command, env=env, capture_output=True, text=True, check=True)
+            result = json.loads(purged.stdout)
+            self.assertEqual(result["removed_orphan_photos"], 1)
+            self.assertFalse(orphan.exists())
+            events = json.loads((store / "events.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(events), 1)
+            self.assertTrue((store / "photos" / events[0]["photo_name"]).is_file())
+
     def test_retention_purge_keeps_history_and_open_checkins(self) -> None:
         with self.server() as origin:
             bootstrap, cookie = self.public_bootstrap(origin)
