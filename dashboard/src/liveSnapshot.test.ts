@@ -30,7 +30,7 @@ export const validLiveSnapshot = (): DashboardSnapshot => ({
   transactions: [],
   debts: [],
   cash_trend: [],
-  project_summaries: [{ name: 'Proyek Live', net_cashflow: 14_000_000 }],
+  project_summaries: [{ name: 'Project Live', net_cashflow: 14_000_000 }],
 })
 
 function jsonResponse(body: unknown, init: ResponseInit = {}) {

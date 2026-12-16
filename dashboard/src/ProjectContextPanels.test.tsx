@@ -11,11 +11,11 @@ const project = workspace.projects[0]
 const exactWorkspace = {
   ...workspace,
   debts: [
-    { ...workspace.debts[0], id: 'linked', project_id: project.id, notes: 'Modal proyek' },
+    { ...workspace.debts[0], id: 'linked', project_id: project.id, notes: 'Modal Project' },
     { ...workspace.debts[0], id: 'other', project_id: 'other-project', notes: 'Tidak terkait' },
   ],
   audit: [
-    { ...workspace.audit[0], id: 'audit-linked', entity: 'project' as const, entity_id: project.id, summary: 'Status proyek diperbarui' },
+    { ...workspace.audit[0], id: 'audit-linked', entity: 'project' as const, entity_id: project.id, summary: 'Status Project diperbarui' },
     { ...workspace.audit[0], id: 'audit-other', entity: 'project' as const, entity_id: 'other-project', summary: 'Jangan tampil' },
   ],
 }
@@ -32,13 +32,13 @@ describe('project context panels', () => {
 
   it('shows only explicitly project-linked debt and fails closed for unrelated debt', () => {
     render(<ProjectDebtPanel project={project} workspace={exactWorkspace} />)
-    expect(screen.getByText('Modal proyek')).toBeTruthy()
+    expect(screen.getByText('Modal Project')).toBeTruthy()
     expect(screen.queryByText('Tidak terkait')).toBeNull()
   })
 
   it('shows only the selected project audit trail', () => {
     render(<ProjectAuditPanel project={project} workspace={exactWorkspace} />)
-    expect(screen.getByText('Status proyek diperbarui')).toBeTruthy()
+    expect(screen.getByText('Status Project diperbarui')).toBeTruthy()
     expect(screen.queryByText('Jangan tampil')).toBeNull()
   })
 })

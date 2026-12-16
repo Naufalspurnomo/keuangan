@@ -33,11 +33,10 @@ header('Cache-Control: no-store');
     <section id="login-card" class="login-card" aria-labelledby="login-title">
       <p class="eyebrow">Hollawall</p>
       <h1 id="login-title">Masuk</h1>
-      <p class="login-copy">Gunakan kode pegawai dan PIN untuk mulai.</p>
+      <p class="login-copy">Masuk dengan nama yang terdaftar di dashboard.</p>
       <div id="login-notice" class="notice" role="alert" aria-live="polite" hidden></div>
       <form id="login-form" novalidate>
-        <label><span>Kode pegawai</span><input id="employee-code" name="code" autocomplete="username" autocapitalize="characters" maxlength="32" required /></label>
-        <label><span>PIN</span><input id="employee-pin" name="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="128" required /></label>
+        <label><span>Nama pegawai</span><input id="employee-name" name="name" autocomplete="off" autocapitalize="words" maxlength="100" required /></label>
         <button id="login-button" type="submit" class="submit-button"><span>Masuk</span></button>
       </form>
     </section>
@@ -57,7 +56,7 @@ header('Cache-Control: no-store');
       <form id="presensi-form" novalidate>
         <section class="project-field" aria-labelledby="destination-title">
           <div class="field-heading">
-            <div><span id="destination-title">Lokasi kerja</span><small>Pilih kantor atau unit usaha, lalu pilih project yang aktif.</small></div>
+            <div><span id="destination-title">Lokasi kerja</span><small>Pilih Kantor atau unit usaha, lalu pilih Project aktif.</small></div>
             <span id="destination-count" class="field-count" aria-live="polite"></span>
           </div>
           <select id="project" class="destination-native-select" name="destination_id" required disabled aria-hidden="true" tabindex="-1"><option value="">Pilih Kantor atau Project aktif</option></select>
@@ -73,7 +72,7 @@ header('Cache-Control: no-store');
                 <button id="back-to-companies" type="button" class="back-button">← <span>Pilih unit lain</span></button>
                 <span id="browser-unit-label" class="browser-unit-label"></span>
               </div>
-              <label class="project-search"><span class="sr-only">Cari project</span><input id="project-search" type="search" autocomplete="off" placeholder="Cari nama project…" /></label>
+              <label class="project-search"><span class="sr-only">Cari Project</span><input id="project-search" type="search" autocomplete="off" placeholder="Cari nama Project…" /></label>
               <div class="project-results-heading"><strong id="project-results-label">Project aktif</strong><span id="project-results-count"></span></div>
               <div id="project-results" class="project-results" role="listbox" aria-label="Project aktif"></div>
             </div>

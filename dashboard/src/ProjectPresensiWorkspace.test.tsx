@@ -5,6 +5,15 @@ import ProjectPresensiPanel from './ProjectPresensiPanel'
 import ProjectTransactionsWorkspace from './ProjectTransactionsWorkspace'
 import { seedFinanceWorkspace } from './financeWorkspace'
 
+vi.mock('qrcode.react', async () => {
+  const React = await import('react')
+  return {
+    QRCodeCanvas: React.forwardRef<HTMLCanvasElement, { size: number; title?: string; value: string }>(
+      ({ size, title, value }, ref) => <canvas ref={ref} width={size} height={size} title={title} data-value={value} />,
+    ),
+  }
+})
+
 const todayInJakarta = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 
 const records = [
@@ -25,7 +34,7 @@ describe('project presensi detail', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ version: 'presensi.admin.v1', records }) }))
   })
-  afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
   function renderWorkspace() {
     const workspace = seedFinanceWorkspace()
@@ -52,12 +61,27 @@ describe('project presensi detail', () => {
   })
 
   it('opens a project QR that keeps login and proof requirements', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,cWEtcXI=')
+    let downloadedName = ''
+    let downloadedData = ''
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloadedName = this.download
+      downloadedData = this.href
+    })
     renderWorkspace()
     fireEvent.click(screen.getByRole('button', { name: 'QR Presensi' }))
     const dialog = await screen.findByRole('dialog', { name: 'QR Presensi Project' })
-    expect(dialog.querySelector('svg')).toBeTruthy()
+    const canvas = dialog.querySelector('canvas')
+    expect(canvas).toBeTruthy()
+    expect(canvas?.width).toBe(1024)
+    expect(canvas?.height).toBe(1024)
+    expect(canvas?.dataset.value).toBe(`${window.location.origin}/absen/presensi/?project_id=p26-griya`)
     expect(dialog.textContent).toContain(`${window.location.origin}/absen/presensi/?project_id=p26-griya`)
     expect(dialog.textContent).toContain('Login, selfie, dan lokasi tetap diperlukan.')
+    fireEvent.click(screen.getByRole('button', { name: 'Unduh QR' }))
+    expect(HTMLCanvasElement.prototype.toDataURL).toHaveBeenCalledWith('image/png')
+    expect(downloadedName).toBe('qr-presensi-griya-wellness-center.png')
+    expect(downloadedData).toContain('data:image/png;base64,cWEtcXI=')
     fireEvent.keyDown(dialog, { key: 'Escape' })
     expect(screen.queryByRole('dialog', { name: 'QR Presensi Project' })).toBeNull()
   })

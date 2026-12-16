@@ -35,8 +35,8 @@ const snapshot = (): DashboardSnapshot => ({
   debts: [],
   cash_trend: [],
   project_summaries: [
-    { name: 'Proyek B', net_cashflow: 4_000_000 },
-    { name: 'Proyek A', net_cashflow: 10_000_000 },
+    { name: 'Project B', net_cashflow: 4_000_000 },
+    { name: 'Project A', net_cashflow: 10_000_000 },
   ],
 })
 
@@ -60,7 +60,7 @@ describe('adaptLiveSnapshot', () => {
       completenessPct: 92.3,
     })
     expect(adapted.wallets.map((wallet) => wallet.name)).toEqual(['CV HB', 'TX SBY'])
-    expect(adapted.projects.map((project) => project.name)).toEqual(['Proyek A', 'Proyek B'])
+    expect(adapted.projects.map((project) => project.name)).toEqual(['Project A', 'Project B'])
     expect(input.wallets.map((wallet) => wallet.name)).toEqual(['TX SBY', 'CV HB'])
   })
 })

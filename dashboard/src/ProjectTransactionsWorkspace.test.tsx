@@ -24,7 +24,7 @@ describe('ProjectTransactionsWorkspace', () => {
       ...seeded,
       transactions: seeded.transactions.map((row) => ({
         ...row,
-        notes: row.project_id === project.id ? `Milik proyek ${row.id}` : `Milik proyek lain ${row.id}`,
+        notes: row.project_id === project.id ? `Milik Project ${row.id}` : `Milik Project lain ${row.id}`,
       })),
     }
     const ownRows = workspace.transactions.filter((row) => row.project_id === project.id)
@@ -34,7 +34,7 @@ describe('ProjectTransactionsWorkspace', () => {
     expect(screen.getByRole('heading', { name: project.name })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Kembali ke Project' })).toBeTruthy()
     expect(screen.queryByLabelText('Filter aktivitas')).toBeNull()
-    expect(screen.queryByLabelText('Filter proyek')).toBeNull()
+    expect(screen.queryByLabelText('Filter Project')).toBeNull()
     for (const row of ownRows) expect(screen.getByText(row.notes)).toBeTruthy()
     expect(screen.queryByText(foreignRow.notes)).toBeNull()
   })

@@ -21,8 +21,8 @@ const liveSnapshot = (): import('./snapshot').DashboardSnapshot => ({
     { source_key: 'wallet-live-3', name: 'Dompet Tak Terpetakan', balance: 750_000 },
   ],
   project_summaries: [
-    { name: 'Proyek Produksi Alfa', project_id: PROJECT_ALFA_ID, portfolio: 'Hollawall' as const, net_cashflow: 9_000_000, transaction_count: 1, lifecycle_status: 'active' as const, started_on: '2026-10-01' },
-    { name: 'Proyek Produksi Beta', project_id: PROJECT_BETA_ID, portfolio: 'Texturin' as const, net_cashflow: -1_500_000, transaction_count: 1, lifecycle_status: 'completed' as const, started_on: '2026-09-01', completed_on: '2026-10-31' },
+    { name: 'Project Produksi Alfa', project_id: PROJECT_ALFA_ID, portfolio: 'Hollawall' as const, net_cashflow: 9_000_000, transaction_count: 1, lifecycle_status: 'active' as const, started_on: '2026-10-01' },
+    { name: 'Project Produksi Beta', project_id: PROJECT_BETA_ID, portfolio: 'Texturin' as const, net_cashflow: -1_500_000, transaction_count: 1, lifecycle_status: 'completed' as const, started_on: '2026-09-01', completed_on: '2026-10-31' },
   ],
   transactions: [
     {
@@ -33,7 +33,7 @@ const liveSnapshot = (): import('./snapshot').DashboardSnapshot => ({
       amount: 9_000_000,
       wallet: 'Dompet Produksi Utama',
       company: 'Holla',
-      project: 'Proyek Produksi Alfa',
+      project: 'Project Produksi Alfa',
       project_id: PROJECT_ALFA_ID,
       scope: 'project',
       notes: 'Pembayaran produksi aktual',
@@ -46,7 +46,7 @@ const liveSnapshot = (): import('./snapshot').DashboardSnapshot => ({
       amount: 1_500_000,
       wallet: 'Dompet Produksi Bali',
       company: 'Texturin Regional Baru',
-      project: 'Proyek Produksi Beta',
+      project: 'Project Produksi Beta',
       project_id: PROJECT_BETA_ID,
       scope: 'project',
       notes: 'Material produksi aktual',
@@ -162,7 +162,7 @@ function recordedTransactionResponse() {
   }), { status: 201, headers: { 'content-type': 'application/json' } })
 }
 
-const forbiddenProductionCopy = /DATA LIVE|Workspace live|Mode live|PostgreSQL|buku besar produksi|pemetaan kanonis|snapshot live|kontrak snapshot|ID proyek PostgreSQL/i
+const forbiddenProductionCopy = /DATA LIVE|Workspace live|Mode live|PostgreSQL|buku besar produksi|pemetaan kanonis|snapshot live|kontrak snapshot|ID Project PostgreSQL/i
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -428,7 +428,7 @@ describe('production live source mode', () => {
     expect(within(dialog).queryByLabelText('Dompet Project')).toBeNull()
     expect(within(dialog).queryByLabelText('Unit usaha Project')).toBeNull()
     fireEvent.change(within(dialog).getByLabelText('Jumlah *'), { target: { value: '500000' } })
-    fireEvent.change(within(dialog).getByLabelText('Keterangan *'), { target: { value: 'Biaya proyek pertama' } })
+    fireEvent.change(within(dialog).getByLabelText('Keterangan *'), { target: { value: 'Biaya Project pertama' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Tambah Transaksi' }))
     await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve() })
 
@@ -443,7 +443,7 @@ describe('production live source mode', () => {
     const createdId = '223e4567-e89b-42d3-a456-426614174001'
     const created = {
       id: createdId,
-      name: 'Proyek Online Baru',
+      name: 'Project Online Baru',
       client_name: 'Klien Online',
       client_company: '', client_address: '', client_contact: '',
       issuer_key: 'hollawall', wallet: 'TX SBY(216)', company: 'TEXTURIN-Surabaya',
@@ -488,7 +488,7 @@ describe('production live source mode', () => {
   it('retries only project readback after create succeeds with a lost response path', async () => {
     const createdId = '223e4567-e89b-42d3-a456-426614174002'
     const created = {
-      id: createdId, name: 'Proyek Readback Aman', client_name: 'Klien Aman',
+      id: createdId, name: 'Project Readback Aman', client_name: 'Klien Aman',
       client_company: '', client_address: '', client_contact: '', issuer_key: 'hollawall',
       wallet: 'CV HB(101)', company: 'HOLLA', status: 'active', start_date: '2026-11-11',
       completion_date: null, contract_notes: '', lock_version: 1, archived_at: null,
@@ -502,7 +502,7 @@ describe('production live source mode', () => {
       if (url.startsWith('/admin/api/projects.php?action=list')) return writableProductionProjectsResponse()
       if (url === `/admin/api/projects.php?action=get&project_id=${createdId}`) {
         reads += 1
-        if (reads === 1) return new Response(JSON.stringify({ error: { code: 'upstream_unavailable', message: 'Readback proyek terputus.' } }), { status: 503, headers: { 'content-type': 'application/json' } })
+        if (reads === 1) return new Response(JSON.stringify({ error: { code: 'upstream_unavailable', message: 'Readback Project terputus.' } }), { status: 503, headers: { 'content-type': 'application/json' } })
         return new Response(JSON.stringify({ api_version: 'dashboard.v1', data: created, meta: { capabilities: { project_document_writes_enabled: true } } }), { status: 200, headers: { 'content-type': 'application/json' } })
       }
       if (url === '/admin/api/projects.php' && init?.method === 'POST') {
@@ -520,7 +520,7 @@ describe('production live source mode', () => {
     fireEvent.change(screen.getByRole('combobox', { name: /Nama klien/ }), { target: { value: created.client_name } })
     fireEvent.click(screen.getByRole('button', { name: 'Simpan Project' }))
 
-    await screen.findByText('Readback proyek terputus.')
+    await screen.findByText('Readback Project terputus.')
     expect(posts).toBe(1)
     fireEvent.click(screen.getByRole('button', { name: 'Simpan Project' }))
     await screen.findByRole('heading', { name: created.name })
@@ -730,7 +730,7 @@ describe('production live source mode', () => {
     await screen.findByRole('heading', { name: 'Dashboard' })
     fireEvent.click(navigation().getByRole('button', { name: 'Project' }))
 
-    expect(screen.queryByRole('button', { name: 'Buka Project Proyek Produksi Alfa' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Buka Project Project Produksi Alfa' })).toBeNull()
     expect(request.mock.calls.some(([input]) => String(input).includes('/admin/api/presensi.php'))).toBe(false)
   })
 
@@ -759,7 +759,7 @@ describe('production live source mode', () => {
       '/admin/api/presensi.php?project_id=123e4567-e89b-42d3-a456-426614174000',
       expect.objectContaining({ credentials: 'same-origin' }),
     )
-    expect(request.mock.calls.some(([input]) => String(input).includes('project_id=proyek-produksi-alfa'))).toBe(false)
+    expect(request.mock.calls.some(([input]) => String(input).includes('project_id=Project-produksi-alfa'))).toBe(false)
   })
 
   it('removes implementation chatter from every production route and transaction form', async () => {

@@ -55,7 +55,7 @@ describe('ProjectRecordForm', () => {
   it('reuses a historical client without changing project wallet or issuer', () => {
     const client = {
       ...createEmptyProjectDraft('2026-10-01'), id: '11111111-1111-4111-8111-111111111111',
-      name: 'Proyek lama', client_name: 'Ibu Naufal', client_company: 'PT Klien',
+      name: 'Project lama', client_name: 'Ibu Naufal', client_company: 'PT Klien',
       client_contact: '0812000000', client_address: 'Surabaya', issuer_key: 'hollawall',
       wallet: 'CV HB(101)', company: 'HOLLA', status: 'completed', lock_version: 2,
       archived_at: null, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-02T00:00:00Z',

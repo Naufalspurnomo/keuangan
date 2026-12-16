@@ -7,34 +7,32 @@ presensi_require_same_origin();
 presensi_public_session();
 $csrf = (string) ($_POST['csrf'] ?? '');
 if ($csrf === '' || !hash_equals((string) ($_SESSION['presensi_csrf'] ?? ''), $csrf)) {
-    presensi_error(403, 'authentication_failed', 'Kode pegawai atau PIN tidak valid.');
+    presensi_error(403, 'authentication_failed', 'Nama pegawai tidak valid. Periksa nama dengan admin.');
 }
-$code = strtoupper(trim((string) ($_POST['code'] ?? '')));
-$pin = (string) ($_POST['pin'] ?? '');
-if (strlen($code) > 32 || strlen($pin) > 128) {
-    presensi_error(401, 'authentication_failed', 'Kode pegawai atau PIN tidak valid.');
+$name = trim((string) preg_replace('/\s+/u', ' ', (string) ($_POST['name'] ?? '')));
+$normalizedName = presensi_normalize_employee_name($name);
+if ($name === '' || strlen($name) > 100 || preg_match('/\p{C}/u', $name)) {
+    presensi_error(401, 'authentication_failed', 'Nama pegawai tidak valid. Periksa nama dengan admin.');
 }
 $config = presensi_config();
 $paths = presensi_store_paths();
-$keys = presensi_login_keys($code);
+$keys = presensi_login_keys($name);
 $retryAfter = presensi_login_locked($paths, $keys);
 if ($retryAfter > 0) {
     header('Retry-After: ' . $retryAfter);
-    presensi_error(429, 'authentication_failed', 'Kode pegawai atau PIN tidak valid. Coba lagi nanti.');
+    presensi_error(429, 'authentication_failed', 'Nama pegawai tidak valid. Periksa nama dengan admin. Coba lagi nanti.');
 }
 
 $authenticated = null;
 [$directory] = presensi_directory($paths, $config['employees']);
 foreach ($directory as $employee) {
-    $codeMatches = hash_equals((string) $employee['code'], $code);
-    if ($codeMatches) { $authenticated = $employee; break; }
+    $candidateName = presensi_normalize_employee_name((string) $employee['name']);
+    if (hash_equals($candidateName, $normalizedName)) $authenticated = $employee;
 }
-$dummyHash = '$2y$10$7OuurItIj7ylUssqZ9D7MuqfBJGMN6U9.2sRCO1obS0ys04e..J.G';
-$pinMatches = password_verify($pin, (string) ($authenticated['pin_hash'] ?? $dummyHash));
-if ($authenticated === null || !$authenticated['active'] || !$pinMatches || !preg_match('/^[A-Z0-9][A-Z0-9-]{2,31}$/D', $code)) {
+if ($authenticated === null || !$authenticated['active']) {
     $retryAfter = presensi_login_attempts($paths, $keys, false);
     if ($retryAfter > 0) header('Retry-After: ' . $retryAfter);
-    presensi_error($retryAfter > 0 ? 429 : 401, 'authentication_failed', 'Kode pegawai atau PIN tidak valid.' . ($retryAfter > 0 ? ' Coba lagi nanti.' : ''));
+    presensi_error($retryAfter > 0 ? 429 : 401, 'authentication_failed', 'Nama pegawai tidak valid. Periksa nama dengan admin.' . ($retryAfter > 0 ? ' Coba lagi nanti.' : ''));
 }
 presensi_login_attempts($paths, $keys, true);
 if (!session_regenerate_id(true)) {

@@ -1,0 +1,253 @@
+from __future__ import annotations
+
+from contextlib import contextmanager
+
+from services.finance_sheets_recap import FINANCE_TABS
+from services.financial_sheets_recap_runtime import (
+    FinanceRecapError,
+    FinancialSheetsRecapWorker,
+    GoogleFinanceRecapWorkbook,
+    ensure_financial_sheets_recap_schema,
+    verify_financial_recap_drive_file,
+)
+
+
+class FakeStore:
+    def __init__(self, current_ids):
+        self.current_ids = list(current_ids)
+        self.last_id = self.current_ids[-1]
+        self.saved = None
+        self.writes = []
+
+    @contextmanager
+    def worker_lock(self):
+        yield
+
+    def current_outbox_id(self):
+        return self.current_ids.pop(0) if self.current_ids else self.last_id
+
+    def checkpoint(self):
+        return self.saved
+
+    def set_checkpoint(self, **values):
+        if self.saved is None:
+            self.saved = {
+                "workbook_id": "recap-id", "last_outbox_id": 0,
+                "snapshot_sha256": None, "project_count": 0,
+                "transaction_count": 0, "debt_count": 0,
+            }
+        self.saved.update({key: value for key, value in values.items() if value is not None})
+        self.saved["status"] = values["status"]
+        self.writes.append(dict(values))
+
+
+class FakeWorkbook:
+    def __init__(self):
+        self.tables = None
+        self.status_rows = None
+        self.status_writes = 0
+
+    def replace_tables(self, tables, *, status_rows):
+        self.tables = tables
+        self.status_rows = status_rows
+
+    def write_sync_status(self, status_rows):
+        self.status_rows = status_rows
+        self.status_writes += 1
+
+
+def minimal_snapshot():
+    project = {
+        "id": "p-1", "name": "Mural Sekolah", "company": "Holla",
+        "status": "active", "wallet": "CV HB(101)",
+    }
+    transaction = {
+        "canonical_transaction_id": "tx-1", "transaction_version": 1,
+        "transaction_date": "2026-12-17", "transaction_type": "Pemasukan",
+        "amount": 1_000_000, "admin_fee": 0, "project_id": "p-1",
+        "scope": "project", "input_source": "dashboard",
+    }
+    return {"transactions": [transaction], "wallets": []}, [project], [], []
+
+
+def test_worker_replays_changed_outbox_and_marks_sheet_synced_after_readback():
+    store = FakeStore([7, 7, 7, 7, 7, 7])
+    workbook = FakeWorkbook()
+    loads = []
+
+    def load_snapshot():
+        loads.append(1)
+        return minimal_snapshot()
+
+    worker = FinancialSheetsRecapWorker(
+        dsn="unused", workbook_id="recap-id", expected_title="Finance Recap",
+        store=store, workbook=workbook, snapshot_loader=load_snapshot,
+    )
+    first = worker.sync_once()
+    second = worker.sync_once()
+
+    assert first["status"] == "synced"
+    assert first["project_count"] == 1
+    assert first["transaction_count"] == 1
+    assert second["status"] == "idle"
+    assert len(loads) == 1
+    assert workbook.status_writes == 1
+    assert workbook.status_rows[-3:] == [
+        ["status", "synced"], ["last_outbox_id", 7],
+        ["snapshot_sha256", first["snapshot_sha256"]],
+    ]
+
+
+def test_worker_leaves_a_pending_checkpoint_when_changes_arrive_during_projection():
+    store = FakeStore([7, 7, 8, 8, 8, 8])
+    workbook = FakeWorkbook()
+    worker = FinancialSheetsRecapWorker(
+        dsn="unused", workbook_id="recap-id", expected_title="Finance Recap",
+        store=store, workbook=workbook, snapshot_loader=minimal_snapshot,
+    )
+
+    result = worker.sync_once()
+
+    assert result["status"] == "pending"
+    assert store.saved["status"] == "pending"
+    assert store.saved["last_outbox_id"] == 7
+    assert workbook.status_rows[-3:-1] == [["status", "pending"], ["last_outbox_id", 7]]
+
+
+def test_recap_sheet_date_cells_are_real_sortable_sheets_dates():
+    serial = GoogleFinanceRecapWorkbook._sheet_cell("Holla", 0, "2026-12-17")
+    assert serial == 46373
+    assert GoogleFinanceRecapWorkbook._sheet_cell("Holla", 0, "not-a-date") == "not-a-date"
+    assert GoogleFinanceRecapWorkbook._sheet_cell("Holla", 1, "2026-12-17") == "2026-12-17"
+    assert "Daftar Project" in FINANCE_TABS
+
+
+def test_recap_schema_applies_only_after_canonical_tables_are_present_and_locks_migration():
+    statements = []
+
+    class Cursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def execute(self, statement, _params=None):
+            statements.append(str(statement))
+
+        @staticmethod
+        def fetchone():
+            return ("projects", "financial_export_outbox")
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        @staticmethod
+        def cursor():
+            return Cursor()
+
+        def commit(self):
+            statements.append("COMMIT")
+
+    ensure_financial_sheets_recap_schema(
+        "postgresql://test",
+        connection_factory=lambda dsn: Connection() if dsn == "postgresql://test" else None,
+    )
+
+    assert "pg_advisory_xact_lock" in statements[0]
+    assert "to_regclass('public.projects')" in statements[1]
+    migration = statements[2]
+    assert "financial_sheets_projection_checkpoints" in migration
+    assert "trg_projects_sheets_projection_update" in migration
+    assert "FOR EACH ROW WHEN (" in migration
+    assert ")\nEXECUTE FUNCTION enqueue_financial_sheets_projection_change();" in migration
+    assert "trg_financial_export_sheets_projection_insert" in migration
+    assert "uq_financial_sheets_projection_bootstrap" in migration
+    assert "ON CONFLICT DO NOTHING" in migration
+    assert statements[-1] == "COMMIT"
+
+
+def test_recap_schema_fails_closed_when_canonical_tables_are_missing():
+    class Cursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        @staticmethod
+        def execute(_statement, _params=None):
+            return None
+
+        @staticmethod
+        def fetchone():
+            return ("projects", None)
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        @staticmethod
+        def cursor():
+            return Cursor()
+
+    try:
+        ensure_financial_sheets_recap_schema(
+            "postgresql://test", connection_factory=lambda _dsn: Connection()
+        )
+    except FinanceRecapError as exc:
+        assert "canonical Project and finance export tables" in str(exc)
+    else:
+        raise AssertionError("recap schema must fail closed without canonical tables")
+
+
+def test_recap_drive_target_must_be_a_live_sheet_owned_by_the_configured_account():
+    class Response:
+        def json(self):
+            return {
+                "id": "recap-id", "name": "Finance Recap",
+                "mimeType": "application/vnd.google-apps.spreadsheet",
+                "trashed": False,
+                "owners": [{"emailAddress": "finance-owner@example.test"}],
+            }
+
+    class Client:
+        def __init__(self):
+            self.request_args = None
+
+        def request(self, *args, **kwargs):
+            self.request_args = (args, kwargs)
+            return Response()
+
+    client = Client()
+    verify_financial_recap_drive_file(
+        client, workbook_id="recap-id", expected_title="Finance Recap",
+        expected_owner_email="Finance-Owner@example.test",
+    )
+    assert client.request_args[0][0] == "get"
+    assert client.request_args[0][1].endswith("/drive/v3/files/recap-id")
+    assert "owners(emailAddress)" in client.request_args[1]["params"]["fields"]
+
+    class WrongOwnerResponse(Response):
+        def json(self):
+            value = super().json()
+            value["owners"] = [{"emailAddress": "someone-else@example.test"}]
+            return value
+
+    client.request = lambda *_args, **_kwargs: WrongOwnerResponse()
+    try:
+        verify_financial_recap_drive_file(
+            client, workbook_id="recap-id", expected_title="Finance Recap",
+            expected_owner_email="finance-owner@example.test",
+        )
+    except FinanceRecapError as exc:
+        assert "configured recap identity" in str(exc)
+    else:
+        raise AssertionError("recap must refuse to write to a workbook with the wrong owner")

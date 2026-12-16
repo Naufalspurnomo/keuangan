@@ -44,7 +44,7 @@ describe('ProjectProfitabilityWorkspace', () => {
   it.each(['active', 'completed', 'cancelled'] as const)('shows investor and net profit for a local %s project', async (status) => {
     render(<ProjectProfitabilityWorkspace project={{ ...project, status }} rows={rows} api={api} evidenceApi={evidenceApi} initialView="profit" showProfitability localReview />)
     await waitFor(() => expect(api.getPaymentSummary).toHaveBeenCalledWith(project.id))
-    const profit = within(screen.getByRole('region', { name: 'Laba rugi proyek' }))
+    const profit = within(screen.getByRole('region', { name: 'Laba rugi Project' }))
     expect(profit.getByText('Potongan investor').parentElement).toHaveTextContent(/20\.000/)
     expect(profit.getByText('Laba bersih').parentElement).toHaveTextContent(/80\.000/)
     expect(profit.queryByText(/setelah Project berstatus Selesai/)).toBeNull()
@@ -157,9 +157,9 @@ describe('ProjectProfitabilityWorkspace', () => {
     render(<ProjectProfitabilityWorkspace project={project} rows={rows} api={reviewing} evidenceApi={evidenceApi} session={session} />)
     await waitFor(() => expect(reviewing.listExpenseClassifications).toHaveBeenCalled())
     fireEvent.click(screen.getByRole('button', { name: 'Laba Rugi' }))
-    const salary = within(screen.getByRole('region', { name: 'Laba rugi proyek' })).getByText('Upah tukang').closest('article')!
-    await waitFor(() => expect(within(salary).getByRole('button', { name: 'Tandai Upah tukang sebagai biaya proyek' })).toBeEnabled())
-    fireEvent.click(within(salary).getByRole('button', { name: 'Tandai Upah tukang sebagai biaya proyek' }))
+    const salary = within(screen.getByRole('region', { name: 'Laba rugi Project' })).getByText('Upah tukang').closest('article')!
+    await waitFor(() => expect(within(salary).getByRole('button', { name: 'Tandai Upah tukang sebagai biaya Project' })).toBeEnabled())
+    fireEvent.click(within(salary).getByRole('button', { name: 'Tandai Upah tukang sebagai biaya Project' }))
     await waitFor(() => expect(submit).toHaveBeenCalledWith(session))
     expect(classifyExpense).toHaveBeenCalledWith(project.id, 'salary', 'project_cost', { amount: 100_000, date: '2026-11-02', description: 'Upah tukang', category: 'Gaji' })
   })

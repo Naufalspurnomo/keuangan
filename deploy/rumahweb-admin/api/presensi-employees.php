@@ -6,6 +6,12 @@ function employee_save(array $paths, array $accounts): void
 {
     $path = $paths['root'] . '/employees.json';
     $temp = $path . '.' . bin2hex(random_bytes(12)) . '.tmp';
+    foreach ($accounts as &$account) {
+        if (is_array($account)) {
+            unset($account['code'], $account['pin_hash']);
+        }
+    }
+    unset($account);
     $json = json_encode(['version' => 1, 'accounts' => $accounts], JSON_UNESCAPED_UNICODE);
     $ok = false;
     $handle = is_string($json) ? @fopen($temp, 'xb') : false;
@@ -44,36 +50,26 @@ if ($method === 'POST') {
     $raw = file_get_contents('php://input', false, null, 0, 4097);
     $input = is_string($raw) && strlen($raw) <= 4096 ? json_decode($raw, true) : null;
     $action = $input['action'] ?? null;
-    if (!is_array($input) || !in_array($action, ['create', 'reset_pin', 'disable', 'enable'], true)
+    if (!is_array($input) || !in_array($action, ['create', 'disable', 'enable'], true)
         || array_filter($input, static fn ($value) => !is_string($value))) {
         presensi_error(422, 'invalid_input', 'Periksa data karyawan.');
     }
-    if ($action === 'create' || $action === 'reset_pin') {
-        $pin = $input['pin'] ?? '';
-        if (!preg_match('/^[0-9]{6,12}$/D', $pin)) {
-            presensi_error(422, 'invalid_pin', 'Gunakan PIN 6–12 angka.');
-        }
-        $hash = password_hash($pin, PASSWORD_DEFAULT);
-    }
-
     $lock = presensi_lock($paths);
     try {
         [$rows, $changes] = presensi_directory($paths, $configured);
         if ($action === 'create') {
             $name = trim((string) preg_replace('/\s+/u', ' ', $input['name'] ?? ''));
-            $code = strtoupper(trim($input['code'] ?? ''));
             if ($name === '' || strlen($name) > 100 || preg_match('/\p{C}/u', $name)
-                || !preg_match('/^[A-Z0-9][A-Z0-9-]{2,31}$/D', $code)) {
-                presensi_error(422, 'invalid_employee', 'Periksa nama dan kode pegawai.');
+                || presensi_normalize_employee_name($name) === '') {
+                presensi_error(422, 'invalid_employee', 'Periksa nama pegawai.');
             }
             foreach ($rows + $changes as $existing) {
-                if ($existing['code'] === $code || strcasecmp($existing['name'], $name) === 0) {
-                    presensi_error(409, 'duplicate', 'Nama atau kode sudah terdaftar. Periksa juga daftar nonaktif.');
+                if (presensi_normalize_employee_name($existing['name']) === presensi_normalize_employee_name($name)) {
+                    presensi_error(409, 'duplicate', 'Nama sudah terdaftar. Periksa juga daftar nonaktif.');
                 }
             }
             $id = 'staff-' . bin2hex(random_bytes(12));
-            $row = ['id' => $id, 'code' => $code, 'name' => $name, 'managed' => true,
-                'active' => true, 'pin_hash' => $hash];
+            $row = ['id' => $id, 'name' => $name, 'managed' => true, 'active' => true];
         } else {
             $id = $input['id'] ?? '';
             $row = $rows[$id] ?? null;
@@ -81,12 +77,7 @@ if ($method === 'POST') {
                 || $row['active'] !== ($action !== 'enable')) {
                 presensi_error(409, 'stale', 'Akun sudah berubah. Muat ulang daftar karyawan.');
             }
-            if ($action === 'reset_pin') {
-                $row['pin_hash'] = $hash;
-                $row['pin_changed'] = true;
-            } else {
-                $row['active'] = $action === 'enable';
-            }
+            $row['active'] = $action === 'enable';
         }
         $row['revision'] = bin2hex(random_bytes(16));
         $row['updated_at'] = gmdate('c');
@@ -103,6 +94,6 @@ if ($method === 'POST') {
 
 $public = [];
 foreach ($rows as $row) {
-    $public[] = array_intersect_key($row, array_flip(['id', 'name', 'code', 'active', 'revision']));
+    $public[] = array_intersect_key($row, array_flip(['id', 'name', 'active', 'revision']));
 }
 presensi_json_response(200, ['version' => 'presensi.employees.v1', 'employees' => $public, 'csrf' => $csrf]);

@@ -142,7 +142,7 @@ describe('project/document API', () => {
 
   it('classifies stale conflicts and preserves authoritative readback data', async () => {
     const request = vi.fn(async () => json({
-      error: { code: 'optimistic_lock_conflict', message: 'Proyek telah diperbarui.' },
+      error: { code: 'optimistic_lock_conflict', message: 'Project telah diperbarui.' },
     }, 409))
     const api = createProjectDocumentApi({ request, keyFactory: () => 'idem-key-1234567890' })
     const command = api.updateProject(project.id, { name: 'Nama lokal' }, 1)

@@ -50,7 +50,7 @@ if (import.meta.env.DEV) {
       const action = body.get('action')
       const destination = active ?? destinations().find(item => item.id === body.get('destination_id') && item.type === body.get('destination_type'))
       if (!logged || !destination || action !== (active ? 'check_out' : 'check_in') || destination.id !== body.get('destination_id')) {
-        return reply({ error: { message: 'Tujuan berubah. Muat ulang daftar proyek.' } }, 409)
+        return reply({ error: { message: 'Tujuan berubah. Muat ulang daftar Project.' } }, 409)
       }
       if (params.has('fail')) return reply({ error: { message: 'Pengiriman simulasi gagal.' } }, 422)
       active = action === 'check_in' ? destination : null

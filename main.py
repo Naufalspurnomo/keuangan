@@ -505,6 +505,7 @@ def health_check():
     """Report core readiness and sanitized WhatsApp provider health."""
     try:
         from services.financial_export_runtime import financial_export_health
+        from services.financial_sheets_recap_runtime import financial_sheets_recap_health
 
         inbox = inbox_health()
         durable = bool(inbox.get('durable'))
@@ -607,6 +608,7 @@ def health_check():
             'project_document_readiness': project_document_readiness,
             'inbox_review_readiness': review_readiness,
             'financial_export': financial_export_health(),
+            'financial_sheets_recap': financial_sheets_recap_health(),
             'security': {
                 'ready': security_ready,
                 'required': security_required,
@@ -3948,6 +3950,7 @@ def start_background_workers():
             return
         from services.ledger_bootstrap import start_ledger_bootstrap_if_requested
         from services.financial_export_runtime import run_financial_export_service
+        from services.financial_sheets_recap_runtime import run_financial_sheets_recap_service
 
         start_ledger_bootstrap_if_requested()
         start_wuzapi_monitor()
@@ -3969,10 +3972,16 @@ def start_background_workers():
             name="financial-export-worker",
         )
         export_thread.start()
+        recap_thread = threading.Thread(
+            target=run_financial_sheets_recap_service,
+            daemon=True,
+            name="financial-sheets-recap-worker",
+        )
+        recap_thread.start()
         _background_workers_started = True
         secure_log(
             "INFO",
-            "Background transaction retry, inbox recovery, and financial export workers started",
+            "Background transaction retry, inbox recovery, financial export, and Sheets recap workers started",
         )
 
 if __name__ == '__main__':

@@ -51,6 +51,16 @@ function presensi_error(int $status, string $code, string $message): never
     presensi_json_response($status, ['error' => ['code' => $code, 'message' => $message]]);
 }
 
+function presensi_normalize_employee_name(string $name): string
+{
+    $name = trim((string) preg_replace('/\s+/u', ' ', $name));
+    if (class_exists(Normalizer::class)) {
+        $normalized = Normalizer::normalize($name, Normalizer::FORM_KC);
+        if (is_string($normalized)) $name = $normalized;
+    }
+    return function_exists('mb_strtolower') ? mb_strtolower($name, 'UTF-8') : strtolower($name);
+}
+
 function presensi_require_method(string $method): void
 {
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== $method) {
@@ -156,13 +166,14 @@ function presensi_config(): array
         if (!is_array($row)
             || !preg_match('/^[a-z0-9][a-z0-9-]{1,63}$/D', $employeeId)
             || $employeeName === '' || strlen($employeeName) > 100
-            || !preg_match('/^[A-Z0-9][A-Z0-9-]{2,31}$/D', $employeeCode)
-            || ($passwordInfo['algoName'] ?? 'unknown') === 'unknown') {
+            || ($employeeCode !== '' && !preg_match('/^[A-Z0-9][A-Z0-9-]{2,31}$/D', $employeeCode))
+            || ($pinHash !== '' && ($passwordInfo['algoName'] ?? 'unknown') === 'unknown')
+            || (($employeeCode === '') !== ($pinHash === ''))) {
             presensi_error(503, 'configuration_invalid', 'Konfigurasi pegawai tidak valid.');
         }
         $employeeIds[] = strtolower($employeeId);
-        $employeeNames[] = strtolower($employeeName);
-        $employeeCodes[] = $employeeCode;
+        $employeeNames[] = presensi_normalize_employee_name($employeeName);
+        if ($employeeCode !== '') $employeeCodes[] = $employeeCode;
         $employees[] = ['id' => $employeeId, 'name' => $employeeName, 'code' => $employeeCode, 'pin_hash' => $pinHash];
     }
     if (!$employees
@@ -682,19 +693,24 @@ function presensi_directory(array $paths, array $configured): array
             || !is_bool($row['managed'] ?? null) || !is_bool($row['active'] ?? null)
             || !is_string($row['revision'] ?? null) || !preg_match('/^[a-f0-9]{32}$/D', $row['revision'])
             || !is_string($row['name'] ?? null) || trim($row['name']) === '' || strlen($row['name']) > 100
-            || !is_string($row['code'] ?? null) || !preg_match('/^[A-Z0-9][A-Z0-9-]{2,31}$/D', $row['code'])
-            || !is_string($row['pin_hash'] ?? null) || password_get_info($row['pin_hash'])['algoName'] === 'unknown') $invalid();
+            || (isset($row['code']) && (!is_string($row['code']) || ($row['code'] !== '' && !preg_match('/^[A-Z0-9][A-Z0-9-]{2,31}$/D', $row['code']))))
+            || (isset($row['pin_hash']) && (!is_string($row['pin_hash']) || ($row['pin_hash'] !== '' && password_get_info($row['pin_hash'])['algoName'] === 'unknown')))
+            || ((string) ($row['code'] ?? '') === '') !== ((string) ($row['pin_hash'] ?? '') === '')) $invalid();
+        $row['code'] = (string) ($row['code'] ?? '');
+        $row['pin_hash'] = (string) ($row['pin_hash'] ?? '');
         if ($row['managed']) {
             if (isset($rows[$key]) || !preg_match('/^staff-[a-f0-9]{24}$/D', $row['id'])) $invalid();
         } else {
             if (!isset($rows[$key])) continue;
-            if ($rows[$key]['code'] !== $row['code']) $invalid();
+            if ($row['code'] !== '' && $rows[$key]['code'] !== $row['code']) $invalid();
             $row['name'] = $rows[$key]['name'];
-            if (empty($row['pin_changed'])) $row['pin_hash'] = $rows[$key]['pin_hash'];
+            $row['code'] = $rows[$key]['code'];
+            $row['pin_hash'] = $rows[$key]['pin_hash'];
         }
         $rows[$key] = $row;
     }
-    if (count(array_unique(array_column($rows, 'code'))) !== count($rows)) $invalid();
+    $normalizedNames = array_map(static fn (array $row): string => presensi_normalize_employee_name($row['name']), $rows);
+    if (count(array_unique($normalizedNames)) !== count($rows)) $invalid();
     return [$rows, $data['accounts']];
 }
 
@@ -724,12 +740,13 @@ function presensi_public_employee(bool $required = true): ?array
     return ['id' => $employeeId, 'name' => $account['name']];
 }
 
-function presensi_login_keys(string $code): array
+function presensi_login_keys(string $name): array
 {
     $remote = strtolower((string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
     $source = hash('sha256', 'source|' . $remote);
-    $normalizedCode = preg_match('/^[A-Z0-9][A-Z0-9-]{2,31}$/D', $code) ? $code : '__INVALID__';
-    $credential = hash('sha256', 'credential|' . $remote . '|' . $normalizedCode);
+    $normalizedName = presensi_normalize_employee_name($name);
+    $normalizedName = $normalizedName !== '' && strlen($normalizedName) <= 400 ? $normalizedName : '__INVALID__';
+    $credential = hash('sha256', 'employee-name|' . $remote . '|' . $normalizedName);
     return [$source => PRESENSI_LOGIN_SOURCE_MAX_FAILURES, $credential => PRESENSI_LOGIN_MAX_FAILURES];
 }
 
@@ -863,7 +880,7 @@ function presensi_public_session(): void
                 'path' => PRESENSI_PUBLIC_PATH,
                 'secure' => true,
                 'httponly' => true,
-                'samesite' => 'Strict',
+                'samesite' => 'Lax',
             ])) {
             presensi_error(503, 'session_unavailable', 'Sesi presensi belum tersedia.');
         }

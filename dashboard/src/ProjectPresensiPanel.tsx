@@ -224,7 +224,7 @@ export default function ProjectPresensiPanel({ project, local = false }: { proje
       ? query.trim()
         ? <div className="project-detail-empty"><strong>Tidak ada presensi yang cocok dengan pencarian.</strong><span>Coba kata kunci lain atau tampilkan kembali semua data.</span><button type="button" className="secondary-button" onClick={() => setQuery('')}>Hapus pencarian</button></div>
         : period === 'today'
-          ? <div className="project-detail-empty"><strong>Belum ada presensi hari ini untuk {project.name}</strong><span>Riwayat proyek tetap tersedia untuk diperiksa.</span><button type="button" className="secondary-button" onClick={() => setPeriod('all')}>Lihat semua riwayat</button></div>
+          ? <div className="project-detail-empty"><strong>Belum ada presensi hari ini untuk {project.name}</strong><span>Riwayat Project tetap tersedia untuk diperiksa.</span><button type="button" className="secondary-button" onClick={() => setPeriod('all')}>Lihat semua riwayat</button></div>
           : <div className="project-detail-empty"><strong>Tidak ada presensi pada rentang ini.</strong><span>Ubah tanggal atau tampilkan semua riwayat.</span><button type="button" className="secondary-button" onClick={() => setPeriod('all')}>Lihat semua riwayat</button></div>
       : <div className="project-detail-empty"><strong>Belum ada presensi untuk {project.name}</strong><span>Check-in pegawai akan muncul di sini.</span><a className="secondary-button" href="/absen/presensi/" target="_blank" rel="noreferrer">Buka halaman presensi pegawai</a></div>}
   </div>

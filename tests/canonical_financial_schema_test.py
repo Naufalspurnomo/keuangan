@@ -23,7 +23,7 @@ ROOT = Path(__file__).parents[1]
 def test_canonical_migrations_are_versioned_additive_and_checksums_are_stable():
     migrations = load_financial_migrations(ROOT / "dashboard_api" / "migrations")
 
-    assert [migration.version for migration in migrations] == list(range(9, 35))
+    assert [migration.version for migration in migrations] == list(range(9, 36))
     assert all(migration.sha256 == hashlib.sha256(migration.sql.encode()).hexdigest() for migration in migrations)
     combined = "\n".join(migration.sql for migration in migrations).lower()
     assert "opening_balances" in combined
@@ -68,12 +68,16 @@ def test_canonical_migrations_are_versioned_additive_and_checksums_are_stable():
     assert "finance authority cannot return to google_sheets" in compact_sql
     assert "finance authority activation evidence is immutable" in compact_sql
     assert "historical_import boolean not null default false check (not historical_import)" in compact_sql
+    assert "financial_sheets_projection_outbox" in compact_sql
+    assert "financial_sheets_projection_checkpoints" in compact_sql
+    assert "trg_projects_sheets_projection_update" in compact_sql
+    assert "trg_financial_export_sheets_projection_insert" in compact_sql
 
 
-def test_production_bootstrap_orders_prerequisite_project_schema_before_finance_through_034():
+def test_production_bootstrap_orders_prerequisite_project_schema_before_finance_through_035():
     migrations = load_production_bootstrap_migrations(ROOT / "dashboard_api" / "migrations")
 
-    assert [migration.version for migration in migrations] == list(range(1, 35))
+    assert [migration.version for migration in migrations] == list(range(1, 36))
     combined = "\n".join(migration.sql for migration in migrations).lower()
     assert combined.index("create table if not exists financial_ledger") < combined.index(
         "create index if not exists idx_financial_ledger_dashboard_scope"
@@ -286,8 +290,8 @@ def test_schema_readiness_default_verifies_complete_production_bootstrap():
         connection_factory=lambda _dsn: connection,
     )
 
-    assert result["current_version"] == 34
-    assert result["checksums_verified"] == 34
+    assert result["current_version"] == 35
+    assert result["checksums_verified"] == 35
     assert connection.commits == 0
 
 

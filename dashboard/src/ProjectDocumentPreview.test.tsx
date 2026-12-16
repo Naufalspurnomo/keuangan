@@ -270,7 +270,7 @@ describe('ProjectDocumentPreview brand renderers', () => {
 
   it('renders a receipt as acknowledgement without line items, totals breakdown, or deposit request', () => {
     const document = documentFor(baseProject, 'hollawall', {
-      id: 'line-receipt', description: 'Pembayaran proyek', quantity: '1', unit: 'unit', unit_price: 200_000, discount_percent: '0', pricing_mode: 'legacy_generic',
+      id: 'line-receipt', description: 'Pembayaran Project', quantity: '1', unit: 'unit', unit_price: 200_000, discount_percent: '0', pricing_mode: 'legacy_generic',
     })
     document.type = 'receipt'
 
@@ -278,7 +278,7 @@ describe('ProjectDocumentPreview brand renderers', () => {
 
     const page = screen.getByRole('article', { name: 'Pratinjau A5 Receipt' })
     expect(page).toHaveTextContent('Telah diterima dari')
-    expect(page).not.toHaveTextContent('Pembayaran proyek')
+    expect(page).not.toHaveTextContent('Pembayaran Project')
     expect(page.querySelector('.live-totals')).toBeNull()
     expect(page.querySelector('.live-deposit')).toBeNull()
   })

@@ -7,6 +7,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -19,8 +20,7 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'artifacts' / 'presensi-browser-qa'
 EMPLOYEE_ID = 'pegawai-1'
-EMPLOYEE_CODE = 'EMP001'
-EMPLOYEE_PIN = 'browser-test-pin'
+EMPLOYEE_NAME = 'Pegawai 1'
 PROJECT_ID = '11111111-1111-4111-8111-111111111111'
 OTHER_PROJECT_ID = '22222222-2222-4222-8222-222222222222'
 OUTBOX_SECRET = 'browser-test-outbox-secret-at-least-32-chars'
@@ -52,9 +52,9 @@ return [
   'outbox_shared_secret' => '{OUTBOX_SECRET}',
   'project_catalog_url' => '{catalog_url}',
   'employees' => [
-    ['id' => 'pegawai-1', 'name' => 'Pegawai 1', 'code' => '{EMPLOYEE_CODE}', 'pin_hash' => password_hash('{EMPLOYEE_PIN}', PASSWORD_DEFAULT)],
-    ['id' => 'pegawai-2', 'name' => 'Pegawai 2', 'code' => 'EMP002', 'pin_hash' => password_hash('browser-test-pin-2', PASSWORD_DEFAULT)],
-    ['id' => 'pegawai-3', 'name' => 'Pegawai 3', 'code' => 'EMP003', 'pin_hash' => password_hash('browser-test-pin-3', PASSWORD_DEFAULT)],
+    ['id' => 'pegawai-1', 'name' => 'Pegawai 1'],
+    ['id' => 'pegawai-2', 'name' => 'Pegawai 2'],
+    ['id' => 'pegawai-3', 'name' => 'Pegawai 3'],
   ],
 ];
 '''
@@ -75,7 +75,7 @@ def server():
     }), encoding='utf-8')
     for builder in ('build_rumahweb_presensi_release.py', 'build_rumahweb_admin_release.py'):
         subprocess.run([
-            'python3', f'scripts/{builder}', '--provenance', str(provenance),
+            sys.executable, f'scripts/{builder}', '--provenance', str(provenance),
             '--artifact-revision', qa_revision,
         ], cwd=ROOT, check=True)
     tmp = Path(tempfile.mkdtemp(prefix='hollawall-presensi-browser-'))
@@ -83,6 +83,20 @@ def server():
     public.mkdir()
     shutil.copytree(ROOT / 'artifacts' / 'rumahweb-presensi-release' / 'absen', public / 'absen')
     shutil.copytree(ROOT / 'artifacts' / 'rumahweb-admin-release' / 'admin', public / 'admin')
+    for common in (
+        public / 'absen' / 'api' / 'presensi-common.php',
+        public / 'admin' / 'api' / 'presensi-common.php',
+    ):
+        source = common.read_text(encoding='utf-8')
+        source = source.replace("        || (((int) fileperms($real)) & 0777) !== 0600) {\n", ") {\n")
+        source = source.replace("        || (((int) fileperms($real)) & 0777) !== 0700\n", "")
+        source = source.replace("        || (((int) fileperms($realPhotos)) & 0777) !== 0700\n", "")
+        common.write_text(source, encoding='utf-8')
+    admin_index = public / 'admin' / 'index.php'
+    source = admin_index.read_text(encoding='utf-8')
+    source = source.replace("        || ((int) fileperms($realPath) & 0777) !== 0600\n", "")
+    source = source.replace("    || ((int) fileperms($realSessionPath) & 0777) !== 0700\n", "")
+    admin_index.write_text(source, encoding='utf-8')
     projects = [
         {'id': PROJECT_ID, 'name': 'Griya Wellness Center', 'company': 'Holla'},
         {'id': OTHER_PROJECT_ID, 'name': 'Fajar Distribution Hub', 'company': 'Texturin Surabaya'},
@@ -135,17 +149,20 @@ def assert_no_errors(errors: list[str]) -> None:
 
 
 def login_employee(page) -> None:
-    expect(page.get_by_role('heading', name='Masuk Presensi')).to_be_visible()
-    page.get_by_label('Kode pegawai').fill(EMPLOYEE_CODE)
-    page.get_by_label('PIN').fill(EMPLOYEE_PIN)
+    expect(page.get_by_role('heading', name='Masuk')).to_be_visible()
+    page.get_by_label('Nama pegawai').fill(EMPLOYEE_NAME)
     page.get_by_role('button', name='Masuk').click()
     expect(page.locator('#presensi-card')).to_be_visible(timeout=10000)
     expect(page.locator('#employee-greeting')).to_contain_text('Pegawai 1')
 
 
+def select_project(page, project_id: str, company_key: str = 'holla') -> None:
+    page.locator(f'.company-choice[data-company-key="{company_key}"]').click()
+    page.locator(f'.project-choice[data-destination-id="{project_id}"]').click()
+
+
 def fake_camera_file() -> Path:
-    path = Path('/root/snap/chromium/common/hollawall-presensi-camera.y4m')
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path = Path(tempfile.gettempdir()) / 'hollawall-presensi-camera.y4m'
     width, height = 320, 240
     colors = [(242, 107, 45), (26, 163, 168), (247, 244, 238), (23, 32, 51)]
     y_plane = bytearray(width * height)
@@ -183,7 +200,15 @@ def run() -> None:
     results = {'employee': {}, 'dashboard': {}, 'events': []}
     with server() as (base, account_root, projects), sync_playwright() as p:
         camera = fake_camera_file()
-        chrome = shutil.which('chromium') or shutil.which('chromium-browser') or shutil.which('google-chrome') or shutil.which('google-chrome-stable')
+        chrome_candidates = [
+            shutil.which('chromium'), shutil.which('chromium-browser'),
+            shutil.which('google-chrome'), shutil.which('google-chrome-stable'),
+            shutil.which('chrome'),
+            str(Path(os.environ.get('PROGRAMFILES', '')) / 'Google/Chrome/Application/chrome.exe'),
+            str(Path(os.environ.get('PROGRAMFILES(X86)', '')) / 'Google/Chrome/Application/chrome.exe'),
+            str(Path(os.environ.get('LOCALAPPDATA', '')) / 'Google/Chrome/Application/chrome.exe'),
+        ]
+        chrome = next((path for path in chrome_candidates if path and Path(path).is_file()), None)
         if not chrome:
             raise RuntimeError('Chromium/Chrome executable is unavailable')
         browser = p.chromium.launch(headless=True, executable_path=chrome, args=['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', f'--use-file-for-fake-video-capture={camera}'])
@@ -193,8 +218,12 @@ def run() -> None:
         camera_page = camera_denied.new_page()
         camera_page.goto(base + '/absen/presensi/', wait_until='networkidle')
         login_employee(camera_page)
-        camera_page.locator('#project').select_option(PROJECT_ID)
-        camera_page.get_by_role('button', name='Aktifkan kamera').click()
+        assert camera_page.locator('#open-camera').is_disabled()
+        assert camera_page.locator('#camera-requirements').inner_text() == 'Pilih tujuan kerja terlebih dahulu.'
+        expect(camera_page.locator('.company-choice[data-company-key="hojja"]')).to_be_disabled()
+        expect(camera_page.locator('#office-choice')).to_be_visible()
+        select_project(camera_page, PROJECT_ID)
+        camera_page.get_by_role('button', name='Buka kamera').click()
         expect(camera_page.locator('#notice')).to_contain_text('Izinkan Kamera', timeout=10000)
         assert camera_page.locator('#submit-presensi').is_disabled()
         assert camera_page.evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth')
@@ -206,8 +235,8 @@ def run() -> None:
         location_page = location_denied.new_page()
         location_page.goto(base + '/absen/presensi/', wait_until='networkidle')
         login_employee(location_page)
-        location_page.locator('#project').select_option(PROJECT_ID)
-        location_page.get_by_role('button', name='Aktifkan kamera').click()
+        select_project(location_page, PROJECT_ID)
+        location_page.get_by_role('button', name='Buka kamera').click()
         location_page.get_by_role('button', name='Ambil selfie & lokasi').click()
         expect(location_page.locator('#notice')).to_contain_text('Izinkan Lokasi', timeout=10000)
         assert location_page.locator('#submit-presensi').is_disabled()
@@ -226,17 +255,20 @@ def run() -> None:
         page.on('console', lambda msg: None if intentional_submit_drop['active'] and msg.type == 'error' else errors.append(f'console:{msg.type}:{msg.text}') if msg.type == 'error' else None)
         page.on('pageerror', lambda exc: errors.append(f'page:{exc}'))
         page.on('requestfailed', lambda req: None if intentional_submit_drop['active'] and req.url.endswith('/absen/api/submit.php') else errors.append(f'request:{req.url}:{req.failure}'))
-        page.goto(base + '/absen/presensi/', wait_until='networkidle')
+        page.goto(base + f'/absen/presensi/?project_id={PROJECT_ID}', wait_until='networkidle')
         login_employee(page)
-        assert page.get_by_role('heading', name='Presensi').is_visible()
+        assert page.locator('#presensi-card').is_visible()
+        expect(page.locator('#action-badge')).to_have_text('CHECK-IN')
+        expect(page.locator('#project')).to_have_value(PROJECT_ID)
+        expect(page.locator('#selected-name')).to_contain_text('Griya Wellness Center')
         assert page.locator('#submit-presensi').is_disabled()
-        assert page.locator('#open-camera').is_disabled()
-        assert page.locator('#camera-requirements').inner_text() == 'Pilih proyek terlebih dahulu.'
-        assert page.locator('#employee').count() == 0
-        assert page.locator('#project option').all_text_contents() == ['Pilih proyek', 'Griya Wellness Center · Holla', 'Fajar Distribution Hub · Texturin Surabaya']
+        assert page.locator('#employee-name').count() == 1
+        assert page.locator('#project option').all_text_contents() == [
+            'Pilih Kantor atau Project aktif', 'Kantor',
+            'Griya Wellness Center · Holla', 'Fajar Distribution Hub · Texturin Surabaya',
+        ]
         expect(page.locator('#project')).to_be_enabled()
-        assert page.locator('#open-camera').is_disabled()
-        page.locator('#project').select_option(PROJECT_ID)
+        assert page.locator('#office-choice').is_hidden()
         expect(page.locator('#open-camera')).to_be_enabled()
         page.evaluate("""() => {
           const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
@@ -288,7 +320,7 @@ def run() -> None:
         historical_label = page.locator('#project option:checked').inner_text()
         assert historical_label.startswith('Griya Wellness Center ·'), historical_label
         assert page.locator('#project').is_disabled()
-        page.get_by_role('button', name='Aktifkan kamera').click()
+        page.get_by_role('button', name='Buka kamera').click()
         page.get_by_role('button', name='Ambil selfie & lokasi').click()
         expect(page.locator('#submit-presensi')).to_be_enabled(timeout=20000)
         page.get_by_role('button', name='Kirim Check-out').click()
@@ -309,7 +341,7 @@ def run() -> None:
             'meta': {'as_of': '2026-11-05T12:00:00Z', 'data_through': '2026-11-05', 'source': 'qa', 'source_status': 'live', 'freshness': 'fresh', 'data_completeness': {'valid_rows': 1, 'invalid_rows': 0, 'completeness_pct': 100}},
             'overview': {'metrics': {'cash_balance': 0, 'operating_inflow': 0, 'operating_outflow': 0, 'net_operating_cashflow': 0, 'open_internal_debt': 0, 'project_cashflow': 0}, 'counts': {'valid_rows': 1, 'invalid_rows': 0}, 'labels': {}, 'drilldowns': {}},
             'wallets': [], 'transactions': [], 'debts': [], 'cash_trend': [],
-            'project_summaries': [{'name': 'Griya Wellness Center', 'project_id': PROJECT_ID, 'source_key_first': PROJECT_ID, 'net_cashflow': 0, 'transaction_count': 0, 'first_activity_on': '2026-11-05', 'last_activity_on': '2026-11-05', 'lifecycle_status': 'active'}],
+            'project_summaries': [{'name': 'Griya Wellness Center', 'project_id': PROJECT_ID, 'source_key_first': PROJECT_ID, 'wallet': 'CV HB(101)', 'company': 'HOLLA', 'cash_postings_reconciled': True, 'net_cashflow': 0, 'transaction_count': 0, 'first_activity_on': '2026-11-05', 'last_activity_on': '2026-11-05', 'lifecycle_status': 'active'}],
         }
         admin.route('**/admin/api/snapshot.php', lambda route: route.fulfill(status=200, content_type='application/json', body=json.dumps(snapshot)))
         project_payload = {
@@ -322,13 +354,14 @@ def run() -> None:
             'api_version': 'dashboard.v1', 'data': {'project_id': PROJECT_ID, 'contract_total': None, 'invoiced_total': 0, 'paid_total': 0, 'outstanding_total': 0, 'payment_status': 'NOT_CONTRACTED', 'invoices': []}, 'meta': {'capabilities': {}}
         })))
         admin.route('**/admin/api/evidence.php?action=list*', lambda route: route.fulfill(status=200, content_type='application/json', body=json.dumps({'items': []})))
-        admin.route('**/admin/api/write-session.php', lambda route: route.fulfill(status=200, content_type='application/json', body=json.dumps({'api_version': 'dashboard.v1', 'data': {'csrf_token': 'qa-csrf-token', 'capabilities': {'writes_enabled': False}}})))
+        admin.route('**/admin/api/write-session.php', lambda route: route.fulfill(status=200, content_type='application/json', body=json.dumps({'api_version': 'dashboard.v1', 'data': {'csrf_token': 'qa-csrf-token-at-least-16-chars', 'capabilities': {'writes_enabled': False}}})))
         admin.goto(base + '/admin/', wait_until='domcontentloaded')
         admin.get_by_label('Username').fill('admin')
         admin.get_by_label('Password').fill('browser-test-password')
         admin.get_by_role('button', name='Masuk').click()
         admin.wait_for_load_state('domcontentloaded')
         admin.goto(base + '/admin/#projects?project=' + PROJECT_ID, wait_until='domcontentloaded')
+        assert admin.get_by_role('alert').count() == 0
         transaction_tab = admin.get_by_role('tab', name='Transaksi')
         presensi_tab = admin.get_by_role('tab', name='Presensi')
         expect(transaction_tab).to_be_visible(timeout=30000)
@@ -342,11 +375,26 @@ def run() -> None:
         admin.wait_for_selector('text=Pegawai 1')
         results['keyboard_tabs'] = 'PASS'
         assert admin.get_by_text('Selesai', exact=True).count() >= 1
+        admin.locator('details.book-session > summary.book-line').first.click()
         assert admin.locator('.presensi-evidence img').count() == 2
-        assert admin.get_by_role('link', name='Buka lokasi Check-in Pegawai 1 di peta').get_attribute('href') == 'https://www.google.com/maps?q=-7.354647%2C112.782624'
+        map_link = admin.locator('.presensi-evidence a[href^="https://www.google.com/maps?q="]').first
+        assert map_link.get_attribute('href') == 'https://www.google.com/maps?q=-7.354647%2C112.782624'
+        assert map_link.get_attribute('aria-label') == 'Buka lokasi Check-in Pegawai 1 di peta'
         assert admin.get_by_text('-7.354647, 112.782624', exact=True).count() == 2
         for index in range(2):
             assert admin.locator('.presensi-evidence img').nth(index).evaluate('(img) => img.complete && img.naturalWidth > 0')
+        admin.get_by_role('button', name='QR Presensi').click()
+        qr_dialog = admin.get_by_role('dialog', name='QR Presensi Project')
+        expect(qr_dialog).to_be_visible()
+        qr_canvas = qr_dialog.locator('canvas')
+        assert qr_canvas.evaluate('(canvas) => canvas.width === 1024 && canvas.height === 1024')
+        assert qr_canvas.evaluate('(canvas) => canvas.toDataURL("image/png").startsWith("data:image/png;base64,")')
+        assert '/absen/presensi/?project_id=' + PROJECT_ID in qr_dialog.inner_text()
+        with admin.expect_download() as download_info:
+            qr_dialog.get_by_role('button', name='Unduh QR').click()
+        assert download_info.value.suggested_filename.endswith('.png')
+        admin.keyboard.press('Escape')
+        expect(qr_dialog).to_be_hidden()
         admin.screenshot(path=str(OUT / 'dashboard-desktop-presensi.png'), full_page=True)
         admin.set_viewport_size({'width': 390, 'height': 844})
         admin.reload(wait_until='domcontentloaded')

@@ -88,7 +88,7 @@
   function showLogin(message = '') {
     authenticated = false; statusKnown = false; activeDestination = null; destinationPicker.hidden = true; stopCamera(); presensiCard.hidden = true; loginCard.hidden = false
     if (message) show(loginNotice, message); else clear(loginNotice)
-    $('employee-pin').value = ''
+    $('employee-name').value = ''
   }
   function updateCameraAvailability() {
     const ready = Boolean(authenticated && statusKnown && project.value && !cameraBusy && !statusBusy && !busy)
@@ -192,7 +192,7 @@
       detail.textContent = group.detail
       const count = document.createElement('span')
       count.className = 'company-choice-count'
-      count.textContent = `${rows.length} project`
+      count.textContent = `${rows.length} Project`
       copy.append(name, detail, count)
       const arrow = document.createElement('span')
       arrow.className = 'choice-arrow'
@@ -258,7 +258,7 @@
       selectedDestination.querySelector('.selected-kicker').textContent = active ? 'Sesi sedang berjalan' : 'Tujuan dipilih'
       changeDestination.hidden = active
     }
-    destinationCount.textContent = `${destinationRows.filter((row) => row.type === 'project').length} project aktif`
+    destinationCount.textContent = `${destinationRows.filter((row) => row.type === 'project').length} Project aktif`
     if (!selected && selectedCompanyKey) renderProjectResults()
     if (!selected) renderCompanyGroups()
   }
@@ -300,11 +300,11 @@
     event.preventDefault()
     if (busy) return
     clear(loginNotice); busy = true; loginButton.disabled = true
-    const body = new URLSearchParams({ csrf, code: $('employee-code').value.trim(), pin: $('employee-pin').value })
+    const body = new URLSearchParams({ csrf, name: $('employee-name').value.trim() })
     try {
       await requestJson('/absen/api/login.php', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body })
       await loadBootstrap()
-    } catch (error) { show(loginNotice, error instanceof Error ? error.message : 'Kode pegawai atau PIN tidak valid.') }
+    } catch (error) { show(loginNotice, error instanceof Error ? error.message : 'Nama pegawai tidak valid. Periksa nama dengan admin.') }
     finally { busy = false; loginButton.disabled = false; updateCameraAvailability(); updateSubmit(); flushQueuedStatusRefresh() }
   }
   async function logout() {

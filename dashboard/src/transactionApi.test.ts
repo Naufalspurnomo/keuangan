@@ -51,11 +51,11 @@ const payload: TransactionWritePayload = {
   scope: 'project',
   direction: 'Pemasukan',
   amount: 1_250_000,
-  description: 'Pembayaran proyek Alfa',
+  description: 'Pembayaran Project Alfa',
   wallet: 'CV HB(101)',
   company: 'HOLLA',
   category: 'Bahan Alat',
-  project: 'Proyek Produksi Alfa',
+  project: 'Project Produksi Alfa',
 }
 
 afterEach(() => vi.restoreAllMocks())

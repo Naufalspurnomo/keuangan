@@ -4,7 +4,7 @@ import EmployeeDirectory from './EmployeeDirectory'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-const row = { id: 'test-id', name: 'Operator Uji', code: 'HW101', active: true, revision: '0' }
+const row = { id: 'test-id', name: 'Operator Uji', active: true, revision: '0' }
 const directory = { version: 'presensi.employees.v1', employees: [row], csrf: 'test-form' }
 const response = (data: object, ok = true) => ({ ok, json: async () => data })
 
@@ -27,7 +27,7 @@ it('waits for the server before changing access and shows a conflict without dro
   expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ action: 'disable', id: 'test-id', revision: '0' })
   expect(request.mock.calls[1][1].headers['X-CSRF-Token']).toBe('test-form')
   fireEvent.click(screen.getByText('Batal'))
-  expect(screen.getByText('HW101')).toBeInTheDocument()
+  expect(screen.getByText('Operator Uji')).toBeInTheDocument()
 })
 
 it('shows retry after a failed read and never creates a local fallback', async () => {
@@ -37,5 +37,21 @@ it('shows retry after a failed read and never creates a local fallback', async (
   await screen.findByRole('alert')
   expect(screen.getByText('Tambah karyawan')).toBeDisabled()
   fireEvent.click(screen.getByRole('button', { name: 'Muat ulang daftar karyawan' }))
-  expect(await screen.findByText('HW101')).toBeInTheDocument()
+  expect(await screen.findByText('Operator Uji')).toBeInTheDocument()
+})
+
+it('creates a worker account with only the registered name', async () => {
+  const created = { ...row, id: 'new-worker', name: 'Anton', active: true, revision: '1' }
+  const request = vi.fn().mockResolvedValueOnce(response(directory)).mockResolvedValueOnce(response({
+    version: 'presensi.employees.v1', employees: [created], csrf: 'test-form',
+  }))
+  vi.stubGlobal('fetch', request)
+  render(<EmployeeDirectory />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Tambah karyawan' }))
+  const dialog = screen.getByRole('dialog')
+  fireEvent.change(within(dialog).getByLabelText('Nama karyawan'), { target: { value: 'Anton' } })
+  expect(within(dialog).queryByText(/Kode pegawai|PIN/)).toBeNull()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan karyawan' }))
+  expect(await screen.findByRole('status')).toHaveTextContent('Anton — Akun berhasil dibuat.')
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ action: 'create', name: 'Anton' })
 })

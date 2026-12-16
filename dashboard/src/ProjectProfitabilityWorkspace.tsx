@@ -208,7 +208,7 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
     </header>
     {error && <p role="alert" className="document-state-alert">{error}</p>}
     {classificationError && <p role="alert" className="document-state-alert">{classificationError}</p>}
-    {financeViews.length > 1 && <nav className="project-finance-nav" aria-label="Bagian keuangan proyek">{financeViews.map(([id, label]) => <button type="button" key={id} aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}</nav>}
+    {financeViews.length > 1 && <nav className="project-finance-nav" aria-label="Bagian keuangan Project">{financeViews.map(([id, label]) => <button type="button" key={id} aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}</nav>}
     <div className="project-finance-pane" hidden={view !== 'summary'}>
     <section className="project-profitability-metrics" aria-label={`Ringkasan kas ${project.name}`}>
       <article><small>Nilai kontrak</small><strong>{contract === null ? '—' : IDR.format(contract)}</strong></article>
@@ -223,7 +223,7 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
     <p className="payment-summary-warning">{localReview ? 'Berdasarkan transaksi Project yang tercatat.' : report.finalized ? 'Laba rugi final berdasarkan seluruh pemasukan dan pengeluaran Project. Transaksi baru tetap memperbarui angka ini secara realtime.' : 'Laba rugi akan tersedia setelah Project dinyatakan selesai.'}</p>
     </div>
     <div className="project-finance-pane" hidden={view !== 'profit'}>
-    <section id="project-finance-profit" className="project-cost-breakdown" aria-label="Laba rugi proyek">
+    <section id="project-finance-profit" className="project-cost-breakdown" aria-label="Laba rugi Project">
       <h3>{report.finalized && !localReview ? 'Laba Rugi Final' : 'Laba Rugi'}</h3>
       {!report.finalized && !localReview ? <p>Laporan muncul otomatis setelah Project berstatus Selesai.</p> : <>
         <div className="project-profitability-metrics">

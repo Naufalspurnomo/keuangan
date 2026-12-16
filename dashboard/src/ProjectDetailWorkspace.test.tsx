@@ -25,8 +25,8 @@ describe('ProjectDetailWorkspace', () => {
   it('renders URL-controlled Transaksi, Presensi, and Quotation & Invoice tabs', () => {
     const onRouteChange = vi.fn()
     const onAddTransaction = vi.fn()
-    render(<ProjectDetailWorkspace project={project} tab="transactions" onRouteChange={onRouteChange} onBack={vi.fn()} transactions={<p>Ledger proyek</p>} presensi={<p>Bukti presensi</p>} documents={<p>Pusat dokumen</p>} onAddTransaction={onAddTransaction} />)
-    expect(screen.getByText('Ledger proyek')).toBeTruthy()
+    render(<ProjectDetailWorkspace project={project} tab="transactions" onRouteChange={onRouteChange} onBack={vi.fn()} transactions={<p>Ledger Project</p>} presensi={<p>Bukti presensi</p>} documents={<p>Pusat dokumen</p>} onAddTransaction={onAddTransaction} />)
+    expect(screen.getByText('Ledger Project')).toBeTruthy()
     expect(screen.queryByText(project.id!)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Tambah transaksi' }))
     expect(onAddTransaction).toHaveBeenCalledWith(project)

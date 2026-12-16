@@ -221,7 +221,7 @@ class PresensiIntegrationTests(unittest.TestCase):
             raise AssertionError("CSRF token missing")
         return match.group(1)
 
-    def public_bootstrap(self, origin: str, *, code: str = "EMP001", expected_employee_id: str = "pegawai-1"):
+    def public_bootstrap(self, origin: str, *, name: str = "Pegawai 1", expected_employee_id: str = "pegawai-1"):
         response = requests.get(origin + "/absen/api/bootstrap.php", timeout=5)
         self.assertEqual(response.status_code, 200, response.text)
         anonymous = response.json()
@@ -233,7 +233,7 @@ class PresensiIntegrationTests(unittest.TestCase):
         login = requests.post(
             origin + "/absen/api/login.php",
             headers={"Cookie": f"hollawall_presensi={session_id}", "Origin": origin, "Sec-Fetch-Site": "same-origin"},
-            data={"csrf": anonymous["csrf"], "code": code, "pin": self.employee_pin},
+            data={"csrf": anonymous["csrf"], "name": name},
             allow_redirects=False,
             timeout=5,
         )
@@ -278,14 +278,13 @@ class PresensiIntegrationTests(unittest.TestCase):
                 self.assertNotIn("pin_hash", response.text)
                 return response.json().get("employees", [])
 
-            create = dict(action="create", name="Tim Uji", code="hw041", pin="047128")
+            create = dict(action="create", name="  Tim   Uji  ")
             self.assertEqual(requests.post(url, headers={**admin, "Origin": origin}, json=create, timeout=5).status_code, 403)
-            change({**create, "pin": "short"}, 422)
             row = change(create)[-1]
-            self.assertEqual(row["code"], "HW041")
+            self.assertEqual(row["name"], "Tim Uji")
+            self.assertNotIn("code", row)
             change(create, 409)
-            self.employee_pin = create["pin"]
-            payload, cookie = self.public_bootstrap(origin, code=row["code"], expected_employee_id=row["id"])
+            payload, cookie = self.public_bootstrap(origin, name="  tim   uji ", expected_employee_id=row["id"])
             checked = self.submit(origin, cookie, payload["csrf"], action="check_in")
             self.assertEqual(checked.status_code, 201)
             stale = dict(id=row["id"], revision=row["revision"])
@@ -297,15 +296,12 @@ class PresensiIntegrationTests(unittest.TestCase):
             row = change(dict(id=row["id"], revision=row["revision"], action="enable"))[-1]
             self.assertTrue(row["active"])
             self.assertEqual(requests.get(status_url, headers=cookie, timeout=5).status_code, 401)
-            _, second = self.public_bootstrap(origin, code=row["code"], expected_employee_id=row["id"])
-            self.employee_pin = "724159"
-            change(dict(id=row["id"], revision=row["revision"], action="reset_pin", pin=self.employee_pin))
-            self.assertEqual(requests.get(status_url, headers=second, timeout=5).status_code, 401)
-            _, current = self.public_bootstrap(origin, code=row["code"], expected_employee_id=row["id"])
+            _, current = self.public_bootstrap(origin, name="Tim Uji", expected_employee_id=row["id"])
             self.assertEqual(requests.get(status_url, headers=current, timeout=5).json()["next_action"], "check_out")
             store = self.account_root / ".hollawall-presensi" / "employees.json"
-            self.assertNotIn(self.employee_pin, store.read_text())
-            self.assertNotIn(create["pin"], store.read_text())
+            persisted_employee = json.loads(store.read_text())["accounts"][row["id"]]
+            self.assertNotIn("pin_hash", persisted_employee)
+            self.assertNotIn("code", persisted_employee)
             if os.name != "nt":
                 self.assertEqual(store.stat().st_mode & 0o777, 0o600)
 
@@ -320,7 +316,7 @@ class PresensiIntegrationTests(unittest.TestCase):
             response = requests.post(url, headers=headers, json=dict(action="disable", id=row["id"], revision=row["revision"]), timeout=5)
             self.assertEqual(response.status_code, 200)
             self.assertFalse(requests.get(origin + "/absen/api/bootstrap.php", headers=worker, timeout=5).json()["authenticated"])
-            self.public_bootstrap(origin, code="EMP002", expected_employee_id="pegawai-2")
+            self.public_bootstrap(origin, name="Pegawai 2", expected_employee_id="pegawai-2")
             store = self.account_root / ".hollawall-presensi" / "employees.json"
             store.write_text("{")
             self.assertEqual(requests.get(url, headers=admin, timeout=5).status_code, 503)
@@ -486,7 +482,7 @@ class PresensiIntegrationTests(unittest.TestCase):
             self.assertIn("path=/absen/", cookie.lower())
             self.assertIn("secure", cookie.lower())
             self.assertIn("httponly", cookie.lower())
-            self.assertIn("samesite=strict", cookie.lower())
+            self.assertIn("samesite=lax", cookie.lower())
             expires = re.search(r"expires=([^;]+)", cookie, re.IGNORECASE)
             self.assertIsNotNone(expires, cookie)
             remaining = (parsedate_to_datetime(expires.group(1)) - datetime.now(timezone.utc)).total_seconds()
@@ -717,7 +713,7 @@ class PresensiIntegrationTests(unittest.TestCase):
 
     def test_any_configured_employee_uses_canonical_project_and_reaches_admin_outbox(self) -> None:
         with self.server() as origin:
-            bootstrap, cookie = self.public_bootstrap(origin, code="EMP002", expected_employee_id="pegawai-2")
+            bootstrap, cookie = self.public_bootstrap(origin, name="Pegawai 2", expected_employee_id="pegawai-2")
             checked_in = self.submit(origin, cookie, bootstrap["csrf"], action="check_in")
             self.assertEqual(checked_in.status_code, 201, checked_in.text)
             self.assertEqual(checked_in.json()["record"]["employee_name"], "Pegawai 2")
@@ -894,7 +890,7 @@ class PresensiIntegrationTests(unittest.TestCase):
                 login = requests.post(
                     origin + "/absen/api/login.php",
                     headers=headers,
-                    data={"csrf": csrf, "code": f"BAD{index:03d}", "pin": "wrong-pin"},
+                    data={"csrf": csrf, "name": f"Nama Tidak Terdaftar {index:03d}"},
                     timeout=5,
                 )
                 statuses.append(login.status_code)
@@ -1046,7 +1042,7 @@ class PresensiIntegrationTests(unittest.TestCase):
             failed = requests.post(
                 origin + "/absen/api/login.php",
                 headers={"Cookie": f"hollawall_presensi={session_id}", "Origin": origin, "Sec-Fetch-Site": "same-origin"},
-                data={"csrf": anonymous["csrf"], "code": "EMP001", "pin": self.employee_pin},
+                data={"csrf": anonymous["csrf"], "name": "Pegawai 1"},
                 allow_redirects=False,
                 timeout=5,
             )
