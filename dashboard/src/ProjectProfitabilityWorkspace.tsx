@@ -230,7 +230,7 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
           <article><small>Total pemasukan</small><strong className="positive">{IDR.format(report.income)}</strong></article>
           <article><small>Total pengeluaran</small><strong className="negative">{IDR.format(report.expense)}</strong></article>
           <article><small>Laba sebelum investor</small><strong className={report.net >= 0 ? 'positive' : 'negative'}>{IDR.format(report.net)}</strong></article>
-          <article><small>Potongan investor</small><strong>{report.investorRate ? IDR.format(report.investorShare) : 'Tidak berlaku'}</strong><span>{report.investorRate ? '5% · Holla / Texturin Surabaya' : 'Perusahaan lain'}</span></article>
+          <article><small>Potongan investor</small><strong>{report.investorRate ? IDR.format(report.investorShare) : 'Tidak berlaku'}</strong><span>{report.investorRate ? '5% dari pemasukan · Holla / Texturin Surabaya' : 'Perusahaan lain'}</span></article>
           <article><small>Laba bersih</small><strong className={(report.netAfterInvestor ?? 0) >= 0 ? 'positive' : 'negative'}>{IDR.format(report.netAfterInvestor ?? report.net)}</strong></article>
         </div>
         <p className="payment-summary-warning">{localReview ? 'Berdasarkan transaksi Project yang tercatat.' : 'Rumus: pemasukan − seluruh pengeluaran. Transaksi baru setelah Project selesai tetap masuk realtime.'}</p>

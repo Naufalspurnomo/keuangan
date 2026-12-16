@@ -27,7 +27,7 @@ WALLET_COMPANY_PAIRS = frozenset(
     for wallet, companies in DOMPET_COMPANIES.items()
     for company in companies
 )
-PROJECT_EXPENSE_CATEGORIES = frozenset({"Operasional Project", "Bahan Alat", "Gaji", "Lain-lain"})
+PROJECT_EXPENSE_CATEGORIES = frozenset({"Operasional Project", "Bahan Alat", "Gaji", "Administrasi dan Pengiriman", "Lain-lain"})
 PROJECT_INCOME_CATEGORIES = frozenset({"DP", "DP 1", "DP 2", "Pelunasan"})
 OFFICE_CATEGORIES = frozenset(OPERATIONAL_CATEGORIES)
 

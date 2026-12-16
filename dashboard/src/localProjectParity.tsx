@@ -78,7 +78,7 @@ export function LocalProjectProfitabilityPanel({ project, workspace }: { project
       <article><small>Pemasukan</small><strong className="positive">{IDR.format(result.income)}</strong></article>
       <article><small>Pengeluaran</small><strong className="negative">{IDR.format(result.expense)}</strong></article>
       <article><small>Laba kotor</small><strong className={result.net >= 0 ? 'positive' : 'negative'}>{IDR.format(result.net)}</strong></article>
-      <article><small>Bagian investor</small><strong>{IDR.format(result.investorShare)}</strong></article>
+      <article><small>Bagian investor (5% pemasukan)</small><strong>{IDR.format(result.investorShare)}</strong></article>
       <article><small>Laba bersih</small><strong className={(result.netAfterInvestor ?? result.net) >= 0 ? 'positive' : 'negative'}>{IDR.format(result.netAfterInvestor ?? result.net)}</strong></article>
     </div>
   </section>

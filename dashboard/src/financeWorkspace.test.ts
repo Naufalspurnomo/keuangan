@@ -8,6 +8,7 @@ import {
   createTransaction,
   deleteProject,
   isFinanceWorkspace,
+  projectProfitAndLoss,
   linkLocalProjectPayment,
   localPaymentAvailable,
   projectTotals,
@@ -186,6 +187,20 @@ describe('local finance workspace', () => {
     const total = workspaceTotals(workspace)
     expect(total.net).toBe(total.income - total.expense)
     expect(Number.isSafeInteger(total.office)).toBe(true)
+  })
+
+  it('calculates the investor share from gross income even when the project is loss-making', () => {
+    const workspace = seedFinanceWorkspace()
+    const project = workspace.projects.find((item) => item.company === 'Holla')!
+    const template = workspace.transactions.find((row) => row.project_id === project.id)!
+    const result = projectProfitAndLoss(project, [
+      { ...template, id: 'gross-income', direction: 'income', amount: 1_000, admin_fee: 0, category: 'DP' },
+      { ...template, id: 'large-expense', direction: 'expense', amount: 1_600, admin_fee: 0, category: 'Bahan' },
+    ], true)
+
+    expect(result.net).toBe(-600)
+    expect(result.investorShare).toBe(50)
+    expect(result.netAfterInvestor).toBe(-650)
   })
 
   it('validates internal debt without changing consolidated cash', () => {
