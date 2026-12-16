@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { IDR } from './financeView'
+import { investorShareFromIncome } from './financeWorkspace'
 import { ProjectDocumentApiError, type IdealTargets, type ProjectDocumentApi, type ProjectDocumentCommand, type ProjectDocumentSession, type ProjectIdealTargets } from './projectDocumentApi'
 
 type Ideal = 'A' | 'B' | 'C'
@@ -114,7 +115,7 @@ export default function ProjectIdealSimulation({ projectId, income, actualExpens
   const complete = income > 0 && entries.length > 0 && entries.every((item) => item.amount !== null)
   const simulatedExpense = complete ? entries.reduce((sum, item) => sum + item.amount!, 0) : null
   const net = simulatedExpense === null ? null : income - simulatedExpense
-  const investor = net === null ? null : Math.floor(Math.max(0, net) * investorRate)
+  const investor = net === null ? null : investorShareFromIncome(income, investorRate)
   const profit = net === null || investor === null ? null : net - investor
   const difference = simulatedExpense === null ? null : actualExpense - simulatedExpense
   const updateTarget = (name: string, value: string) => {
@@ -174,7 +175,7 @@ export default function ProjectIdealSimulation({ projectId, income, actualExpens
       {entries.map((item) => <tr key={item.name}><th scope="row">{item.name}</th><td>{editing ? <label className="project-ideal-input"><input aria-label={`Target ${item.name}`} type="number" inputMode="decimal" min="0" max="100" step="0.1" disabled={saving || uncertain} value={item.raw} onChange={(event) => updateTarget(item.name, event.target.value)} /><span>%</span></label> : item.usingActual ? 'Aktual' : item.value === null ? '—' : percent(item.value)}</td><td>{item.amount === null || income <= 0 ? '—' : IDR.format(item.amount)}</td></tr>)}
       <tr className="project-ideal-total"><th scope="row" colSpan={2}>Total pengeluaran</th><td>{simulatedExpense === null ? '—' : IDR.format(simulatedExpense)}</td></tr>
       <tr><th scope="row" colSpan={2}>Akumulasi kas</th><td>{net === null ? '—' : IDR.format(net)}</td></tr>
-      <tr><th scope="row" colSpan={2}>Bagian investor{investorRate > 0 ? ' (5%)' : ''}</th><td>{investor === null ? '—' : investorRate ? `${investor > 0 ? '−' : ''}${IDR.format(investor)}` : 'Tidak berlaku'}</td></tr>
+      <tr><th scope="row" colSpan={2}>Bagian investor{investorRate > 0 ? ' (5% dari pemasukan)' : ''}</th><td>{investor === null ? '—' : investorRate ? `${investor > 0 ? '−' : ''}${IDR.format(investor)}` : 'Tidak berlaku'}</td></tr>
       <tr className="project-ideal-balance"><th scope="row" colSpan={2}>Laba bersih simulasi</th><td>{profit === null ? '—' : IDR.format(profit)}</td></tr>
       <tr><th scope="row" colSpan={2}>Margin laba simulasi</th><td>{profit === null || income <= 0 ? '—' : `${(profit / income * 100).toLocaleString('id-ID', { maximumFractionDigits: 2 })}%`}</td></tr>
     </tbody></table>

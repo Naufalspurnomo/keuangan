@@ -45,8 +45,8 @@ describe('ProjectProfitabilityWorkspace', () => {
     render(<ProjectProfitabilityWorkspace project={{ ...project, status }} rows={rows} api={api} evidenceApi={evidenceApi} initialView="profit" showProfitability localReview />)
     await waitFor(() => expect(api.getPaymentSummary).toHaveBeenCalledWith(project.id))
     const profit = within(screen.getByRole('region', { name: 'Laba rugi proyek' }))
-    expect(profit.getByText('Potongan investor').parentElement).toHaveTextContent(/5\.000/)
-    expect(profit.getByText('Laba bersih').parentElement).toHaveTextContent(/95\.000/)
+    expect(profit.getByText('Potongan investor').parentElement).toHaveTextContent(/20\.000/)
+    expect(profit.getByText('Laba bersih').parentElement).toHaveTextContent(/80\.000/)
     expect(profit.queryByText(/setelah Project berstatus Selesai/)).toBeNull()
   })
   it('includes income admin fees as expenses in the monthly cashflow', async () => {
@@ -83,24 +83,41 @@ describe('ProjectProfitabilityWorkspace', () => {
     expect(metrics.getByText('Sisa nilai kontrak').parentElement).toHaveTextContent(/600\.000/)
     fireEvent.click(screen.getByRole('button', { name: 'Laba Rugi' }))
     expect(screen.getByText('Laba Rugi Final')).toBeTruthy()
-    expect(screen.getByText('Potongan investor').parentElement).toHaveTextContent(/5\.000/)
+    expect(screen.getByText('Potongan investor').parentElement).toHaveTextContent(/20\.000/)
     fireEvent.click(screen.getByRole('button', { name: 'Arus Kas' }))
     expect(screen.getByText(/Media OCR · vision/)).toBeTruthy()
-    expect(screen.getByText('File privat · dikelola admin')).toBeTruthy()
+    expect(screen.getByText('File privat · review manual')).toBeTruthy()
     const monthly = screen.getByRole('table', { name: 'Data tren bulanan' })
     expect(monthly).toHaveTextContent('Nov 26')
     expect(monthly).toHaveTextContent(/400\.000/)
     expect(monthly).toHaveTextContent(/300\.000/)
   })
 
-  it('keeps evidence changes inside transaction correction instead of a second upload action', async () => {
-    const evidence = { ...evidenceApi, list: vi.fn(async () => []) }
-    render(<ProjectProfitabilityWorkspace project={project} rows={rows} api={api} evidenceApi={evidence} />)
+  it('uploads evidence once, reloads authoritative status, and keeps review manual', async () => {
+    const item = {
+      id: '44444444-4444-4444-8444-444444444444', project_id: project.id, ledger_source_key: 'income',
+      mime_type: 'image/png' as const, byte_size: 12, sha256: 'a'.repeat(64), original_name: 'bukti.png',
+      review_status: 'pending' as const, review_note: null, reviewed_at: null,
+      created_at: '2026-11-10T00:00:00Z', lock_version: 0,
+    }
+    const evidence = {
+      list: vi.fn().mockResolvedValueOnce([]).mockResolvedValue([item]),
+      upload: vi.fn(async () => item), replace: vi.fn(), remove: vi.fn(), review: vi.fn(), download: vi.fn(),
+    }
+    const session = {
+      csrfToken: 'csrf-token-that-is-long-enough',
+      capabilities: { projectWrites: true, documentWrites: true, transactionCorrections: false, transactionReversals: false },
+    }
+    render(<ProjectProfitabilityWorkspace project={project} rows={rows} api={api} evidenceApi={evidence} session={session} />)
     fireEvent.click(screen.getByRole('button', { name: 'Arus Kas' }))
-    expect((await screen.findAllByText('Belum ada bukti · buka Edit transaksi untuk menambahkannya')).length).toBe(3)
-    expect(screen.queryByLabelText('Unggah bukti DP')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Setujui' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Tolak' })).toBeNull()
+
+    const file = new File([new Uint8Array([137, 80, 78, 71])], 'bukti.png', { type: 'image/png' })
+    fireEvent.change(await screen.findByLabelText('Unggah bukti DP'), { target: { files: [file] } })
+
+    await waitFor(() => expect(evidence.upload).toHaveBeenCalledWith(project.id, 'income', file, session))
+    expect(await screen.findByText(/Menunggu review/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Setujui' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Tolak' })).toBeTruthy()
   })
 
   it('does not invent contract remainder when authoritative summary is unavailable', async () => {

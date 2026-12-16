@@ -157,16 +157,7 @@ html[data-theme] :is(.ops-pagination, .project-ledger-pagination, .project-lane-
 }
 .project-detail-copy h1 { overflow-wrap: anywhere; }
 .project-detail-copy > p:last-child { margin: 7px 0 0; color: var(--text-secondary); }
-.project-status-control { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 24px; padding: 16px 0; border: 0; border-block: 1px solid var(--border-subtle); border-radius: 0; background: transparent; box-shadow: none; }
-.project-status-copy { min-width: 0; display: grid; grid-template-columns: auto auto; align-items: center; gap: 7px 10px; }
-.project-status-copy p { grid-column: 1 / -1; margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.45; }
-.project-status-actions { display: grid; justify-items: end; gap: 8px; min-width: 0; }
-.project-status-actions > .primary-button { white-space: nowrap; }
-.project-danger-actions { width: 100%; min-width: 0; border-top: 1px solid var(--border-subtle); padding-top: 8px; text-align: right; }
-.project-danger-actions summary { color: var(--text-secondary); cursor: pointer; font-size: 12px; font-weight: 650; list-style-position: inside; }
-.project-danger-actions summary:hover, .project-danger-actions summary:focus-visible { color: var(--text); }
-.project-danger-actions > div { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.project-danger-actions button { min-height: 40px; font-size: 12px; }
+.project-status-control { padding: 14px 0; border: 0; border-block: 1px solid var(--border-subtle); border-radius: 0; background: transparent; box-shadow: none; }
 .project-status-control small { color: var(--text-secondary); font-size: 12px; letter-spacing: 0; text-transform: none; }
 .project-detail-tabs { display: flex; width: 100%; max-width: 100%; gap: 3px; padding: 0; overflow-x: auto; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; box-shadow: none; }
 .project-detail-tabs > button[role='tab'] { position: relative; flex: 0 0 auto; min-width: max-content; min-height: 46px; padding: 0 14px; border: 0; border-radius: 0; background: transparent; color: var(--text-secondary); font-size: 13px; font-weight: 600; }
@@ -258,26 +249,7 @@ html[data-theme='light'] .project-detail-tabs > button[aria-selected='true'], ht
 .transaction-records .workspace-table td small { font-size: 12px; }
 .transaction-records .workspace-table th.number, .transaction-records .workspace-table td.number { text-align: right; }
 .transaction-records .workspace-table th.transaction-action-heading { text-align: center; }
-.transaction-records .row-actions { flex-wrap: nowrap; justify-content: center; }
-.transaction-records .transaction-evidence-cell { display: grid; gap: 4px; min-width: 0; align-content: start; }
-.transaction-records .transaction-evidence-single { display: grid; gap: 3px; min-width: 0; }
-.transaction-records .transaction-evidence-single small { color: var(--text-tertiary); line-height: 1.3; }
-.transaction-evidence-link, .transaction-evidence-upload { display: inline-flex; align-items: center; gap: 6px; width: fit-content; min-height: 32px; padding: 4px 0; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 12px; font-weight: 700; text-decoration: none; cursor: pointer; }
-.transaction-evidence-link:hover:not(:disabled), .transaction-evidence-upload:hover { color: var(--text); }
-.transaction-evidence-upload { position: relative; }
-.transaction-evidence-upload input, .evidence-file-action input { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
-.transaction-evidence-editor { display: grid; gap: 10px; margin: 18px 0 0; padding: 14px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--surface-muted); }
-.transaction-evidence-editor legend { padding: 0 5px; color: var(--text); font-size: 13px; font-weight: 750; }
-.transaction-evidence-editor .field-help { margin: -3px 0 0; }
-.transaction-evidence-editor .form-error, .transaction-evidence-editor .form-success { margin: 0; }
-.transaction-evidence-editor .form-success { padding: 9px 11px; border-left: 3px solid var(--positive); background: color-mix(in srgb, var(--positive) 9%, var(--surface)); color: var(--positive); font-size: 12px; }
-.transaction-evidence-loading { margin: 0; color: var(--text-secondary); font-size: 12px; }
-.transaction-evidence-current { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; min-width: 0; }
-.transaction-evidence-current > span { min-width: 0; color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
-.transaction-evidence-edit-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.evidence-file-action { position: relative; cursor: pointer; }
-.transaction-evidence-remove-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: 100%; color: var(--negative); font-size: 12px; }
-.transaction-evidence-remove-confirm > span { margin-right: auto; }
+.transaction-records .row-actions { flex-wrap: nowrap; }
 .project-register.has-icon-actions article .row-actions { flex-wrap: nowrap; }
 .project-register.has-icon-actions article .row-actions button { flex: none; width: 44px; min-width: 44px; height: 44px; padding: 0; }
 @media (min-width: 901px) {
@@ -712,20 +684,3 @@ html[data-theme] .sidebar nav button.active svg { color: #f7b65d; }
 .transaction-direction-lanes.expense { color: var(--negative); }
 .transaction-direction-lanes.income svg { grid-column: 1; justify-self: start; }
 .transaction-direction-lanes.expense svg { grid-column: 2; justify-self: end; }
-
-@media (max-width: 900px) {
-  .project-status-control { grid-template-columns: minmax(0,1fr); gap: 14px; align-items: start; }
-  .project-status-actions { width: 100%; justify-items: stretch; }
-  .project-status-actions > .primary-button { width: 100%; justify-content: center; }
-  .project-danger-actions { text-align: left; }
-  .project-danger-actions > div { justify-content: stretch; }
-  .project-danger-actions button { flex: 1 1 180px; justify-content: center; }
-}
-
-@media (max-width: 560px) {
-  .transaction-evidence-edit-actions { align-items: stretch; flex-direction: column; }
-  .transaction-evidence-edit-actions > :is(button, label) { width: 100%; justify-content: center; }
-  .transaction-evidence-remove-confirm { align-items: stretch; flex-direction: column; }
-  .transaction-evidence-remove-confirm > span { margin: 0; }
-  .transaction-evidence-remove-confirm > button { width: 100%; justify-content: center; }
-}

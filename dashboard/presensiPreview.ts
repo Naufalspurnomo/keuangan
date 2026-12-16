@@ -9,6 +9,8 @@ export function presensiPreview(): Plugin {
     ['/absen/assets/presensi.css', [new URL('assets/presensi.css', root), 'text/css']],
     ['/absen/assets/presensi.js', [new URL('assets/presensi.js', root), 'text/javascript']],
     ['/absen/brand/hollawall-logo.png', [new URL('./src/assets/hollawall-logo.png', import.meta.url), 'image/png']],
+    ['/absen/brand/hojja-logo.png', [new URL('./src/assets/hojja-logo.png', import.meta.url), 'image/png']],
+    ['/absen/brand/texturin-logo.png', [new URL('./src/assets/texturin-logo.png', import.meta.url), 'image/png']],
   ])
   for (const weight of ['Regular', 'SemiBold', 'Bold']) {
     const path = 'fonts/Montserrat-' + weight + '.ttf'

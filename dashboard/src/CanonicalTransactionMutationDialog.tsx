@@ -1,12 +1,9 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Eye, Paperclip, Trash2, Upload } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
 
 import { Modal } from './FinanceForms'
 import type { FinanceTransaction } from './financeWorkspace'
 import RupiahAmountInput from './RupiahAmountInput'
 import { OFFICE_WRITE_CATEGORIES, PROJECT_CURRENT_INCOME_CATEGORIES, PROJECT_LOCAL_EXPENSE_CATEGORIES } from './transactionMappings'
-import type { ProjectDocumentSession } from './projectDocumentApi'
-import { projectTransactionEvidenceKey, type ProjectEvidenceApi, type ProjectTransactionEvidence } from './projectEvidenceApi'
 
 export interface TransactionMutationDraft {
   reason: string
@@ -18,14 +15,13 @@ export interface TransactionMutationDraft {
   purchasedBy?: string | null
 }
 
-export default function CanonicalTransactionMutationDialog({ row, action, saving, onSubmit, onClose, evidenceApi, evidenceSession }: {
+export default function CanonicalTransactionMutationDialog({ row, action, saving, onSubmit, onClose }: {
   row: FinanceTransaction
   action: 'correction' | 'reversal'
+
   saving: boolean
   onSubmit: (draft: TransactionMutationDraft) => Promise<void>
   onClose: () => void
-  evidenceApi?: ProjectEvidenceApi
-  evidenceSession?: ProjectDocumentSession
 }) {
   const initialCategory = row.category ?? row.office_category ?? ''
   const initialTendon = initialCategory.match(/^Tendon\s+([1-9]\d{0,2})$/i)?.[1] ?? ''
@@ -43,104 +39,10 @@ export default function CanonicalTransactionMutationDialog({ row, action, saving
   const [purchasedBy, setPurchasedBy] = useState(row.purchased_by ?? '')
   const [reason, setReason] = useState('')
   const [error, setError] = useState('')
-  const [evidence, setEvidence] = useState<ProjectTransactionEvidence | null>(null)
-  const [evidenceReady, setEvidenceReady] = useState(false)
-  const [evidenceBusy, setEvidenceBusy] = useState('')
-  const [evidenceError, setEvidenceError] = useState('')
-  const [evidenceNotice, setEvidenceNotice] = useState('')
-  const [evidenceChanged, setEvidenceChanged] = useState(false)
-  const [removeArmed, setRemoveArmed] = useState(false)
-  const evidenceProjectId = row.project_id ?? ''
-  const evidenceSourceKey = projectTransactionEvidenceKey(row)
-  const evidenceEnabled = action === 'correction'
-    && row.scope === 'project'
-    && Boolean(evidenceApi && evidenceSession && evidenceProjectId && evidenceSourceKey)
-  const busy = saving || Boolean(evidenceBusy)
-
-  const reloadEvidence = useCallback(async () => {
-    if (!evidenceApi || !evidenceProjectId || !evidenceSourceKey) return
-    setEvidenceReady(false)
-    setEvidenceError('')
-    try {
-      const items = await evidenceApi.list(evidenceProjectId)
-      setEvidence(items.find((item) => item.ledger_source_key === evidenceSourceKey) ?? null)
-      setEvidenceReady(true)
-    } catch (problem) {
-      setEvidenceError(problem instanceof Error ? problem.message : 'Bukti transaksi belum dapat dimuat.')
-    }
-  }, [evidenceApi, evidenceProjectId, evidenceSourceKey])
-
-  useEffect(() => {
-    if (evidenceEnabled) void reloadEvidence()
-  }, [evidenceEnabled, reloadEvidence])
-
-  async function openEvidence() {
-    if (!evidenceApi || !evidence) return
-    setEvidenceBusy('open')
-    setEvidenceError('')
-    try {
-      const blob = await evidenceApi.download(evidence.id)
-      const url = URL.createObjectURL(blob)
-      window.open(url, '_blank', 'noopener,noreferrer')
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
-    } catch (problem) {
-      setEvidenceError(problem instanceof Error ? problem.message : 'Bukti belum dapat dibuka.')
-    } finally {
-      setEvidenceBusy('')
-    }
-  }
-
-  async function saveEvidence(file?: File) {
-    if (!file || !evidenceApi || !evidenceSession || !evidenceProjectId || !evidenceSourceKey) return
-    const cleanReason = reason.trim()
-    if (!cleanReason) {
-      setEvidenceError('Isi alasan koreksi sebelum mengubah bukti.')
-      return
-    }
-    setEvidenceBusy(evidence ? 'replace' : 'upload')
-    setEvidenceError('')
-    setEvidenceNotice('')
-    try {
-      const next = evidence
-        ? await evidenceApi.replace(evidence, file, cleanReason, evidenceSession)
-        : await evidenceApi.upload(evidenceProjectId, evidenceSourceKey, file, evidenceSession)
-      setEvidence(next)
-      setEvidenceChanged(true)
-      setRemoveArmed(false)
-      setEvidenceNotice(evidence ? 'Bukti diganti. Arsip bukti sebelumnya tetap tersimpan.' : 'Bukti ditambahkan ke transaksi.')
-    } catch (problem) {
-      setEvidenceError(problem instanceof Error ? problem.message : 'Bukti belum dapat disimpan.')
-    } finally {
-      setEvidenceBusy('')
-    }
-  }
-
-  async function removeEvidence() {
-    if (!evidence || !evidenceApi || !evidenceSession) return
-    const cleanReason = reason.trim()
-    if (!cleanReason) {
-      setEvidenceError('Isi alasan koreksi sebelum menghapus bukti.')
-      return
-    }
-    setEvidenceBusy('remove')
-    setEvidenceError('')
-    setEvidenceNotice('')
-    try {
-      await evidenceApi.remove(evidence, cleanReason, evidenceSession)
-      setEvidence(null)
-      setEvidenceChanged(true)
-      setRemoveArmed(false)
-      setEvidenceNotice('Bukti dihapus dari tampilan transaksi. Arsip audit tetap tersimpan.')
-    } catch (problem) {
-      setEvidenceError(problem instanceof Error ? problem.message : 'Bukti belum dapat dihapus.')
-    } finally {
-      setEvidenceBusy('')
-    }
-  }
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
-    if (busy) return
+    if (saving) return
     const cleanReason = reason.trim()
     if (!cleanReason) { setError('Keterangan wajib diisi.'); return }
     if (action === 'reversal') {
@@ -154,10 +56,7 @@ export default function CanonicalTransactionMutationDialog({ row, action, saving
     const resolvedCategory = category === 'Tendon' ? `Tendon ${tendonSequence}` : category
     const materialExpense = row.scope === 'project' && row.direction === 'expense' && resolvedCategory === 'Bahan'
     const buyerChanged = materialExpense && purchasedBy.trim() !== (row.purchased_by ?? '')
-    const transactionChanged = amount !== row.amount || adminFee !== (row.admin_fee ?? 0) || date !== row.date
-      || description.trim() !== row.notes || resolvedCategory !== initialCategory || buyerChanged
-    if (!transactionChanged) {
-      if (evidenceChanged) { onClose(); return }
+    if (amount === row.amount && adminFee === (row.admin_fee ?? 0) && date === row.date && description.trim() === row.notes && resolvedCategory === initialCategory && !buyerChanged) {
       setError('Ubah setidaknya satu nilai sebelum menyimpan koreksi.')
       return
     }
@@ -178,35 +77,22 @@ export default function CanonicalTransactionMutationDialog({ row, action, saving
 
   return <Modal
     title={action === 'correction' ? 'Koreksi transaksi' : 'Hapus transaksi'}
-    copy={action === 'correction' ? `Lingkup ${row.scope === 'project' ? 'Project' : 'Operasional kantor'} · ${row.notes}` : `Transaksi ${row.notes}`}
-    onClose={() => { if (!busy) onClose() }}
+      copy={action === 'correction' ? `Lingkup ${row.scope === 'project' ? 'Project' : 'Operasional kantor'} · ${row.notes}` : `Transaksi ${row.notes}`}
+    onClose={onClose}
   >
-    <form className="finance-form" onSubmit={submit} aria-busy={busy}>
-      {action === 'correction' && <fieldset disabled={busy} className="transaction-correction-fields"><div className="form-grid">
+    <form className="finance-form" onSubmit={submit} aria-busy={saving}>
+      {action === 'correction' && <fieldset disabled={saving} className="transaction-correction-fields"><div className="form-grid">
         <label><span>Tanggal transaksi *</span><input type="date" required value={date} onChange={(event) => setDate(event.target.value)} /></label>
-        <RupiahAmountInput label="Jumlah" value={amount} onChange={setAmount} disabled={busy} />
-        <RupiahAmountInput label="Biaya Admin" required={false} value={adminFee} onChange={setAdminFee} disabled={busy} />
+        <RupiahAmountInput label="Jumlah" value={amount} onChange={setAmount} disabled={saving} />
+        <RupiahAmountInput label="Biaya Admin" required={false} value={adminFee} onChange={setAdminFee} disabled={saving} />
         <label><span>Kategori *</span><select required value={category} onChange={(event) => setCategory(event.target.value)}>{categoryOptions.map((item) => <option value={item} key={item}>{item}</option>)}</select></label>
         {row.scope === 'project' && row.direction === 'income' && category === 'Tendon' && <label><span>Tendon ke- *</span><input type="number" min="1" max="999" step="1" required value={tendonSequence} onChange={(event) => setTendonSequence(event.target.value)} /></label>}
         {row.scope === 'project' && row.direction === 'expense' && category === 'Bahan' && <label><span>Dibeli oleh</span><input maxLength={100} value={purchasedBy} onChange={(event) => setPurchasedBy(event.target.value)} /></label>}
         <label className="wide"><span>Keterangan *</span><textarea required maxLength={200} rows={3} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
       </div></fieldset>}
-      {evidenceEnabled && <fieldset className="transaction-evidence-editor" disabled={busy}>
-        <legend>Bukti transaksi</legend>
-        <p className="field-help">Satu transaksi memiliki satu bukti aktif. Penggantian dan penghapusan dicatat sebagai arsip audit.</p>
-        {evidenceError && <p className="form-error" role="alert">{evidenceError}</p>}
-        {evidenceNotice && <p className="form-success" role="status">{evidenceNotice}</p>}
-        {!evidenceReady ? <p className="transaction-evidence-loading">Memuat bukti transaksi…</p> : evidence ? <>
-          <div className="transaction-evidence-current"><button type="button" className="transaction-evidence-link" onClick={() => void openEvidence()}><Eye size={15} /> Buka bukti</button><span>{evidence.original_name}</span></div>
-          <div className="transaction-evidence-edit-actions">
-            <label className="secondary-button evidence-file-action"><Upload size={15} /> {evidenceBusy === 'replace' ? 'Mengganti…' : 'Ganti bukti'}<input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Ganti bukti transaksi" disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void saveEvidence(file) }} /></label>
-            {!removeArmed ? <button type="button" className="danger-button" onClick={() => setRemoveArmed(true)}><Trash2 size={15} /> Hapus bukti</button> : <div className="transaction-evidence-remove-confirm"><span>Hapus bukti aktif dari transaksi?</span><button type="button" className="secondary-button" onClick={() => setRemoveArmed(false)}>Batal</button><button type="button" className="danger-button" onClick={() => void removeEvidence()}>{evidenceBusy === 'remove' ? 'Menghapus…' : 'Hapus bukti'}</button></div>}
-          </div>
-        </> : <label className="secondary-button evidence-file-action"><Paperclip size={15} /> Tambah bukti<input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Tambah bukti transaksi" disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void saveEvidence(file) }} /></label>}
-      </fieldset>}
-      <label className="mutation-reason"><span>{action === 'correction' ? 'Alasan koreksi' : 'Keterangan penghapusan'} *</span><textarea required maxLength={300} rows={3} value={reason} disabled={busy} onChange={(event) => setReason(event.target.value)} /></label>
+      <label className="mutation-reason"><span>{action === 'correction' ? 'Alasan koreksi' : 'Keterangan penghapusan'} *</span><textarea required maxLength={300} rows={3} value={reason} disabled={saving} onChange={(event) => setReason(event.target.value)} /></label>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <footer><button type="button" className="secondary-button" onClick={onClose} disabled={busy}>Batal</button><button type="submit" className={action === 'correction' ? 'primary-button' : 'primary-button danger'} disabled={busy}>{saving ? action === 'correction' ? 'Menyimpan perubahan…' : 'Menghapus…' : action === 'correction' ? evidenceChanged ? 'Tutup koreksi' : 'Simpan koreksi' : 'Hapus transaksi'}</button></footer>
+      <footer><button type="button" className="secondary-button" onClick={onClose} disabled={saving}>Batal</button><button type="submit" className={action === 'correction' ? 'primary-button' : 'primary-button danger'} disabled={saving}>{saving ? action === 'correction' ? 'Menyimpan perubahan…' : 'Menghapus…' : action === 'correction' ? 'Simpan koreksi' : 'Hapus transaksi'}</button></footer>
     </form>
   </Modal>
 }

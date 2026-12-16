@@ -55,7 +55,7 @@ export async function exportProjectCashPdf(project: FinanceProject, rows: Financ
   addSection('Pemasukan Project', income, 'Total pemasukan', report.income)
   addSection('Pengeluaran Project', expenses, 'Total pengeluaran', report.expense)
   body.push(['Akumulasi kas', '', pdfCurrency(report.net)])
-  body.push(['Bagian investor (5% dari laba)', '', report.investorRate ? `-${pdfCurrency(report.investorShare)}` : 'Tidak berlaku'])
+  body.push(['Bagian investor (5% dari pemasukan)', '', report.investorRate ? `-${pdfCurrency(report.investorShare)}` : 'Tidak berlaku'])
   body.push(['Laba bersih setelah investor', '', pdfCurrency(report.netAfterInvestor ?? report.net)])
   const margin = report.income > 0 ? ((report.netAfterInvestor ?? report.net) / report.income) * 100 : 0
   body.push(['Margin laba', '', `${margin.toLocaleString('id-ID', { maximumFractionDigits: 2 })}%`])

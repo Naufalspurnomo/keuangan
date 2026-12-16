@@ -20,8 +20,8 @@ it('includes investor and profit for an active demo project in the exported repo
   ] }
   const model = buildReportModel(workspace, defaultReportFilters(workspace))
   const report = buildCanonicalReportDataset(workspace, model, 'project-profitability')
-  expect(report.rows[0][8]).toContain('5.000')
-  expect(report.rows[0][9]).toContain('95.000')
+  expect(report.rows[0][8]).toContain('20.000')
+  expect(report.rows[0][9]).toContain('80.000')
   const live = buildCanonicalReportDataset({ ...workspace, mode: 'live' }, model, 'project-profitability')
   expect(live.rows[0].slice(8)).toEqual(['—', '—'])
 })

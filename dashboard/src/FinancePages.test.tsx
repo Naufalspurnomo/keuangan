@@ -32,11 +32,11 @@ describe('empty finance workspaces', () => {
     expect(screen.getAllByRole('button', { name: 'Tambah hutang' })).toHaveLength(1)
   })
 
-  it('retains the tables and header actions when records exist', () => {
+  it('retains the table and relies on the topbar action when records exist', () => {
     const populated = seedFinanceWorkspace()
     const { rerender } = render(<OfficeWorkspace workspace={populated} onAdd={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} />)
     expect(screen.getByRole('table')).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: 'Catat biaya' })).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: 'Catat biaya' })).toBeNull()
     rerender(<DebtWorkspace workspace={populated} onAdd={vi.fn()} />)
     expect(screen.getByRole('table')).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: 'Tambah hutang' })).toHaveLength(1)

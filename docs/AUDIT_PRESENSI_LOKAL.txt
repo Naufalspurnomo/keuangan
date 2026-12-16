@@ -1,0 +1,102 @@
+AUDIT FITUR PRESENSI HOLLAWALL — KODE LOKAL
+Tanggal: 12 Desember 2026
+Ruang lingkup: kode di workspace C:\Naufal\keuangan
+
+CATATAN STATUS
+
+Dokumen ini menjelaskan alur yang tersedia di kode lokal. Perubahan belum di-push atau di-deploy. Isi file ini bukan bukti konfigurasi cPanel, Koyeb, WhatsApp, cron, backup, atau produksi saat ini sudah aktif. UI dashboard diperiksa dengan data API tiruan; API PHP diuji terpisah lewat server lokal dan data sintetis.
+
+1. ALUR PEGAWAI
+
+1) Pegawai membuka /absen/presensi/ dari HP pribadi. Halaman memeriksa sesi. Jika belum masuk, pegawai mengisi kode pegawai dan PIN. Pegawai tidak memilih atau mengetik nama sendiri; nama berasal dari konfigurasi pegawai privat.
+
+2) Setelah autentikasi, server memberi identitas pegawai tersebut, pilihan tujuan presensi berupa `Kantor` dan Project aktif dari katalog backend, token CSRF, serta token pengambilan bukti yang berlaku 5 menit. `Kantor` adalah tujuan presensi tersendiri, bukan Project keuangan. Jika katalog Project atau backend tidak tersedia, pilihan check-in gagal tertutup; daftar lama tidak dipakai.
+
+3) Halaman membaca status sesi dari server:
+   - Belum ada sesi terbuka: pegawai memilih Kantor atau Project aktif, lalu Check-in.
+   - Masih ada sesi terbuka: halaman langsung menampilkan Check-out untuk tujuan sesi itu. Tujuan dikunci. Pegawai menutup sesi tersebut sebelum Check-in di tujuan berikutnya.
+   - Setelah Check-out diterima, status dibaca ulang; pegawai dapat memilih tujuan lain dan membuat sesi berikutnya pada hari yang sama. Contohnya, check-in Kantor, check-out Kantor, lalu check-in Project.
+   - Sesi terbuka tidak direset saat tengah malam. Project yang sudah dinonaktifkan tetap dapat di-check-out agar pegawai tidak terkunci.
+
+4) QR Project bersifat opsional. Admin dapat membuka QR pada Project aktif dan mengunduhnya sebagai SVG. QR membawa project_id untuk memilih Project lebih cepat; QR tidak menggantikan login, kamera, atau GPS dan tidak membuktikan pegawai berada di lokasi tersebut. Jika QR Project B dibuka saat sesi Project A masih aktif, sesi A tetap dipilih dan Check-out A harus dilakukan lebih dulu.
+
+5) Untuk setiap Check-in maupun Check-out, pegawai memberi izin kamera dan lokasi. Kamera dibuka langsung melalui browser; halaman tidak menyediakan unggah dari galeri. Foto dan GPS diambil bersamaan. Jika izin atau pembacaan salah satunya gagal, tombol kirim tetap tidak aktif. Setelah pengambilan, kamera dihentikan dan foto dapat ditinjau atau diambil ulang.
+
+6) Foto dan lokasi harus masih baru saat dikirim. Server menerima observasi maksimal berumur 120 detik dan menolak waktu observasi lebih dari 10 detik di masa depan. GPS disimpan sebagai bukti beserta akurasinya. Tidak ada geofence: jarak ke Project tidak dihitung dan lokasi tidak memblokir check-in.
+
+7) Server memvalidasi ulang identitas sesi, aksi, tujuan, koordinat, waktu bukti, token, dan foto. Satu pegawai hanya boleh punya satu pasangan Check-in yang masih terbuka. Check-in kedua ditolak, termasuk bila dikirim ke tujuan berbeda. Check-out mengikuti tujuan sesi yang terbuka; koordinat GPS Check-out boleh berbeda dari Check-in. Pemeriksaan dilakukan di bawah file lock, sehingga dua Check-in bersamaan tidak semestinya membuat dua sesi terbuka.
+
+8) Setiap kiriman mempunyai submission_id untuk mengenali kiriman yang sama. Jika koneksi putus setelah server menerima bukti, halaman menanyakan status kiriman persis itu sebelum menyimpulkan gagal; ini mengurangi risiko pegawai mengirim event duplikat. Setelah diterima, halaman menyegarkan status dan beralih ke aksi berikutnya.
+
+2. LOGIN DAN BATAS KEAMANAN
+
+- Sesi pegawai menggunakan cookie Secure, HttpOnly, SameSite=Strict, terbatas pada path /absen/; data sesi disimpan di direktori privat, bukan localStorage.
+- Masa maksimum sesi pegawai 90 hari; berakhir setelah 30 hari tanpa aktivitas. Pegawai dapat Keluar dari halaman.
+- PIN disimpan sebagai password hash dalam konfigurasi privat di luar public_html. Kesalahan login memberi pesan umum. Pembatasan mencoba login: 5 kegagalan untuk kombinasi sumber/kode dalam jendela 15 menit; batas sumber keseluruhan 25 kegagalan; penguncian berlangsung 15 menit.
+- POST memakai pemeriksaan same-origin dan CSRF. Token bukti berlaku 5 menit. Batas kiriman presensi adalah 12 event per pegawai per 10 menit.
+- Foto kamera/GPS bukan attestation perangkat. Kode ini tidak membuktikan wajah asli, tidak mendeteksi pemalsuan GPS, dan tidak mengikat satu akun ke satu HP.
+- Tidak ada antrean offline di HP. Pegawai perlu koneksi untuk membaca status/Project dan mengirim presensi.
+- Kode ini mencatat pasangan Check-in/Check-out dan durasinya; belum mengelola jadwal shift, keterlambatan, istirahat, atau payroll. Akun/kode/PIN pegawai dikelola lewat konfigurasi privat, bukan layar administrasi pegawai.
+
+3. FOTO, LOKASI, DAN PENYIMPANAN
+
+- Browser menghasilkan JPEG. Profil kompresi dimulai pada sisi terpanjang 1.280 px dan kualitas 0,86; jika masih di atas 2,5 MB, dicoba 1.024 px/0,78 lalu 960 px/0,72. Jika tetap terlalu besar, kiriman ditolak.
+- Server memeriksa isi MIME dan dimensi gambar, menerima JPEG/PNG/WebP sebagai masukan, menolak gambar yang terlalu gelap/tidak memiliki detail, lalu mengubahnya menjadi JPEG maksimal 1.280 px dan kualitas 85. Hasil server dibatasi 3 MiB dan tidak menyimpan metadata sumber seperti EXIF. Jadi gambar tersimpan adalah JPEG hasil normalisasi, bukan file kamera asli.
+- Satu event Check-in dan satu event Check-out masing-masing menyimpan satu foto. Metadata event disimpan pada events.json; foto berada di /home/<akun>/.hollawall-presensi/photos, di luar public_html. Direktori privat memakai izin 0700; file foto dan events memakai 0600. Foto bukan disimpan di database keuangan atau bundle dashboard.
+- Foto hanya dibaca melalui endpoint admin yang memerlukan sesi admin, memeriksa event dan nama file, membatasi path, serta mengirim Cache-Control private, no-store. WhatsApp menerima salinan terpisah; penghapusan dari cPanel tidak otomatis menghapus salinan WhatsApp atau arsip backup.
+- Data yang disimpan mencakup pegawai, Project, aksi, waktu server UTC, koordinat, akurasi GPS, nama file/dimensi foto, pasangan sesi, submission_id, dan status pengiriman WhatsApp. Dashboard menampilkan waktu dalam zona Asia/Jakarta.
+
+Perkiraan kapasitas dari dokumen operasional, bukan pengukuran server: 20 pegawai x 2 kunjungan Project per hari dapat menghasilkan sampai 80 foto/hari (Check-in dan Check-out untuk tiap kunjungan). Pada batas 3 MiB/foto dan retensi 90 hari, foto saja dapat mendekati 21,1 GiB, sebelum metadata, overhead, backup, dan sesi Check-in yang terlupa.
+
+4. DASHBOARD ADMIN PER PROJECT
+
+1) Sidebar dashboard memiliki halaman Presensi global. Endpoint `/admin/api/presensi-all.php` mensyaratkan sesi admin, menerima filter tujuan (`semua`, `Kantor`, `Project`), periode, pencarian nama/tujuan, dan pagination maksimal 100 baris per halaman. Halaman mengambil sesi terbaru dulu; data foto tetap dibaca lewat endpoint yang mensyaratkan sesi admin.
+
+2) Admin juga dapat membuka detail Project pada `/admin` dan memilih tab Presensi. Panel mengambil data lewat `/admin/api/presensi.php?project_id=...`; endpoint mensyaratkan sesi admin dan hanya mengembalikan sesi Project yang diminta. Presensi Kantor tidak masuk ke tab Project.
+
+3) Kedua tampilan menampilkan jumlah presensi, yang sedang bekerja, yang selesai, serta bukti GPS. Admin dapat mencari, memilih “Hari ini + sesi aktif” atau “Semua riwayat”, dan memperbarui data. Halaman global dapat dimuat per halaman. Sesi aktif tetap ditampilkan pada filter hari ini, termasuk sesi yang dimulai sebelum tengah malam.
+
+4) Satu kartu mewakili satu pasangan kerja pegawai pada Kantor atau satu Project. Kartu memuat nama tujuan, status, Check-in dan Check-out, foto masing-masing, waktu WIB, koordinat, akurasi GPS, tautan Google Maps, durasi, dan status WhatsApp beserta jumlah percobaan. Bukti yang belum ada atau foto yang gagal dimuat memiliki keadaan kosong/error.
+
+5) QR hanya ditawarkan untuk Project aktif yang mempunyai ID katalog. Hasil scan memilih Project lebih dulu, tetapi pegawai masih harus login dan mengambil bukti sendiri.
+
+5. PENGIRIMAN WHATSAPP
+
+- Setelah event dan foto tersimpan, server memicu endpoint internal untuk mencoba pengiriman. Kegagalan pemicu/pengiriman tidak membatalkan presensi yang sudah tersimpan.
+- Worker mengambil event dari outbox dengan secret internal, lease 120 detik, dan batas maksimum 5 percobaan. Ia mengirim JPEG yang sama ke satu grup WhatsApp yang dikonfigurasi, dengan keterangan aksi, pegawai, tujuan (`Kantor` atau nama Project), waktu, GPS/tautan Google Maps, dan akurasi.
+- Status yang dicatat: Menunggu/pending, Terkirim/sent, Gagal/failed, atau Belum diketahui/unknown. Gagal dapat dicoba lagi dengan jeda bertambah sampai batas; hasil unknown tidak diulang otomatis karena pesan mungkin sudah sampai dan pengulangan berisiko menggandakan pesan.
+- Nama lokasi manusiawi opsional. Jika provider Nominatim diaktifkan, hanya koordinat yang dibulatkan ke 3 desimal (sekitar 100 m) dikirim untuk label lokasi; nama pegawai, Project, foto, dan koordinat presisi tidak dikirim ke geocoder. Jika lookup gagal/dinonaktifkan, pengiriman tetap dapat memakai koordinat dan Maps.
+- Pemicu pada kiriman mencoba satu event. Worker CLI dapat mengambil batch terbatas (maksimum 20 per proses). Penjadwal pemulihan worker di server tidak dibuktikan aktif oleh pemeriksaan lokal ini.
+
+6. RETENSI, PURGE, DAN BACKUP
+
+- retention_days wajib diatur di konfigurasi privat, dalam rentang 1–365 hari. bin/purge.php hanya dapat dijalankan dari CLI.
+- Purge menghapus kedua event dan kedua foto dari pasangan yang sudah Check-out dan waktu Check-out-nya melewati batas retensi. Check-in yang masih terbuka sengaja dipertahankan sampai ditutup; masa simpan aktualnya dapat melampaui angka retensi.
+- Purge juga merekonsiliasi penghapusan foto yang terputus di tengah proses dan membuang foto yatim yang tidak punya event. Jika penghapusan gagal, proses mengembalikan error/exit nonzero agar kegagalan terlihat.
+- Repo tidak menjadwalkan purge harian. Perlu cron cPanel setelah backup, pencatatan hasil/exit status, dan alarm saat gagal. Keberadaan cron tersebut belum diverifikasi.
+- Dokumen backup menetapkan target 35 backup harian dan 12 arsip akhir bulan. Target dokumen bukan bukti scheduler aktif, arsip ada, bisa didekripsi, atau retensinya berjalan. Salinan WhatsApp juga memiliki retensi sendiri.
+- Aplikasi membatasi ukuran tiap foto, tetapi tidak memiliki kuota total folder foto atau pemantau sisa disk cPanel. Disk penuh harus menggagalkan penyimpanan secara terlihat; kapasitas dan alarm disk tetap perlu dikelola di hosting.
+
+7. DESAIN UI PEGAWAI YANG BARU DIRAPIKAN
+
+- Memakai identitas Holla: navy, oranye, cyan, dan Montserrat; tata letak netral tanpa ornamen latar/gradient berlebih.
+- Layar masuk dibuat ringkas. Beranda menampilkan nama, status Check-in/Check-out, Project, bukti selfie/lokasi, dan aksi yang sedang dibutuhkan.
+- Selfie dan GPS ditempatkan dalam satu bagian bukti. Instruksi/status panjang dipersingkat; pesan ketika QR bertabrakan dengan sesi aktif menjelaskan bahwa sesi lama harus di-check-out dahulu.
+- Tombol dan fokus keyboard dibuat terlihat; layout responsif untuk ponsel; aturan reduced-motion tersedia.
+
+8. YANG SUDAH DAN BELUM DIVERIFIKASI
+
+Sudah diperiksa: halaman global Presensi di browser lokal pada 1440×1000 dan 390×844 dengan dua catatan tiruan (Kantor aktif dan Project selesai). Tidak ada overflow horizontal; tombol, input, dan select utama setinggi 44 px; fokus keyboard terlihat; reduced-motion tidak menjalankan animasi. Tes browser worker dan React untuk pilihan Kantor, foto/kompresi, filter global, error, empty state, dan pagination dijalankan terpisah. Suite PHP lokal memakai data sintetis: 32 lulus dan 1 dilewati karena Windows tidak menyediakan pemeriksaan mode POSIX dan symlink tanpa hak khusus. Release test dan build dashboard diperiksa terpisah.
+
+Belum dibuktikan pada pemeriksaan ini: server atau data produksi; izin kamera dan GPS pada HP nyata; pengiriman ke grup WhatsApp aktual; isi katalog Project produksi; ukuran rata-rata foto dan sisa kuota cPanel; cron purge; jadwal/arsip backup dan pemulihan; serta scheduler pemulihan WhatsApp.
+
+Hal khusus yang perlu diuji di HP: cookie memakai SameSite=Strict. Perilaku sesi ketika QR dibuka langsung dari aplikasi kamera/scanner bergantung pada cara browser menerima navigasi tersebut; pastikan sesi pegawai yang masih berlaku tetap terbaca, atau catat bila pekerja diminta login lagi. Ini belum diuji pada perangkat nyata.
+
+FILE LOKAL UTAMA
+
+Pekerja: deploy/rumahweb-presensi/presensi/index.php, assets/presensi.css, assets/presensi.js
+API/storage: deploy/rumahweb-presensi/api/*.php, deploy/rumahweb-presensi/bin/purge.php
+Admin: deploy/rumahweb-admin/api/presensi-all.php, api/presensi.php, api/presensi-photo.php, dashboard/src/PresensiWorkspace.tsx, dashboard/src/ProjectPresensiPanel.tsx, dashboard/src/ProjectPresensiQrDialog.tsx
+Operasional: docs/PRESENSI_OPERATIONS.md, docs/BACKUP_RESTORE.md
+
+Tidak ada perubahan deploy/production dilakukan.
