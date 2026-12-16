@@ -30,6 +30,8 @@ import './pending-write-notice.css'
 import './workspace-layout.css'
 import './cash-desk.css'
 import './operations.css'
+// Motion is intentionally last so it coordinates the assembled UI layers.
+import './motion-system.css'
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 20_000 } } })
 

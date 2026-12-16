@@ -127,6 +127,12 @@ function currentRoute(): AppRoute {
   return { page }
 }
 
+function prefersReducedMotion() {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
 const pageMeta: Record<Page, { eyebrow: string; title: string; copy: string }> = {
   overview: { eyebrow: 'DASHBOARD', title: 'Dashboard', copy: 'Posisi keuangan dari seluruh sumber data.' },
   cashflow: { eyebrow: 'KEUANGAN', title: 'Arus Kas', copy: 'Pemasukan dan pengeluaran per periode.' },
@@ -279,6 +285,8 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
   const menuButtonRef = useRef<HTMLButtonElement>(null)
   const mainRef = useRef<HTMLElement>(null)
   const meta = pageMeta[active]
+  const routeMotionKey = [route.page, route.projectId, route.tab, route.document, route.type].filter(Boolean).join(':')
+  const [routeMotionAlt, setRouteMotionAlt] = useState(false)
   const resolvedProjectFilter = projectFilter ? projectRouteAliases?.[projectFilter] ?? projectFilter : undefined
   const selectedProject = resolvedProjectFilter ? finance.workspace.projects.find((project) => project.id === resolvedProjectFilter) : undefined
   const selectedLocalProjectRecord = selectedProject ? localProjectRecord(selectedProject) : undefined
@@ -355,6 +363,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('hollawall-theme', theme) }, [theme])
   useEffect(() => { try { localStorage.setItem('hollawall-sidebar-collapsed', String(sidebarCollapsed)) } catch { /* Preference remains available for this session. */ } }, [sidebarCollapsed])
   useEffect(() => { document.title = `${meta.title} — Hollawall` }, [meta.title])
+  useEffect(() => { setRouteMotionAlt((current) => !current) }, [routeMotionKey])
   useEffect(() => {
     const scrollRestoration = window.history.scrollRestoration
     window.history.scrollRestoration = 'manual'
@@ -422,7 +431,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
     window.history.replaceState({ ...window.history.state, page: active, projectId: projectFilter, scrollY: window.scrollY }, '', window.location.href)
     window.history.pushState({ page, projectId, scrollY: 0, fromPage: active }, '', routeHash(page, projectId))
     setRoute({ page, projectId })
-    window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'auto' }))
+    window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' }))
   }
   const navigate = (page: Page) => { if (active !== page || projectFilter) pushRoute(page) }
   const openProjectDetail = (projectId: string) => pushRoute('projects', projectId)
@@ -438,7 +447,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
     }
     window.history.replaceState({ page: 'projects', scrollY: 0 }, '', routeHash('projects'))
     setRoute({ page: 'projects' })
-    window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'auto' }))
+    window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' }))
   }
   const closeMenu = () => { setMenuOpen(false); if (mobile) window.requestAnimationFrame(() => menuButtonRef.current?.focus()) }
   const commit = (action: () => void, success: string) => { if (readOnly) throw new Error('Data ini hanya dapat dilihat.'); action(); setNotice(success) }
@@ -901,7 +910,9 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
           {readOnly && liveSnapshotError && <section className="document-state-alert live-data-warning" role="alert"><strong>Data keuangan tidak terverifikasi.</strong> Pembaruan gagal: {liveSnapshotError.message}. Angka yang tampil adalah pembacaan terakhir, bukan data terbaru.</section>}
           {readOnly && !canCreateTransactions && !['inbox-reviews', 'presensi'].includes(active) && <p className="form-error">{liveWriteStatus ?? 'Pencatatan transaksi belum tersedia.'}</p>}
           {!['overview', 'projects', 'reports', 'inbox-reviews'].includes(active) && <header className="page-heading"><div><h1>{meta.title}</h1><p>{meta.copy}</p></div></header>}
-          {content}
+          <div className={`workspace-route${routeMotionAlt ? ' is-motion-alt' : ''}`} data-page={route.page}>
+            {content}
+          </div>
         </div>
       </main>
       {!readOnly && modal?.kind === 'project' && <ProjectRecordForm localDemo project={modal.value ? localProjectRecord(modal.value) : undefined} clients={localProjectRecords} onSave={saveLocalProject} onClose={() => setModal(null)} />}

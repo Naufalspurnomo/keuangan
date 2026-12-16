@@ -86,7 +86,7 @@ export default function ProjectRecordForm({ project, clients = [], saving = fals
       setError(reason instanceof Error ? reason.message : 'Project belum dapat disimpan.')
     } finally { submitting.current = false; setPending(false) }
   }
-  return <div className="modal-backdrop" role="presentation"><section ref={dialog.dialogRef} onKeyDown={dialog.onKeyDown} className="modal-card project-record-form" role="dialog" aria-modal="true" aria-label={project ? 'Ubah Project' : 'Buat Project'} tabIndex={-1}>
+  return <div className="modal-backdrop" role="presentation"><section ref={dialog.dialogRef} onKeyDown={dialog.onKeyDown} className="modal-card project-record-form" role="dialog" aria-modal="true" aria-busy={busy || undefined} aria-label={project ? 'Ubah Project' : 'Buat Project'} tabIndex={-1}>
     <header><div><p className="eyebrow">Project</p><h2>{project ? 'Ubah Project' : 'Buat Project baru'}</h2></div><button type="button" className="icon-button" aria-label="Tutup formulir Project" disabled={busy} onClick={close}><X size={19} /></button></header>
     <form onSubmit={submit} noValidate>
       {error && <p className="form-error" role="alert">{error}</p>}

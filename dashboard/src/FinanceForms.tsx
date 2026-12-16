@@ -48,7 +48,7 @@ export function Modal({ title, copy, context, onClose, children, busy = false }:
     return () => { document.removeEventListener('keydown', handleKey); previous?.focus() }
   }, [])
   return <div className="finance-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) onCloseRef.current() }}>
-    <section ref={modalRef} className="finance-modal" role="dialog" aria-modal="true" aria-labelledby="finance-modal-title">
+    <section ref={modalRef} className="finance-modal" role="dialog" aria-modal="true" aria-busy={busy || undefined} aria-labelledby="finance-modal-title">
       <header><div><h2 id="finance-modal-title">{title}</h2>{copy && <p>{copy}</p>}{context}</div><button type="button" className="icon-button" disabled={busy} onClick={() => onCloseRef.current()} aria-label="Tutup"><X size={20} /></button></header>
       {children}
     </section>

@@ -67,7 +67,7 @@ export function useModalDialog(onClose: () => void, active = true, dismissible =
 
 function Modal({ title, children, onClose, busy = false }: { title: string; children: React.ReactNode; onClose: () => void; busy?: boolean }) {
   const dialog = useModalDialog(onClose, true, !busy)
-  return <div className="modal-backdrop" role="presentation"><section ref={dialog.dialogRef} onKeyDown={dialog.onKeyDown} className="modal-card" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
+  return <div className="modal-backdrop" role="presentation"><section ref={dialog.dialogRef} onKeyDown={dialog.onKeyDown} className="modal-card" role="dialog" aria-modal="true" aria-busy={busy || undefined} aria-label={title} tabIndex={-1}>
     <header><div><p className="eyebrow">HUTANG INTERNAL</p><h2>{title}</h2></div><button type="button" className="icon-button" aria-label="Tutup formulir hutang" disabled={busy} onClick={onClose}><X size={19} /></button></header>
     {children}
   </section></div>
