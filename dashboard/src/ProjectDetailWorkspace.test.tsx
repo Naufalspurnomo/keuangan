@@ -54,6 +54,10 @@ describe('ProjectDetailWorkspace', () => {
 
     rerender(<ProjectDetailWorkspace project={project} tab="documents" onRouteChange={vi.fn()} onBack={vi.fn()} transactions={null} presensi={null} documents={null} capabilities={{ projectWrites: true, documentWrites: true, transactionCorrections: false, transactionReversals: false, hardDelete: true }} onEdit={onEdit} onStatusChange={onStatusChange} onDelete={onDelete} />)
     fireEvent.click(screen.getByRole('button', { name: 'Ubah Project' }))
+    expect(screen.getByText('Selesai', { selector: '.project-action-label' })).toBeTruthy()
+    expect(screen.getByText('Batal', { selector: '.project-action-label' })).toBeTruthy()
+    expect(screen.getByText('Hapus', { selector: '.project-action-label' })).toBeTruthy()
+    expect(screen.queryByText('Selesaikan Project', { selector: '.project-action-label' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Batalkan Project' }))
     fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Batalkan Project?' })).getByRole('button', { name: 'Batalkan Project' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
