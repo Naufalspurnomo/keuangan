@@ -554,6 +554,8 @@
   }
   .content .finance-page-stack > :is(.office-summary,.debt-total):first-child { grid-column: 1 / -1; }
   .content .finance-page-stack > .workspace-table-wrap { grid-column: 1 / -1; }
+  /* TransactionRows owns the wrapper, so the office ledger must span both grid columns. */
+  .content .finance-page-stack:has(> .office-summary) > .transaction-table-container { grid-column: 1 / -1; }
   .content .office-summary article {
     min-width: 0;
     margin: 0;
