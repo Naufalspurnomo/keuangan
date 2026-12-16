@@ -21,10 +21,13 @@ header('Cache-Control: no-store');
 </head>
 <body>
   <header class="site-head">
-    <a class="brand-lockup" href="/absen/" aria-label="Hollawall">
+    <div class="site-head-inner">
+      <a class="brand-lockup" href="/absen/" aria-label="Presensi Hollawall">
       <img src="/absen/brand/hollawall-logo.png" alt="" />
-      <span>Presensi Hollawall</span>
-    </a>
+        <span class="brand-copy"><strong>Presensi lapangan</strong><small>Hollawall Group</small></span>
+      </a>
+      <span class="site-head-note">Bukti aktivitas kerja</span>
+    </div>
   </header>
   <main class="compact-main">
     <section id="login-card" class="login-card" aria-labelledby="login-title">
@@ -41,8 +44,14 @@ header('Cache-Control: no-store');
 
     <section id="presensi-card" class="presensi-card" aria-labelledby="form-title" hidden>
       <div class="card-head">
-        <div><p id="employee-greeting" class="eyebrow"></p><h1 id="form-title"><span class="next-label">Selanjutnya</span><span id="action-badge" class="action-badge">CHECK-IN</span></h1></div>
+        <div class="session-heading"><p id="employee-greeting" class="eyebrow"></p><h1 id="form-title"><span class="next-label">Selanjutnya</span><span id="action-badge" class="action-badge">CHECK-IN</span></h1></div>
         <button id="logout-button" type="button" class="text-button">Keluar</button>
+        <svg class="hero-contours" viewBox="0 0 720 260" aria-hidden="true" focusable="false">
+          <path d="M-40 230C110 80 190 88 310 142s204 40 356-92" />
+          <path d="M30 284C180 134 264 140 382 190s212 30 370-96" />
+          <path d="M184 288C312 176 412 186 512 218s170 12 246-52" />
+        </svg>
+        <svg class="hero-swipe" viewBox="0 0 260 48" aria-hidden="true" focusable="false"><path d="M5 27c28-27 37-20 54-3 19 20 35-15 58-5 19 8 26 18 46 14 27-6 42-13 91-8" /></svg>
       </div>
       <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
       <form id="presensi-form" novalidate>
@@ -78,7 +87,7 @@ header('Cache-Control: no-store');
         </section>
         <section class="proof-panel" aria-labelledby="camera-title">
           <div class="proof-section-head">
-            <div><h2 id="camera-title">Selfie dan lokasi</h2></div>
+            <div><span class="section-kicker">Bukti aktivitas</span><h2 id="camera-title">Selfie dan lokasi</h2></div>
             <span id="camera-state" aria-live="polite" class="state-pill">Belum siap</span>
           </div>
           <div class="evidence-layout">
