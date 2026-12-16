@@ -137,7 +137,7 @@ export default function ProjectCashSummary({ project, rows, api, onOpenContract,
           </tbody>)}
           <tfoot>
             <tr className="project-statement-total"><th scope="row">Akumulasi kas</th><td colSpan={2}>{IDR.format(totals.net)}</td></tr>
-            <tr className="project-statement-total"><th scope="row">{totals.investorRate > 0 ? 'Bagian investor (5% dari laba)' : 'Bagian investor'}</th><td colSpan={2}>{totals.investorRate > 0 ? `${totals.investorShare > 0 ? '−' : ''}${IDR.format(totals.investorShare)}` : 'Tidak berlaku'}</td></tr>
+            <tr className="project-statement-total"><th scope="row">{totals.investorRate > 0 ? 'Bagian investor (5% dari pemasukan)' : 'Bagian investor'}</th><td colSpan={2}>{totals.investorRate > 0 ? `${totals.investorShare > 0 ? '−' : ''}${IDR.format(totals.investorShare)}` : 'Tidak berlaku'}</td></tr>
             <tr className="project-statement-balance"><th scope="row">Laba bersih{totals.investorRate > 0 ? ' setelah investor' : ''}</th><td colSpan={2}>{IDR.format(totals.netAfterInvestor ?? totals.net)}</td></tr>
             <tr className="project-statement-total"><th scope="row">Margin laba</th><td colSpan={2}>{totals.income > 0 ? `${(((totals.netAfterInvestor ?? totals.net) / totals.income) * 100).toLocaleString('id-ID', { maximumFractionDigits: 2 })}%` : '—'}</td></tr>
           </tfoot>

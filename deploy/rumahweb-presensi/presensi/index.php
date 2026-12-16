@@ -46,7 +46,36 @@ header('Cache-Control: no-store');
       </div>
       <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
       <form id="presensi-form" novalidate>
-        <label class="project-field"><span>Tujuan kerja</span><select id="project" name="destination_id" required disabled><option value="">Pilih Kantor atau Project aktif</option></select><span id="selected-name" hidden></span><small id="project-context" class="project-context" hidden></small></label>
+        <section class="project-field" aria-labelledby="destination-title">
+          <div class="field-heading">
+            <div><span id="destination-title">Lokasi kerja</span><small>Pilih kantor atau unit usaha, lalu pilih project yang aktif.</small></div>
+            <span id="destination-count" class="field-count" aria-live="polite"></span>
+          </div>
+          <select id="project" class="destination-native-select" name="destination_id" required disabled aria-hidden="true" tabindex="-1"><option value="">Pilih Kantor atau Project aktif</option></select>
+          <div id="destination-picker" class="destination-picker" hidden>
+            <button id="office-choice" type="button" class="office-choice" data-destination-id="office" data-destination-type="office">
+              <span class="office-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20V7.5L12 4l8 3.5V20M8 20v-5h8v5M8 10h.01M12 10h.01M16 10h.01"/></svg></span>
+              <span><strong>Kantor</strong><small>Operasional kantor</small></span>
+              <span class="choice-arrow" aria-hidden="true">→</span>
+            </button>
+            <div id="company-groups" class="company-groups" aria-label="Pilih unit usaha"></div>
+            <div id="project-browser" class="project-browser" hidden>
+              <div class="browser-heading">
+                <button id="back-to-companies" type="button" class="back-button">← <span>Pilih unit lain</span></button>
+                <span id="browser-unit-label" class="browser-unit-label"></span>
+              </div>
+              <label class="project-search"><span class="sr-only">Cari project</span><input id="project-search" type="search" autocomplete="off" placeholder="Cari nama project…" /></label>
+              <div class="project-results-heading"><strong id="project-results-label">Project aktif</strong><span id="project-results-count"></span></div>
+              <div id="project-results" class="project-results" role="listbox" aria-label="Project aktif"></div>
+            </div>
+            <div id="selected-destination" class="selected-destination" hidden>
+              <span class="selected-kicker">Tujuan dipilih</span>
+              <strong id="selected-name"></strong>
+              <button id="change-destination" type="button" class="change-destination">Ganti tujuan</button>
+            </div>
+          </div>
+          <small id="project-context" class="project-context" hidden></small>
+        </section>
         <section class="proof-panel" aria-labelledby="camera-title">
           <div class="proof-section-head">
             <div><h2 id="camera-title">Selfie dan lokasi</h2></div>

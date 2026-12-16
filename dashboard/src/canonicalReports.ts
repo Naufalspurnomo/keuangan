@@ -66,7 +66,7 @@ export function buildCanonicalReportDataset(workspace: FinanceWorkspace, model: 
       const pnl = projectProfitAndLoss(project, workspace.transactions, workspace.mode === 'demo')
       return [project.id, project.name, project.company, project.wallet, status(project.status), money(pnl.income), money(pnl.expense), money(pnl.net), pnl.netAfterInvestor === null ? '—' : money(pnl.investorShare), pnl.netAfterInvestor === null ? '—' : money(pnl.netAfterInvestor)]
     })
-    return { ...base, title: 'Laba Rugi Project', headers: ['UUID', 'Project', 'Unit', 'Dompet', 'Status', 'Pemasukan', 'Pengeluaran', 'Laba sebelum investor', 'Investor 5%', 'Laba bersih'], rows, totals: [['Jumlah Project', String(rows.length)]] }
+    return { ...base, title: 'Laba Rugi Project', headers: ['UUID', 'Project', 'Unit', 'Dompet', 'Status', 'Pemasukan', 'Pengeluaran', 'Laba sebelum investor', 'Investor 5% dari pemasukan', 'Laba bersih'], rows, totals: [['Jumlah Project', String(rows.length)]] }
   }
   if (type === 'project-lifecycle') {
     const rows = workspace.projects.map((project) => [project.id, project.name, status(project.status), project.started_on, project.completed_on ?? '—', project.company, project.wallet])

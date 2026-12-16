@@ -439,12 +439,17 @@ export function investorRate(company: CompanyId) {
   return company === 'Holla' || company === 'Texturin Surabaya' ? 0.05 : 0
 }
 
+/** Bagian investor dihitung dari pemasukan bruto, bukan dari laba setelah biaya. */
+export function investorShareFromIncome(income: number, rate: number) {
+  return Math.floor(Math.max(0, income) * rate)
+}
+
 export function projectProfitAndLoss(project: FinanceProject, transactions: FinanceTransaction[], includeUnfinished = false) {
   const totals = projectTotals(project, transactions)
   const finalized = visibleProjectStatus(project.status) === 'completed'
   const available = finalized || includeUnfinished
   const rate = available ? investorRate(project.company) : 0
-  const investorShare = available ? Math.floor(Math.max(0, totals.net) * rate) : 0
+  const investorShare = available ? investorShareFromIncome(totals.income, rate) : 0
   return { ...totals, finalized, investorRate: rate, investorShare, netAfterInvestor: available ? totals.net - investorShare : null }
 }
 

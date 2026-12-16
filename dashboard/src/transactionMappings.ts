@@ -40,9 +40,9 @@ export function normalizeCanonicalPair(wallet: string, company: string) {
   return canonicalPair(canonicalWallet, canonicalCompany)
 }
 
-export const PROJECT_EXPENSE_WRITE_CATEGORIES = ['Operasional Project', 'Bahan Alat', 'Gaji', 'Lain-lain'] as const
+export const PROJECT_EXPENSE_WRITE_CATEGORIES = ['Operasional Project', 'Bahan Alat', 'Gaji', 'Administrasi dan Pengiriman', 'Lain-lain'] as const
 // Keep legacy categories available for existing records while new forms use the current categories.
-export const PROJECT_LOCAL_EXPENSE_CATEGORIES = ['Bahan', 'Gaji', 'Konsumsi', 'Bonus', 'Akomodasi', 'Alat'] as const
+export const PROJECT_LOCAL_EXPENSE_CATEGORIES = ['Bahan', 'Gaji', 'Konsumsi', 'Bonus', 'Akomodasi', 'Alat', 'Administrasi dan Pengiriman'] as const
 export const PROJECT_CURRENT_INCOME_CATEGORIES = ['DP', 'Tendon', 'Pelunasan'] as const
 export const PROJECT_INCOME_WRITE_CATEGORIES = ['DP', 'DP 1', 'DP 2', 'Pelunasan'] as const
 export const PROJECT_WRITE_CATEGORIES = PROJECT_EXPENSE_WRITE_CATEGORIES

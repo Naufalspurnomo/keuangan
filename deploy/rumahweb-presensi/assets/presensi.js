@@ -10,6 +10,19 @@
   const form = $('presensi-form')
   const project = $('project')
   const projectContext = $('project-context')
+  const destinationPicker = $('destination-picker')
+  const destinationCount = $('destination-count')
+  const officeChoice = $('office-choice')
+  const companyGroups = $('company-groups')
+  const projectBrowser = $('project-browser')
+  const backToCompanies = $('back-to-companies')
+  const browserUnitLabel = $('browser-unit-label')
+  const projectSearch = $('project-search')
+  const projectResultsLabel = $('project-results-label')
+  const projectResultsCount = $('project-results-count')
+  const projectResults = $('project-results')
+  const selectedDestination = $('selected-destination')
+  const changeDestination = $('change-destination')
   const selectedName = $('selected-name')
   const action = $('action')
   const badge = $('action-badge')
@@ -45,6 +58,15 @@
   let submissionId = null
   let hasDestinations = false
   let authenticated = false
+  let destinationRows = []
+  let selectedCompanyKey = ''
+
+  const COMPANY_GROUPS = [
+    { key: 'holla', label: 'Holla', detail: 'Hollawall', logo: '/absen/brand/hollawall-logo.png' },
+    { key: 'hojja', label: 'Hojja', detail: 'Hojja', logo: '/absen/brand/hojja-logo.png' },
+    { key: 'texturin-bali', label: 'Texturin', detail: 'Bali', logo: '/absen/brand/texturin-logo.png' },
+    { key: 'texturin-surabaya', label: 'Texturin', detail: 'Surabaya', logo: '/absen/brand/texturin-logo.png' },
+  ]
 
   function newSubmissionId() {
     const bytes = crypto.getRandomValues(new Uint8Array(16))
@@ -64,7 +86,7 @@
   function clear(element) { element.hidden = true; element.textContent = '' }
   function stopCamera() { if (stream) stream.getTracks().forEach((track) => track.stop()); stream = null; video.srcObject = null }
   function showLogin(message = '') {
-    authenticated = false; statusKnown = false; activeDestination = null; stopCamera(); presensiCard.hidden = true; loginCard.hidden = false
+    authenticated = false; statusKnown = false; activeDestination = null; destinationPicker.hidden = true; stopCamera(); presensiCard.hidden = true; loginCard.hidden = false
     if (message) show(loginNotice, message); else clear(loginNotice)
     $('employee-pin').value = ''
   }
@@ -72,8 +94,6 @@
     const ready = Boolean(authenticated && statusKnown && project.value && !cameraBusy && !statusBusy && !busy)
     openCameraButton.disabled = !ready
     openCameraButton.textContent = cameraBusy ? 'Menyiapkan kamera…' : 'Buka kamera'
-    selectedName.textContent = activeDestination?.name || (project.value ? project.selectedOptions[0]?.textContent : '') || ''
-    selectedName.hidden = !selectedName.textContent || (!project.disabled && selectedName.textContent.length < 27)
     retakeButton.disabled = busy || statusBusy
     submitButton.setAttribute('aria-busy', String(busy))
     cameraRequirements.textContent = !statusKnown ? 'Memastikan status presensi.' : !project.value ? 'Pilih tujuan kerja terlebih dahulu.' : ready ? 'Kamera siap.' : 'Tunggu proses selesai.'
@@ -120,15 +140,148 @@
     }
     return payload
   }
-  function populateDestinations(rows) {
-    project.replaceChildren(new Option('Pilih Kantor atau Project aktif', ''))
+
+  function normalizedCompany(value) {
+    return String(value || '').toLowerCase().replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim()
+  }
+
+  function companyKeyFor(row) {
+    const company = normalizedCompany(row.company)
+    if (company.includes('hojja')) return 'hojja'
+    if (company.includes('bali')) return 'texturin-bali'
+    if (company.includes('surabaya') || company.includes('sby')) return 'texturin-surabaya'
+    if (company.includes('holla') || company.includes('hollawall') || company.includes('cv hb')) return 'holla'
+    return 'other'
+  }
+
+  function companyGroupFor(key) {
+    return COMPANY_GROUPS.find((group) => group.key === key) || { key, label: 'Lainnya', detail: '', logo: '' }
+  }
+
+  function destinationForSelection() {
+    if (activeDestination) return activeDestination
+    return destinationRows.find((row) => row.id === project.value && row.type === (project.selectedOptions[0]?.dataset.destinationType || row.type)) || null
+  }
+
+  function renderCompanyGroups() {
+    const projectRows = destinationRows.filter((row) => row.type === 'project')
+    companyGroups.replaceChildren()
+    for (const group of COMPANY_GROUPS) {
+      const rows = projectRows.filter((row) => companyKeyFor(row) === group.key)
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'company-choice'
+      button.dataset.companyKey = group.key
+      button.disabled = rows.length === 0
+      button.setAttribute('aria-pressed', String(selectedCompanyKey === group.key))
+
+      const logoFrame = document.createElement('span')
+      logoFrame.className = 'company-logo-frame'
+      if (group.logo) {
+        const image = document.createElement('img')
+        image.src = group.logo
+        image.alt = `${group.label} ${group.detail}`.trim()
+        image.loading = 'lazy'
+        logoFrame.append(image)
+      }
+      const copy = document.createElement('span')
+      copy.className = 'company-choice-copy'
+      const name = document.createElement('strong')
+      name.textContent = group.label
+      const detail = document.createElement('small')
+      detail.textContent = group.detail
+      const count = document.createElement('span')
+      count.className = 'company-choice-count'
+      count.textContent = `${rows.length} project`
+      copy.append(name, detail, count)
+      const arrow = document.createElement('span')
+      arrow.className = 'choice-arrow'
+      arrow.textContent = '→'
+      arrow.setAttribute('aria-hidden', 'true')
+      button.append(logoFrame, copy, arrow)
+      companyGroups.append(button)
+    }
+  }
+
+  function renderProjectResults() {
+    if (!selectedCompanyKey) return
+    const group = companyGroupFor(selectedCompanyKey)
+    const query = normalizedCompany(projectSearch.value)
+    const rows = destinationRows
+      .filter((row) => row.type === 'project' && companyKeyFor(row) === selectedCompanyKey)
+      .filter((row) => !query || normalizedCompany(`${row.name} ${row.company}`).includes(query))
+    browserUnitLabel.textContent = `${group.label}${group.detail ? ` · ${group.detail}` : ''}`
+    projectResultsLabel.textContent = rows.length === 1 ? 'Project aktif' : 'Project aktif'
+    projectResultsCount.textContent = `${rows.length} dari ${destinationRows.filter((row) => row.type === 'project' && companyKeyFor(row) === selectedCompanyKey).length}`
+    projectResults.replaceChildren()
+    if (rows.length === 0) {
+      const empty = document.createElement('p')
+      empty.className = 'project-results-empty'
+      empty.textContent = 'Project tidak ditemukan. Coba kata kunci lain.'
+      projectResults.append(empty)
+      return
+    }
     for (const row of rows) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'project-choice'
+      button.dataset.destinationId = row.id
+      button.dataset.destinationType = row.type
+      button.setAttribute('role', 'option')
+      button.setAttribute('aria-selected', String(project.value === row.id))
+      const name = document.createElement('strong')
+      name.textContent = row.name
+      const company = document.createElement('small')
+      company.textContent = row.company
+      const arrow = document.createElement('span')
+      arrow.className = 'choice-arrow'
+      arrow.textContent = '→'
+      arrow.setAttribute('aria-hidden', 'true')
+      button.append(name, company, arrow)
+      projectResults.append(button)
+    }
+  }
+
+  function renderDestinationPicker() {
+    if (!destinationPicker) return
+    destinationPicker.hidden = !authenticated || !statusKnown || !hasDestinations
+    if (destinationPicker.hidden) return
+    const selected = destinationForSelection()
+    const active = Boolean(activeDestination)
+    officeChoice.hidden = active || Boolean(selected && !active) || Boolean(selectedCompanyKey)
+    companyGroups.hidden = active || Boolean(selected && !active) || Boolean(selectedCompanyKey)
+    projectBrowser.hidden = active || !selectedCompanyKey || Boolean(selected && !active)
+    selectedDestination.hidden = !selected
+    if (selected) {
+      const group = selected.type === 'project' ? companyGroupFor(companyKeyFor(selected)) : { label: 'Kantor', detail: 'Operasional' }
+      selectedName.textContent = selected.type === 'project' ? `${selected.name} · ${group.label}${group.detail ? ` ${group.detail}` : ''}` : selected.name
+      selectedDestination.querySelector('.selected-kicker').textContent = active ? 'Sesi sedang berjalan' : 'Tujuan dipilih'
+      changeDestination.hidden = active
+    }
+    destinationCount.textContent = `${destinationRows.filter((row) => row.type === 'project').length} project aktif`
+    if (!selected && selectedCompanyKey) renderProjectResults()
+    if (!selected) renderCompanyGroups()
+  }
+
+  function selectDestination(id, type) {
+    const option = [...project.options].find((item) => item.value === id && item.dataset.destinationType === type)
+    if (!option) return
+    project.value = id
+    project.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+
+  function populateDestinations(rows) {
+    destinationRows = rows.filter((row) => row && row.id && row.name && ['office', 'project'].includes(row.type))
+    selectedCompanyKey = ''
+    project.replaceChildren(new Option('Pilih Kantor atau Project aktif', ''))
+    for (const row of destinationRows) {
       const option = new Option(row.type === 'office' ? row.name : `${row.name} · ${row.company}`, row.id)
       option.dataset.destinationType = row.type
       project.append(option)
     }
-    hasDestinations = rows.length > 0
+    hasDestinations = destinationRows.length > 0
     if (!hasDestinations) project.options[0].textContent = 'Tujuan presensi belum tersedia'
+    renderDestinationPicker()
   }
   async function loadBootstrap() {
     const payload = await requestJson('/absen/api/bootstrap.php')
@@ -220,15 +373,17 @@
       }
       if (background && stateChanged && !activeDestination && notice.classList.contains('info') && notice.textContent.startsWith('Sesi aktif: ')) clear(notice)
       statusKnown = true
+      renderDestinationPicker()
     } catch (error) {
       if (error?.status === 401) { showLogin('Sesi berakhir. Silakan masuk lagi.'); return }
       statusKnown = false
       action.value = ''; badge.textContent = 'STATUS BELUM PASTI'; badge.className = 'action-badge pending'
       show(notice, error instanceof Error ? error.message : 'Status presensi belum tersedia.', 'error', () => loadStatus())
+      renderDestinationPicker()
     } finally {
       statusBusy = false
       project.disabled = !authenticated || !statusKnown || Boolean(activeDestination) || !hasDestinations
-      updateCameraAvailability(); updateSubmit()
+      renderDestinationPicker(); updateCameraAvailability(); updateSubmit()
       flushQueuedStatusRefresh()
     }
   }
@@ -359,7 +514,38 @@
 
   loginForm.addEventListener('submit', login)
   $('logout-button').addEventListener('click', logout)
-  project.addEventListener('change', () => { submissionId = null; requestedProjectId = ''; projectContext.hidden = true; resetProof(); clear(notice) })
+  officeChoice.addEventListener('click', () => selectDestination('office', 'office'))
+  companyGroups.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-company-key]')
+    if (!button || button.disabled) return
+    selectedCompanyKey = button.dataset.companyKey || ''
+    projectSearch.value = ''
+    renderDestinationPicker()
+    projectSearch.focus()
+  })
+  projectResults.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-destination-id]')
+    if (!button) return
+    selectDestination(button.dataset.destinationId, button.dataset.destinationType)
+  })
+  backToCompanies.addEventListener('click', () => {
+    selectedCompanyKey = ''
+    projectSearch.value = ''
+    renderDestinationPicker()
+  })
+  changeDestination.addEventListener('click', () => {
+    if (activeDestination) return
+    const current = destinationRows.find((row) => row.id === project.value && row.type === 'project')
+    selectedCompanyKey = current ? companyKeyFor(current) : ''
+    project.value = ''
+    requestedProjectId = ''
+    resetProof()
+    clear(notice)
+    renderDestinationPicker()
+    if (selectedCompanyKey) projectSearch.focus()
+  })
+  projectSearch.addEventListener('input', renderProjectResults)
+  project.addEventListener('change', () => { submissionId = null; requestedProjectId = ''; projectContext.hidden = true; resetProof(); clear(notice); renderDestinationPicker() })
   openCameraButton.addEventListener('click', openCamera); captureButton.addEventListener('click', captureProof); retakeButton.addEventListener('click', openCamera)
   form.addEventListener('submit', submitPresensi); window.addEventListener('pagehide', stopCamera)
   window.addEventListener('focus', refreshStatusWhenAvailable)

@@ -104,7 +104,7 @@ function SectionTimeline({ portfolio, projects, window, selected, onSelect, onNe
   return <section className={`vertical-project-section ${portfolio.toLocaleLowerCase('id-ID')}`} aria-label={`Timeline Project ${portfolio}`}>
     <header>
       <div><h3>{mobile ? `Project ${portfolio}` : `Rentang Project ${portfolio}`}</h3></div>
-      {onNew && <button type="button" className="timeline-add-project" aria-label={`Tambah Project ${portfolio}`} title={`Tambah Project ${portfolio}`} onClick={onNew}><Plus size={20} aria-hidden="true" /></button>}
+      <button type="button" hidden={!onNew} className="new-project-button" aria-label={`Tambah Project ${portfolio}`} onClick={onNew}><Plus size={15} />Project baru</button>
     </header>
     {items.length > 0 && <div className="project-lane-navigation" aria-label={`Navigasi Project ${portfolio}`}>
       <span>{visibleRange.start}–{Math.min(visibleRange.end, items.length)} dari {items.length} Project</span>

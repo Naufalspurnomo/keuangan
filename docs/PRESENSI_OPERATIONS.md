@@ -8,6 +8,14 @@ Each accepted Check-in/Check-out is durable before WhatsApp delivery starts. The
 
 Location is evidence, not a project geofence. The server preserves the device coordinates and horizontal GPS accuracy. WhatsApp always includes a Google Maps link plus an explicit `Akurasi GPS: ±N m` label. The system does not infer that `±N m` means distance from a project site and does not reject attendance based on a project radius.
 
+## Selfie processing and storage
+
+The phone mirrors the camera preview, scales the long edge to at most 1,280 pixels, and encodes JPEG at quality 0.86. If that exceeds 2.5 MB, it retries at 1,024 pixels/0.78 and then 960 pixels/0.72. It refuses the upload if it still cannot produce a JPEG under that limit. The server independently checks MIME bytes and image dimensions, rejects unusable/dark images, decodes with GD, resizes to at most 1,280 pixels, and re-encodes JPEG at quality 85. That server re-encode removes source metadata such as EXIF; the stored image is the normalized JPEG, not the original camera file. The normalized result is capped at 3 MiB.
+
+Each accepted Check-in and Check-out creates one normalized JPEG, capped at 250,000 bytes (250 KB). The browser reduces size before upload and the server enforces the saved size independently. Older clients can still submit larger input within the existing upload limit; the original is not retained. The private files are stored under `/home/<hosting-user>/.hollawall-presensi/photos`, outside `public_html`; the directory is owner-only (`0700`) and photo files are owner-only (`0600`). Event metadata is written separately to `events.json` (`0600`). The admin API returns metadata and a same-origin photo URL; the authenticated photo endpoint reads the private file with `Cache-Control: private, no-store`. The image is not embedded in the dashboard bundle or the finance database. WhatsApp delivery sends a second copy to the configured group, which has its own retention and access controls.
+
+Budget the cPanel account before choosing a retention period. For completed sessions with a successful daily purge, estimate steady-state photo storage as `photo events per day × 3 MiB × retention days`, before event metadata, filesystem overhead, and backups. For example, 20 employees doing two project visits each day could produce up to 80 photos/day; at the file cap for 90 days that steady-state estimate is about 21.1 GiB of private photos. This is not a hard upper bound: open check-ins are deliberately preserved until checkout, so forgotten check-outs and missed purge runs can retain photos beyond 90 days. Measure real daily event counts and representative JPEG sizes, include a reserve for unresolved open sessions, and budget local backup staging separately. Keep retained encrypted archives off the same cPanel quota unless their additional space has been measured. WhatsApp media is another separately retained copy. The application limits each file; it does not enforce a total directory quota or monitor the hosting account's remaining disk allocation. Configure quota headroom and an external disk-usage alert. A full disk must fail the submission visibly; it must never be treated as a saved attendance event.
+
 Human-readable locality is optional. With `PRESENSI_GEOCODER_PROVIDER=nominatim`, the backend sends coordinates rounded to three decimal places (roughly 100 m) to the configured HTTPS Nominatim endpoint solely to obtain a short label such as `Tunjungan, Surabaya, Jawa Timur`. It never sends employee, project, event, photo, or exact six-decimal coordinates to the geocoder. PostgreSQL stores only the coarse location key, result label/outcome, and expiry; a shared limiter, positive cache, negative cache, and 429 backoff prevent per-process request bursts. WhatsApp attributes successful labels to `© OpenStreetMap contributors`. Set `PRESENSI_GEOCODER_PROVIDER=disabled` to prevent third-party lookup; coordinates and Maps remain available. If lookup, provider, schema, or PostgreSQL is unavailable, WhatsApp delivery continues with exact coordinates and Maps without a locality label.
 
 ## Selfie size and quality
@@ -104,10 +112,14 @@ The deployer stages and byte-verifies both paths, activates them together, and r
 
 ## Retention and rollback
 
+`bin/purge.php` is CLI-only. This repository does not schedule the daily purge: configure an owner-scoped cPanel Cron Job to run it every day after the coordinated backup, record its JSON output and exit status, and alert an operator if it fails. The manual GitHub `Rumahweb Presensi Exact Cleanup` workflow removes explicitly selected events; it is not the retention scheduler. Purge retains attendance events and removes photos for completed pairs older than `retention_days`. Open sessions and photos needed for eligible WhatsApp retries remain available. An expired photo is marked on the corresponding event, and a later run reconciles interrupted photo deletions. Historical events already removed by an earlier purge can only be recovered from a verified backup.
+
 Daily retention:
 
 ```bash
 php /home/<hosting-user>/public_html/absen/bin/purge.php
 ```
+
+The configured photo retention does not erase photos already delivered to WhatsApp or copies in encrypted backups. `docs/BACKUP_RESTORE.md` sets targets of 35 daily and 12 month-end archives, but this repository does not prove the hosting scheduler, archive inventory, or deletion job is active. Verify those separately and include backup and WhatsApp copies in the approved evidence-retention policy.
 
 Rollback application directories only. Never delete private attendance evidence, private config, or sessions during application rollback. If submission must be disabled, remove/rename only public `/absen`; retain `/admin` and private evidence for readback.

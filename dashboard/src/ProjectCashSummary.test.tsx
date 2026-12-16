@@ -116,8 +116,8 @@ describe('Project cash summary', () => {
     expect(expenseCells[1]).toHaveTextContent('Rp 600')
     expect(statement.getByRole('row', { name: /Total pengeluaran/ })).toHaveTextContent('Rp 800')
     expect(statement.getByRole('row', { name: /Akumulasi kas/ })).toHaveTextContent('Rp 200')
-    expect(statement.getByRole('row', { name: /Bagian investor/ })).toHaveTextContent('Rp 10')
-    expect(statement.getByRole('row', { name: /Laba bersih setelah investor/ })).toHaveTextContent('Rp 190')
+    expect(statement.getByRole('row', { name: /Bagian investor/ })).toHaveTextContent('Rp 50')
+    expect(statement.getByRole('row', { name: /Laba bersih setelah investor/ })).toHaveTextContent('Rp 150')
     const category = statement.getByRole('button', { name: /Bahan/ })
     expect(category).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(category)
@@ -164,9 +164,9 @@ describe('Project cash summary', () => {
     expect(screen.getByRole('button', { name: 'Unduh Rincian Kas PDF' })).toBeDisabled()
   })
   it.each([
-    ['Holla', 'active', 'Rp 30', 'Rp 570'],
-    ['Holla', 'completed', 'Rp 30', 'Rp 570'],
-    ['Texturin Surabaya', 'active', 'Rp 30', 'Rp 570'],
+    ['Holla', 'active', 'Rp 50', 'Rp 550'],
+    ['Holla', 'completed', 'Rp 50', 'Rp 550'],
+    ['Texturin Surabaya', 'active', 'Rp 50', 'Rp 550'],
     ['Hojja', 'active', 'Tidak berlaku', 'Rp 600'],
     ['Texturin Bali', 'completed', 'Tidak berlaku', 'Rp 600'],
   ] as const)('shows the correct investor calculation for %s (%s)', (company, status, investor, net) => {
@@ -204,12 +204,12 @@ describe('Project cash summary', () => {
     fireEvent.click(statement.getByRole('button', { name: /Biaya admin pemasukan/ }))
     expect(statement.getByRole('list', { name: 'Transaksi Biaya admin pemasukan' })).toHaveTextContent('Pembayaran klien')
     const completed = projectProfitAndLoss({ ...project, company: 'Holla', status: 'completed' }, rows)
-    expect(completed.investorShare).toBe(17)
-    expect(completed.netAfterInvestor).toBe(333)
+    expect(completed.investorShare).toBe(50)
+    expect(completed.netAfterInvestor).toBe(300)
     for (const status of ['active', 'completed', 'cancelled'] as const) {
       const result = projectProfitAndLoss({ ...project, company: 'Holla', status }, rows, true)
-      expect(result.investorShare).toBe(17)
-      expect(result.netAfterInvestor).toBe(333)
+      expect(result.investorShare).toBe(50)
+      expect(result.netAfterInvestor).toBe(300)
     }
     const loss = projectProfitAndLoss({ ...project, company: 'Holla', status: 'active' }, [rows[1]], true)
     expect(loss.investorShare).toBe(0)

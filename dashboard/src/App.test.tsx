@@ -340,7 +340,7 @@ describe('Hollawall finance workspace', () => {
     const statement = await screen.findByRole('region', { name: 'Rincian kas berdasarkan kategori' })
     expect(screen.queryByRole('tab', { name: 'Laba Rugi' })).toBeNull()
     expect(screen.getByRole('tab', { name: 'Ringkasan' })).toHaveAttribute('aria-selected', 'true')
-    expect(within(statement).getByText('Bagian investor (5% dari laba)')).toBeTruthy()
+    expect(within(statement).getByText('Bagian investor (5% dari pemasukan)')).toBeTruthy()
     expect(within(statement).getByText('Laba bersih setelah investor')).toBeTruthy()
   })
 

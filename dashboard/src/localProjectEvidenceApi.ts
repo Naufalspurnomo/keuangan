@@ -29,17 +29,10 @@ export function createLocalProjectEvidenceApi(): ProjectEvidenceApi {
   return {
     async list(projectId) {
       const rows = await run<LocalEvidence[]>('readonly', (store) => store.getAll())
-      const active = new Map<string, LocalEvidence>()
-      rows
-        .filter((row) => row.project_id === projectId)
-        .sort((a, b) => b.created_at.localeCompare(a.created_at))
-        .forEach((row) => { if (!active.has(row.ledger_source_key)) active.set(row.ledger_source_key, row) })
-      return [...active.values()]
+      return rows.filter((row) => row.project_id === projectId).sort((a, b) => b.created_at.localeCompare(a.created_at))
     },
     async upload(projectId, ledgerSourceKey, file) {
       if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size < 1 || file.size > 5 * 1024 * 1024) throw new Error('Bukti wajib JPEG, PNG, atau WebP maksimal 5 MiB.')
-      const current = await this.list(projectId)
-      if (current.some((row) => row.ledger_source_key === ledgerSourceKey)) throw new Error('Transaksi ini sudah memiliki bukti. Buka Edit transaksi untuk menggantinya.')
       const hash = await crypto.subtle.digest('SHA-256', await file.arrayBuffer())
       const row: LocalEvidence = {
         id: crypto.randomUUID(), project_id: projectId, ledger_source_key: ledgerSourceKey,

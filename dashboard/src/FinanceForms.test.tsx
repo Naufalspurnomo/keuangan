@@ -105,7 +105,7 @@ describe('TransactionForm project lock', () => {
     render(<TransactionForm projects={[project]} lockedProjectId={project.id} canonicalProjectContext onSave={onSave} onClose={vi.fn()} />)
 
     const category = screen.getByLabelText('Kategori *')
-    expect(within(category).getAllByRole('option').map((option) => option.textContent)).toEqual(['Bahan', 'Gaji', 'Konsumsi', 'Bonus', 'Akomodasi', 'Alat'])
+    expect(within(category).getAllByRole('option').map((option) => option.textContent)).toEqual(['Bahan', 'Gaji', 'Konsumsi', 'Bonus', 'Akomodasi', 'Alat', 'Administrasi dan Pengiriman'])
     fireEvent.change(category, { target: { value: 'Akomodasi' } })
     fireEvent.change(screen.getByLabelText('Jumlah *'), { target: { value: '500000' } })
     fireEvent.change(screen.getByLabelText('Keterangan *'), { target: { value: 'Penginapan tim' } })
@@ -185,7 +185,7 @@ describe('TransactionForm project lock', () => {
     expect(screen.queryByLabelText('Dompet Project')).toBeNull()
     expect(screen.queryByLabelText('Unit usaha Project')).toBeNull()
     expect(screen.queryByText('TX SBY', { selector: 'option' })).toBeNull()
-    expect(within(screen.getByLabelText('Kategori *')).getAllByRole('option').map((option) => option.textContent)).toEqual(['Bahan', 'Gaji', 'Konsumsi', 'Bonus', 'Akomodasi', 'Alat'])
+    expect(within(screen.getByLabelText('Kategori *')).getAllByRole('option').map((option) => option.textContent)).toEqual(['Bahan', 'Gaji', 'Konsumsi', 'Bonus', 'Akomodasi', 'Alat', 'Administrasi dan Pengiriman'])
     fireEvent.change(screen.getByLabelText('Dibeli oleh'), { target: { value: 'Naufal' } })
     fireEvent.change(screen.getByLabelText('Jumlah *'), { target: { value: '500000' } })
     fireEvent.change(screen.getByLabelText('Keterangan *'), { target: { value: 'Bahan proyek pertama' } })

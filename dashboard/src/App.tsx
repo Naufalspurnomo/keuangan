@@ -713,9 +713,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
   const inProjectDetail = active === 'projects' && Boolean(selectedProject || productionProject)
   const showTopbarAdd = Boolean(addAction) && !inProjectDetail
     && ((!readOnly && ['projects', 'office', 'debts'].includes(active))
-      || (canCreateTransactions && active === 'office')
-      || (active === 'projects' && projectCapabilities.projectWrites))
-  const topbarAddLabel = active === 'projects' && projectCapabilities.projectWrites ? 'Buat Project' : addAction?.label
+      || (canCreateTransactions && active === 'office'))
 
   const productionFinance = productionProject ? productionFinanceProject(productionProject) : null
   const productionProjectId = productionProject?.id
@@ -895,7 +893,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
           <div className="breadcrumbs"><span>Hollawall Group</span><b>/</b><strong>{productionProject?.name ?? selectedProject?.name ?? meta.title}</strong></div>
           <div className="topbar-actions">
 
-            {showTopbarAdd && addAction && <button className="topbar-add" aria-label={topbarAddLabel} onClick={addAction.run}><Plus size={16} /><span>{topbarAddLabel}</span></button>}
+            {showTopbarAdd && addAction && <button className="topbar-add" aria-label={addAction.label} onClick={addAction.run}><Plus size={16} /><span>{addAction.label}</span></button>}
             <ThemeToggle theme={theme} setTheme={setTheme} />
           </div>
         </header>
@@ -912,15 +910,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
       {!readOnly && modal?.kind === 'debt' && <DebtForm debt={modal.value} project={finance.workspace.projects.find((project) => project.id === modal.projectId)} onSave={saveDebt} onClose={() => setModal(null)} />}
       {readOnly && modal?.kind === 'debt' && !modal.value && <CanonicalDebtCreateForm projects={transactionProjects} initialProjectId={modal.projectId} initialBorrower={modal.borrower} saving={debtBusy} onSave={saveLiveDebt} onClose={() => setModal(null)} />}
       {readOnly && modal?.kind === 'debt' && modal.value && <CanonicalDebtRepaymentForm debt={modal.value} saving={debtBusy} onSave={(amount, occurredOn, description) => repayLiveDebt(modal.value!, amount, occurredOn, description)} onClose={() => setModal(null)} />}
-      {readOnly && transactionMutationTarget && <CanonicalTransactionMutationDialog
-        row={transactionMutationTarget.row}
-        action={transactionMutationTarget.action}
-        saving={transactionLifecycleBusyId === transactionMutationTarget.row.id}
-        onSubmit={submitTransactionMutation}
-        onClose={() => { if (!transactionLifecycleBusyId) setTransactionMutationTarget(null) }}
-        evidenceApi={productionEvidence}
-        evidenceSession={projectSession}
-      />}
+      {readOnly && transactionMutationTarget && <CanonicalTransactionMutationDialog row={transactionMutationTarget.row} action={transactionMutationTarget.action} saving={transactionLifecycleBusyId === transactionMutationTarget.row.id} onSubmit={submitTransactionMutation} onClose={() => { if (!transactionLifecycleBusyId) setTransactionMutationTarget(null) }} />}
       {readOnly && debtMutationTarget && <CanonicalDebtMutationDialog debt={debtMutationTarget.debt} action={debtMutationTarget.action} saving={debtBusy} onSubmit={submitDebtMutation} onClose={() => { if (!debtBusy) setDebtMutationTarget(null) }} />}
       {deleteConfirmation && <DeleteConfirmationDialog confirmation={deleteConfirmation} onClose={() => setDeleteConfirmation(null)} />}
       {projectModal && <ProjectRecordForm project={projectModal === 'create' ? undefined : projectModal} clients={productionProjects} saving={projectBusy} onSave={saveProductionProject} onClose={() => setProjectModal(null)} />}
