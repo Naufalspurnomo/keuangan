@@ -19,6 +19,28 @@
     font-size: 14px;
   }
   .app-shell .content :is(.secondary-button,.primary-button,.export-button) { border-radius: var(--control-radius); box-shadow: none; }
+  .app-shell .content .project-status-control > div:first-child {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .app-shell .content .project-status-control > .project-lifecycle-actions {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 0;
+    flex-wrap: nowrap;
+  }
+  .app-shell .content .project-status-control > .project-lifecycle-actions > .secondary-button {
+    min-width: 0;
+    min-height: 40px;
+    padding-inline: 12px;
+    white-space: nowrap;
+  }
+  .app-shell .content .project-action-label { display: inline; }
   .app-shell .content :is(.project-detail-empty,.ops-empty,.workbench-empty) {
     padding: 24px 16px;
     border-block: var(--rule);
@@ -88,6 +110,15 @@
     .cash-analysis .desk-detail { width: 100%; }
     .cash-figures { grid-template-columns: repeat(2,minmax(0,1fr)); }
     .cash-figures div:last-child { padding: 0; border: 0; }
+  }
+  @media (max-width: 680px) {
+    .app-shell .content .project-status-control > .project-lifecycle-actions {
+      justify-content: flex-start;
+      flex-wrap: wrap;
+    }
+    .app-shell .content .project-status-control > .project-lifecycle-actions > .secondary-button {
+      flex: 1 1 auto;
+    }
   }
   @container desk (max-width: 675px) {
     .cash-statement { padding-bottom: 16px; }
