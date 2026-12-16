@@ -100,6 +100,38 @@ export class ProjectDocumentApiError extends Error {
   }
 }
 
+export type IdealTargets = Record<'A' | 'B' | 'C', Record<string, string>>
+export interface ProjectIdealTargets { project_id: string; targets: IdealTargets; lock_version: number }
+
+function normalizeIdealTargets(value: unknown): ProjectIdealTargets {
+  const item = record(value)
+  const levels = record(item?.targets)
+  if (!item || typeof item.project_id !== 'string' || !UUID.test(item.project_id)
+      || !Number.isSafeInteger(item.lock_version) || Number(item.lock_version) < 0 || !levels
+      || Object.keys(levels).sort().join(',') !== 'A,B,C') throw new ProjectDocumentApiError('Target simulasi tidak valid.', { code: 'invalid_ideal_targets' })
+  const targets = {} as IdealTargets
+  for (const level of ['A', 'B', 'C'] as const) {
+    const categories = record(levels[level])
+    if (!categories || Object.keys(categories).length > 50) throw new ProjectDocumentApiError('Target simulasi tidak valid.', { code: 'invalid_ideal_targets' })
+    targets[level] = {}
+    for (const [name, value] of Object.entries(categories)) {
+      if (!name || name !== name.trim() || name.length > 100 || /[\x00-\x1f]/.test(name)
+          || ['__proto__', 'constructor', 'prototype'].includes(name.toLowerCase())
+          || typeof value !== 'string' || (value !== '' && (!/^(?:0|[1-9]\d{0,2})(?:\.\d{1,4})?$/.test(value) || Number(value) > 100))) {
+        throw new ProjectDocumentApiError('Target simulasi tidak valid.', { code: 'invalid_ideal_targets' })
+      }
+      targets[level][name] = value
+    }
+  }
+  return { project_id: item.project_id.toLowerCase(), targets, lock_version: Number(item.lock_version) }
+}
+
+export function paymentSummaryErrorMessage(error: unknown, fallback = 'Ringkasan pembayaran belum dapat dimuat.'): string {
+  return error instanceof ProjectDocumentApiError && error.code === 'project_payment_reconciliation_required'
+    ? 'Transaksi pemasukan dan kuitansi tidak cocok. Periksa transaksi serta kuitansi Project sebelum menggunakan ringkasan pembayaran.'
+    : fallback
+}
+
 function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
 }
@@ -214,6 +246,7 @@ function normalizeProject(value: unknown): ProjectRecord {
     name: item.name,
     client_name: item.client_name,
     client_company: text(item.client_company),
+    referral_name: text(item.referral_name),
     client_address: text(item.client_address),
     client_contact: text(item.client_contact),
     issuer_key: item.issuer_key,
@@ -400,6 +433,7 @@ function projectValues(project: ProjectDraft) {
     name: project.name,
     client_name: project.client_name,
     client_company: project.client_company,
+    ...(project.referral_name !== undefined ? { referral_name: project.referral_name } : {}),
     client_address: project.client_address,
     client_contact: project.client_contact,
     issuer_key: project.issuer_key,
@@ -532,7 +566,7 @@ export function createProjectDocumentApi(options: ApiOptions = {}) {
       uuid(projectId)
       const mapped: Record<string, unknown> = {}
       const fields = [
-        'name', 'client_name', 'client_company', 'client_address', 'client_contact',
+        'name', 'client_name', 'client_company', 'referral_name', 'client_address', 'client_contact',
         'wallet', 'company', 'status', 'contract_notes',
       ] as const
       fields.forEach((field) => {
@@ -565,6 +599,21 @@ export function createProjectDocumentApi(options: ApiOptions = {}) {
     async getPaymentSummary(projectId: string): Promise<ProjectPaymentSummary> {
       const result = await read(query(documentsEndpoint, { action: 'payment_summary', project_id: uuid(projectId) }))
       return normalizePaymentSummary(result.data)
+    },
+    async getIdealTargets(projectId: string): Promise<ProjectIdealTargets> {
+      const expected = uuid(projectId)
+      const result = normalizeIdealTargets((await read(query(documentsEndpoint, { action: 'ideal_targets', project_id: expected }))).data)
+      if (result.project_id !== expected) throw new ProjectDocumentApiError('Target simulasi berasal dari Project lain.', { code: 'invalid_ideal_targets' })
+      return result
+    },
+    saveIdealTargets(projectId: string, targets: IdealTargets, expectedVersion: number) {
+      const expected = uuid(projectId)
+      normalizeIdealTargets({ project_id: expected, targets, lock_version: expectedVersion })
+      return command(documentsEndpoint, { action: 'save_ideal_targets', project_id: expected, targets }, expectedVersion, 'documentWrites', (data) => {
+        const result = normalizeIdealTargets(data)
+        if (result.project_id !== expected) throw new ProjectDocumentApiError('Target simulasi berasal dari Project lain.', { code: 'invalid_ideal_targets' })
+        return result
+      })
     },
     async listExpenseClassifications(projectId: string): Promise<ExpenseClassification[]> {
       const result = await read(query(documentsEndpoint, { action: 'expense_classifications', project_id: uuid(projectId) }))

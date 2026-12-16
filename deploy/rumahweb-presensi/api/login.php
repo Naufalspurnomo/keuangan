@@ -24,13 +24,14 @@ if ($retryAfter > 0) {
 }
 
 $authenticated = null;
-foreach ($config['employees'] as $employee) {
+[$directory] = presensi_directory($paths, $config['employees']);
+foreach ($directory as $employee) {
     $codeMatches = hash_equals((string) $employee['code'], $code);
     if ($codeMatches) { $authenticated = $employee; break; }
 }
 $dummyHash = '$2y$10$7OuurItIj7ylUssqZ9D7MuqfBJGMN6U9.2sRCO1obS0ys04e..J.G';
 $pinMatches = password_verify($pin, (string) ($authenticated['pin_hash'] ?? $dummyHash));
-if ($authenticated === null || !$pinMatches || !preg_match('/^[A-Z0-9][A-Z0-9-]{2,31}$/D', $code)) {
+if ($authenticated === null || !$authenticated['active'] || !$pinMatches || !preg_match('/^[A-Z0-9][A-Z0-9-]{2,31}$/D', $code)) {
     $retryAfter = presensi_login_attempts($paths, $keys, false);
     if ($retryAfter > 0) header('Retry-After: ' . $retryAfter);
     presensi_error($retryAfter > 0 ? 429 : 401, 'authentication_failed', 'Kode pegawai atau PIN tidak valid.' . ($retryAfter > 0 ? ' Coba lagi nanti.' : ''));
@@ -41,6 +42,7 @@ if (!session_regenerate_id(true)) {
 }
 $now = time();
 $_SESSION['presensi_employee_id'] = (string) $authenticated['id'];
+$_SESSION['presensi_revision'] = $authenticated['revision'];
 $_SESSION['presensi_employee_name'] = (string) $authenticated['name'];
 $_SESSION['presensi_authenticated_at'] = $now;
 $_SESSION['presensi_last_seen'] = $now;

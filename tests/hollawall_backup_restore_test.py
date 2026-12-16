@@ -469,6 +469,18 @@ def test_restore_refuses_a_sibling_database_on_the_source_cluster(tmp_path: Path
     assert not any(Path(command[0]).name == "pg_restore" for command, _env in tools.calls)
 
 
+def test_expired_presensi_photo_preserves_verifiable_history(tmp_path: Path) -> None:
+    presensi = tmp_path / 'presensi'
+    presensi.mkdir()
+    (presensi / 'photos').mkdir()
+    events = presensi / 'events.json'
+    events.write_text(json.dumps([{'id': 'evt-old', 'photo_expired_at': '2026-12-14T00:00:00Z'}]), encoding='utf-8')
+    assert hollawall_restore_verify._verify_presensi(tmp_path) == (1, 0)
+    events.write_text(json.dumps([{'id': 'evt-old'}]), encoding='utf-8')
+    with pytest.raises(hollawall_restore_verify.RestoreVerificationError):
+        hollawall_restore_verify._verify_presensi(tmp_path)
+
+
 def test_restore_verifies_manifest_sheets_presensi_and_disposable_pg_restore(tmp_path: Path) -> None:
     tools = FakeTools()
     archive = make_archive(tmp_path, tools)

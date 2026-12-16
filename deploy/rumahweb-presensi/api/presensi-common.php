@@ -3,10 +3,12 @@ declare(strict_types=1);
 
 const PRESENSI_PUBLIC_PATH = '/absen/';
 const PRESENSI_ADMIN_PATH = '/admin/';
-const PRESENSI_MAX_SELFIE_BYTES = 3_145_728;
+// Keep the upload allowance for older cached clients; only bounded JPEGs are persisted.
+const PRESENSI_MAX_SELFIE_UPLOAD_BYTES = 3_145_728;
+const PRESENSI_MAX_STORED_SELFIE_BYTES = 250_000;
 const PRESENSI_MIN_SELFIE_BYTES = 1_024;
-const PRESENSI_SESSION_LIFETIME = 43_200;
-const PRESENSI_SESSION_IDLE_LIFETIME = 1_800;
+const PRESENSI_SESSION_LIFETIME = 7_776_000;
+const PRESENSI_SESSION_IDLE_LIFETIME = 2_592_000;
 const PRESENSI_ADMIN_SESSION_LIFETIME = 2_592_000;
 const PRESENSI_ADMIN_RENEW_AFTER = 86_400;
 const PRESENSI_ADMIN_SESSION_ABSOLUTE_LIFETIME = 604_800;
@@ -306,6 +308,25 @@ function presensi_active_projects(array $config): array
     return $projects;
 }
 
+function presensi_destinations(array $config): array
+{
+    $destinations = [[
+        'type' => 'office',
+        'id' => 'office',
+        'name' => 'Kantor',
+        'company' => 'Hollawall',
+    ]];
+    foreach (presensi_active_projects($config) as $project) {
+        $destinations[] = [
+            'type' => 'project',
+            'id' => $project['id'],
+            'name' => $project['name'],
+            'company' => $project['company'],
+        ];
+    }
+    return $destinations;
+}
+
 function presensi_trigger_delivery(array $config): void
 {
     $url = (string) ($config['delivery_trigger_url'] ?? '');
@@ -400,6 +421,15 @@ function presensi_read_events(array $paths): array
     return $decoded;
 }
 
+function presensi_write_file_complete(string $path, string $contents, string $partialWriteFault): bool
+{
+    $bytesToWrite = getenv('HOLLAWALL_PRESENSI_FAULT') === $partialWriteFault
+        ? substr($contents, 0, max(0, strlen($contents) - 1))
+        : $contents;
+    $written = @file_put_contents($path, $bytesToWrite, LOCK_EX);
+    return is_int($written) && $written === strlen($contents);
+}
+
 function presensi_write_events(array $paths, array $events): void
 {
     $json = json_encode($events, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
@@ -407,9 +437,10 @@ function presensi_write_events(array $paths, array $events): void
         throw new PresensiStorageException(500, 'encode_failed', 'Presensi belum dapat disimpan.');
     }
     $temporary = $paths['root'] . '/events.' . bin2hex(random_bytes(8)) . '.tmp';
+    $contents = $json . "\n";
     try {
         if (getenv('HOLLAWALL_PRESENSI_FAULT') === 'event_write'
-            || file_put_contents($temporary, $json . "\n", LOCK_EX) === false) {
+            || !presensi_write_file_complete($temporary, $contents, 'event_partial_write')) {
             throw new PresensiStorageException(503, 'storage_unavailable', 'Presensi belum dapat disimpan.');
         }
         chmod($temporary, 0600);
@@ -485,13 +516,32 @@ function presensi_open_event(array $events, string $employeeId): ?array
     return is_array($latest) ? $latest : null;
 }
 
+function presensi_event_destination(array $event): array
+{
+    $type = (string) ($event['destination_type'] ?? '');
+    $id = (string) ($event['destination_id'] ?? '');
+    $name = (string) ($event['destination_name'] ?? '');
+    if ($type === 'office' && $id === 'office') {
+        return ['type' => 'office', 'id' => 'office', 'name' => $name !== '' ? $name : 'Kantor'];
+    }
+    $projectId = (string) ($event['project_id'] ?? '');
+    $projectName = (string) ($event['project_name'] ?? '');
+    if ($type === 'project' && $id !== '' && $name !== '') {
+        return ['type' => 'project', 'id' => $id, 'name' => $name];
+    }
+    if ($projectId !== '') {
+        return ['type' => 'project', 'id' => $projectId, 'name' => $projectName];
+    }
+    return ['type' => '', 'id' => '', 'name' => ''];
+}
+
 function presensi_validate_selfie(array $upload): array
 {
     if (($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !isset($upload['tmp_name'])) {
         presensi_error(422, 'selfie_required', 'Selfie dari kamera wajib diambil.');
     }
     $size = (int) ($upload['size'] ?? 0);
-    if ($size < PRESENSI_MIN_SELFIE_BYTES || $size > PRESENSI_MAX_SELFIE_BYTES) {
+    if ($size < PRESENSI_MIN_SELFIE_BYTES || $size > PRESENSI_MAX_SELFIE_UPLOAD_BYTES) {
         presensi_error(422, 'selfie_invalid', 'Ukuran selfie tidak valid.');
     }
     $sourceBytes = file_get_contents((string) $upload['tmp_name']);
@@ -550,15 +600,36 @@ function presensi_validate_selfie(array $upload): array
         imagedestroy($target);
         presensi_error(422, 'selfie_unusable', 'Selfie terlalu gelap atau tidak memiliki detail. Ambil ulang di tempat terang.');
     }
-    ob_start();
-    $encoded = imagejpeg($target, null, 85);
-    $bytes = ob_get_clean();
     imagedestroy($source);
-    imagedestroy($target);
-    if (!$encoded || !is_string($bytes) || strlen($bytes) < 1024) {
-        presensi_error(422, 'selfie_invalid', 'Selfie tidak dapat diproses.');
+    // Pick the first usable candidate, from higher detail to smaller image.
+    foreach ([[1280, 85], [1280, 74], [1024, 76], [800, 70], [640, 62]] as [$maxSide, $quality]) {
+        $candidateScale = min(1.0, $maxSide / max($targetWidth, $targetHeight));
+        $candidateWidth = (int) round($targetWidth * $candidateScale);
+        $candidateHeight = (int) round($targetHeight * $candidateScale);
+        if ($candidateWidth < 320 || $candidateHeight < 240) {
+            continue;
+        }
+        $candidate = $candidateScale < 1.0
+            ? imagescale($target, $candidateWidth, $candidateHeight, IMG_BILINEAR_FIXED)
+            : $target;
+        if ($candidate === false) {
+            continue;
+        }
+        ob_start();
+        $encoded = imagejpeg($candidate, null, $quality);
+        $bytes = ob_get_clean();
+        if ($candidate !== $target) {
+            imagedestroy($candidate);
+        }
+        if ($encoded && is_string($bytes)
+            && strlen($bytes) >= PRESENSI_MIN_SELFIE_BYTES
+            && strlen($bytes) <= PRESENSI_MAX_STORED_SELFIE_BYTES) {
+            imagedestroy($target);
+            return ['bytes' => $bytes, 'mime' => 'image/jpeg', 'extension' => 'jpg', 'width' => $candidateWidth, 'height' => $candidateHeight];
+        }
     }
-    return ['bytes' => $bytes, 'mime' => 'image/jpeg', 'extension' => 'jpg', 'width' => $targetWidth, 'height' => $targetHeight];
+    imagedestroy($target);
+    presensi_error(422, 'selfie_invalid', 'Selfie belum bisa diperkecil ke 250 KB. Ambil ulang dengan cahaya cukup dan latar sederhana.');
 }
 
 function presensi_issue_capture_token(): string
@@ -584,6 +655,49 @@ function presensi_consume_capture_token(): string
     return presensi_issue_capture_token();
 }
 
+// Managed accounts and changes to configured accounts survive public_html swaps.
+// An override never recreates a configured account removed by the operator.
+function presensi_directory(array $paths, array $configured): array
+{
+    $rows = [];
+    foreach ($configured as $employee) {
+        $rows[$employee['id']] = $employee + ['active' => true, 'revision' => '0', 'managed' => false];
+    }
+    $file = $paths['root'] . '/employees.json';
+    clearstatcache(true, $file);
+    if (!file_exists($file) && !is_link($file)) return [$rows, []];
+    $real = realpath($file);
+    if (!$real || is_link($file) || !is_file($real) || dirname($real) !== $paths['root']
+        || fileowner($real) !== fileowner($paths['root'])
+        || (((int) fileperms($real)) & 0777) !== 0600) {
+        presensi_error(503, 'directory_unavailable', 'Penyimpanan karyawan tidak tersedia.');
+    }
+    $data = json_decode((string) @file_get_contents($real), true);
+    $invalid = static function (): never {
+        presensi_error(503, 'directory_invalid', 'Daftar karyawan tidak dapat dibaca. Hubungi pengelola sistem.');
+    };
+    if (($data['version'] ?? null) !== 1 || !is_array($data['accounts'] ?? null) || !$data['accounts']) $invalid();
+    foreach ($data['accounts'] as $key => $row) {
+        if (!is_array($row) || !is_string($row['id'] ?? null) || $row['id'] !== (string) $key
+            || !is_bool($row['managed'] ?? null) || !is_bool($row['active'] ?? null)
+            || !is_string($row['revision'] ?? null) || !preg_match('/^[a-f0-9]{32}$/D', $row['revision'])
+            || !is_string($row['name'] ?? null) || trim($row['name']) === '' || strlen($row['name']) > 100
+            || !is_string($row['code'] ?? null) || !preg_match('/^[A-Z0-9][A-Z0-9-]{2,31}$/D', $row['code'])
+            || !is_string($row['pin_hash'] ?? null) || password_get_info($row['pin_hash'])['algoName'] === 'unknown') $invalid();
+        if ($row['managed']) {
+            if (isset($rows[$key]) || !preg_match('/^staff-[a-f0-9]{24}$/D', $row['id'])) $invalid();
+        } else {
+            if (!isset($rows[$key])) continue;
+            if ($rows[$key]['code'] !== $row['code']) $invalid();
+            $row['name'] = $rows[$key]['name'];
+            if (empty($row['pin_changed'])) $row['pin_hash'] = $rows[$key]['pin_hash'];
+        }
+        $rows[$key] = $row;
+    }
+    if (count(array_unique(array_column($rows, 'code'))) !== count($rows)) $invalid();
+    return [$rows, $data['accounts']];
+}
+
 function presensi_public_employee(bool $required = true): ?array
 {
     $employeeId = (string) ($_SESSION['presensi_employee_id'] ?? '');
@@ -591,7 +705,13 @@ function presensi_public_employee(bool $required = true): ?array
     $now = time();
     $authenticatedAt = (int) ($_SESSION['presensi_authenticated_at'] ?? 0);
     $lastSeen = (int) ($_SESSION['presensi_last_seen'] ?? 0);
-    if ($employeeId === '' || $employeeName === '' || $authenticatedAt <= 0
+    $account = null;
+    if ($employeeId !== '') {
+        [$directory] = presensi_directory(presensi_store_paths(), presensi_config()['employees']);
+        $account = $directory[$employeeId] ?? null;
+    }
+    if (!$account || !$account['active'] || $account['revision'] !== ($_SESSION['presensi_revision'] ?? '0')
+        || $employeeName === '' || $authenticatedAt <= 0
         || $now - $authenticatedAt > PRESENSI_SESSION_LIFETIME
         || ($lastSeen > 0 && $now - $lastSeen > PRESENSI_SESSION_IDLE_LIFETIME)) {
         unset($_SESSION['presensi_employee_id'], $_SESSION['presensi_employee_name'], $_SESSION['presensi_authenticated_at'], $_SESSION['presensi_last_seen']);
@@ -601,7 +721,7 @@ function presensi_public_employee(bool $required = true): ?array
         return null;
     }
     $_SESSION['presensi_last_seen'] = $now;
-    return ['id' => $employeeId, 'name' => $employeeName];
+    return ['id' => $employeeId, 'name' => $account['name']];
 }
 
 function presensi_login_keys(string $code): array
@@ -659,7 +779,12 @@ function presensi_login_attempts(array $paths, array $keys, bool $success): int
         }
         $temporary = $paths['root'] . '/login-attempts.' . bin2hex(random_bytes(8)) . '.tmp';
         $encoded = json_encode($rows, JSON_UNESCAPED_SLASHES);
-        if ($encoded === false || strlen($encoded) > PRESENSI_LOGIN_MAX_FILE_BYTES || file_put_contents($temporary, $encoded . "\n", LOCK_EX) === false) {
+        if ($encoded === false || strlen($encoded) + 1 > PRESENSI_LOGIN_MAX_FILE_BYTES) {
+            @unlink($temporary);
+            presensi_error(503, 'authentication_unavailable', 'Masuk belum dapat diproses.');
+        }
+        if (!presensi_write_file_complete($temporary, $encoded . "\n", 'login_partial_write')) {
+            @unlink($temporary);
             presensi_error(503, 'authentication_unavailable', 'Masuk belum dapat diproses.');
         }
         chmod($temporary, 0600);
@@ -824,9 +949,11 @@ function presensi_build_records(array $events, ?string $projectId = null): array
 {
     $records = [];
     foreach ($events as $event) {
-        if (!is_array($event) || ($projectId !== null && ($event['project_id'] ?? null) !== $projectId)) {
+        if (!is_array($event)) {
             continue;
         }
+        $destination = presensi_event_destination($event);
+        if ($destination['type'] === '' || ($projectId !== null && ($destination['type'] !== 'project' || $destination['id'] !== $projectId))) continue;
         $pair = (string) ($event['pair_id'] ?? '');
         if ($pair === '') {
             continue;
@@ -836,8 +963,11 @@ function presensi_build_records(array $events, ?string $projectId = null): array
                 'id' => $pair,
                 'employee_id' => (string) ($event['employee_id'] ?? ''),
                 'employee_name' => (string) ($event['employee_name'] ?? ''),
-                'project_id' => (string) ($event['project_id'] ?? ''),
-                'project_name' => (string) ($event['project_name'] ?? ''),
+                'destination_type' => $destination['type'],
+                'destination_id' => $destination['id'],
+                'destination_name' => $destination['name'],
+                'project_id' => $destination['type'] === 'project' ? $destination['id'] : null,
+                'project_name' => $destination['type'] === 'project' ? $destination['name'] : null,
                 'check_in' => null,
                 'check_out' => null,
             ];
@@ -851,7 +981,8 @@ function presensi_build_records(array $events, ?string $projectId = null): array
             'latitude' => $latitude === false ? null : (float) $latitude,
             'longitude' => $longitude === false ? null : (float) $longitude,
             'accuracy_m' => (float) ($event['accuracy_m'] ?? 0),
-            'photo_url' => PRESENSI_ADMIN_PATH . 'api/presensi-photo.php?id=' . rawurlencode((string) ($event['id'] ?? '')),
+            'photo_url' => !empty($event['photo_name']) ? PRESENSI_ADMIN_PATH . 'api/presensi-photo.php?id=' . rawurlencode((string) ($event['id'] ?? '')) : '',
+            'photo_expired' => !empty($event['photo_expired_at']),
             'whatsapp_delivery' => [
                 'status' => $delivery['status'],
                 'attempts' => $delivery['attempts'],

@@ -34,12 +34,13 @@ def build_release(
         env = os.environ.copy()
         env["VITE_PUBLIC_BASE"] = "/admin/"
         env["VITE_SNAPSHOT_URL"] = "/admin/api/snapshot.php"
-        subprocess.run(["npm", "run", "build"], cwd=DASHBOARD, env=env, check=True)
+        npm_command = "npm.cmd" if os.name == "nt" else "npm"
+        subprocess.run([npm_command, "run", "build"], cwd=DASHBOARD, env=env, check=True)
     if not (dist / "index.html").is_file() or not (dist / "assets").is_dir():
         raise RuntimeError("dashboard build output is missing")
 
     if output.exists():
-        shutil.rmtree(output)
+        release_manifest.remove_generated_tree(output)
     admin = output / "admin"
     shutil.copytree(TEMPLATE, admin)
     (admin / "config.example.php").unlink()

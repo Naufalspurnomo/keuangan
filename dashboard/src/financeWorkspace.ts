@@ -37,6 +37,12 @@ export interface FinanceProject {
   started_on: string
   completed_on: string | null
   client: string
+  /** Local/demo client details mirror the production Project registry. */
+  client_company?: string
+  /** Source of a project in the local demo workspace. */
+  referral_name?: string
+  client_address?: string
+  client_contact?: string
   contract_value: number | null
   notes: string
   created_at: string
@@ -51,6 +57,12 @@ export interface FinanceProject {
   }
 }
 
+export interface LocalContractPayment {
+  invoice_id: string | null
+  invoice_amount?: number
+  additional_allocations?: Array<{ invoice_id: string; amount: number }>
+}
+
 export interface FinanceTransaction {
   id: string
   date: string
@@ -58,11 +70,16 @@ export interface FinanceTransaction {
   amount: number
   /** Biaya admin hanya breakdown tampilan; amount tetap nominal ledger. */
   admin_fee?: number
+  /** Person who purchased materials, stored only in the local demo. */
+  purchased_by?: string
+  /** Explicit project payment association for the local demo. */
+  contract_payment?: LocalContractPayment | null
   scope: TransactionScope
   wallet: WalletId
   company: CompanyId | null
   project_id: string | null
   canonical_transaction_id?: string | null
+  canonical_transaction_root_id?: string | null
   transaction_version?: number | null
   office_category: OfficeCategory | null
   category?: string | null
@@ -190,6 +207,9 @@ function projectNameTaken(projects: FinanceProject[], input: Pick<FinanceProject
 export function validateProjectInput(input: ProjectInput, projects: FinanceProject[], exceptId?: string): ProjectInput {
   const name = requiredText(input.name, 'Nama Project')
   const client = input.client.trim()
+  const client_company = input.client_company?.trim() ?? ''
+  const client_address = input.client_address?.trim() ?? ''
+  const client_contact = input.client_contact?.trim() ?? ''
   const notes = input.notes.trim()
   const started_on = validDate(input.started_on, 'Tanggal mulai')
   const status = visibleProjectStatus(input.status)
@@ -199,7 +219,7 @@ export function validateProjectInput(input: ProjectInput, projects: FinanceProje
   const completed_on = status === 'completed' ? validDate(input.completed_on ?? '', 'Tanggal selesai') : null
   if (completed_on && completed_on < started_on) throw new FinanceValidationError('Tanggal selesai tidak boleh sebelum tanggal mulai.')
   const contract_value = input.contract_value === null ? null : validAmount(input.contract_value, 'Nilai kontrak', true)
-  return { name, company: input.company, status, started_on, completed_on, client, contract_value, notes }
+  return { name, company: input.company, status, started_on, completed_on, client, client_company, client_address, client_contact, contract_value, notes, ...(input.referral_name === undefined ? {} : { referral_name: input.referral_name.trim() }) }
 }
 
 export function createProject(workspace: FinanceWorkspace, input: ProjectInput): FinanceWorkspace {
@@ -226,6 +246,7 @@ export function deleteProject(workspace: FinanceWorkspace, id: string): FinanceW
   const project = workspace.projects.find((item) => item.id === id)
   if (!project) throw new FinanceValidationError('Project tidak ditemukan.')
   if (workspace.transactions.some((transaction) => transaction.project_id === id)) throw new FinanceValidationError('Project masih memiliki transaksi. Hapus atau pindahkan transaksinya lebih dulu.')
+  if (workspace.debts.some((debt) => debt.project_id === id)) throw new FinanceValidationError('Project masih memiliki pinjaman terkait.')
   return commit(workspace, { projects: workspace.projects.filter((item) => item.id !== id) }, audit('delete', 'project', id, `Menghapus Project ${project.name}`))
 }
 
@@ -236,15 +257,22 @@ export function validateTransactionInput(input: TransactionInput, workspace: Fin
   const admin_fee = validAmount(input.admin_fee ?? 0, 'Biaya Admin') as number
   if (amount === 0) throw new FinanceValidationError('Jumlah harus lebih dari nol.')
   const notes = requiredText(input.notes, 'Keterangan')
+  const purchased_by = input.purchased_by?.trim() || undefined
   if (input.scope === 'project') {
     const project = workspace.projects.find((item) => item.id === input.project_id)
     if (!project) throw new FinanceValidationError('Project wajib dipilih.')
     const status = visibleProjectStatus(project.status)
     if (status === 'cancelled') throw new FinanceValidationError('Project Dibatalkan tidak dapat memiliki transaksi baru.')
     if (date < project.started_on) throw new FinanceValidationError('Tanggal transaksi tidak boleh sebelum Project dimulai.')
-    return { ...input, date, amount, admin_fee, notes, wallet: project.wallet, company: project.company, project_id: project.id, office_category: null }
+    if (input.contract_payment && input.direction !== 'income') throw new FinanceValidationError('Pembayaran klien harus berupa pemasukan.')
+    if (input.contract_payment) {
+      const allocations = localPaymentAllocations({ amount, contract_payment: input.contract_payment })
+      if (allocations.some((entry) => !entry.invoice_id || !Number.isSafeInteger(entry.amount) || entry.amount <= 0) || new Set(allocations.map((entry) => entry.invoice_id)).size !== allocations.length || allocations.reduce((sum, entry) => sum + entry.amount, 0) > amount) throw new FinanceValidationError('Alokasi invoice tidak boleh melebihi jumlah pembayaran.')
+    }
+    return { ...input, date, amount, admin_fee, notes, purchased_by: input.direction === 'expense' && input.category?.trim().toLocaleLowerCase('id-ID') === 'bahan' ? purchased_by : undefined, wallet: project.wallet, company: project.company, project_id: project.id, office_category: null }
   }
   if (input.scope !== 'office') throw new FinanceValidationError('Aktivitas transaksi tidak valid.')
+  if (input.contract_payment) throw new FinanceValidationError('Pembayaran klien harus terhubung ke Project.')
   if (!input.wallet || !WALLETS.includes(input.wallet)) throw new FinanceValidationError('Dompet wajib dipilih.')
   if (!input.office_category || !OFFICE_CATEGORIES.includes(input.office_category)) throw new FinanceValidationError('Kategori biaya kantor wajib dipilih.')
   if (input.direction !== 'expense') throw new FinanceValidationError('Operasional Kantor hanya mencatat pengeluaran.')
@@ -264,6 +292,35 @@ export function updateTransaction(workspace: FinanceWorkspace, id: string, input
   const clean = validateTransactionInput(input, workspace)
   const next = { ...current, ...clean, updated_at: nowIso() }
   return commit(workspace, { transactions: workspace.transactions.map((transaction) => transaction.id === id ? next : transaction) }, audit('update', 'transaction', id, `Memperbarui transaksi ${next.notes}`))
+}
+
+export function localPaymentAllocations(row: Pick<FinanceTransaction, 'amount' | 'contract_payment'>): Array<{ invoice_id: string; amount: number }> {
+  const payment = row.contract_payment
+  if (!payment) return []
+  return [...(payment.invoice_id ? [{ invoice_id: payment.invoice_id, amount: payment.invoice_amount ?? row.amount }] : []), ...(payment.additional_allocations ?? [])]
+}
+
+export function localPaymentAvailable(row: Pick<FinanceTransaction, 'amount' | 'contract_payment'>): number {
+  return Math.max(0, row.amount - localPaymentAllocations(row).reduce((sum, entry) => sum + entry.amount, 0))
+}
+
+export function linkLocalProjectPayment(workspace: FinanceWorkspace, id: string, invoiceId: string | null, allocationAmount?: number): FinanceWorkspace {
+  if (workspace.mode !== 'demo') throw new FinanceValidationError('Penghubungan pembayaran hanya tersedia di demo lokal.')
+  const current = workspace.transactions.find((transaction) => transaction.id === id)
+  if (!current || current.scope !== 'project' || !current.project_id || current.direction !== 'income') throw new FinanceValidationError('Pemasukan Project tidak ditemukan.')
+  let payment: LocalContractPayment
+  if (!invoiceId) {
+    if (current.contract_payment) throw new FinanceValidationError('Pemasukan sudah terhubung sebagai pembayaran.')
+    payment = { invoice_id: null }
+  } else {
+    const allocations = localPaymentAllocations(current)
+    const amount = allocationAmount ?? localPaymentAvailable(current)
+    if (allocations.some((item) => item.invoice_id === invoiceId)) throw new FinanceValidationError('Pembayaran sudah terhubung ke invoice ini.')
+    if (!Number.isSafeInteger(amount) || amount <= 0 || amount > localPaymentAvailable(current)) throw new FinanceValidationError('Alokasi melebihi sisa pembayaran yang tersedia.')
+    payment = allocations.length ? { invoice_id: allocations[0].invoice_id, invoice_amount: allocations[0].amount, additional_allocations: [...allocations.slice(1), { invoice_id: invoiceId, amount }] } : { invoice_id: invoiceId, invoice_amount: amount }
+  }
+  const next = { ...current, contract_payment: payment, updated_at: nowIso() }
+  return commit(workspace, { transactions: workspace.transactions.map((transaction) => transaction.id === id ? next : transaction) }, audit('update', 'transaction', id, `Menghubungkan pembayaran ${current.notes}`))
 }
 
 export function deleteTransaction(workspace: FinanceWorkspace, id: string): FinanceWorkspace {
@@ -319,12 +376,6 @@ export function seedFinanceWorkspace(): FinanceWorkspace {
   return seedDemoFinanceWorkspace()
 }
 
-export function resetFinanceWorkspace(workspace: FinanceWorkspace): FinanceWorkspace {
-  const seeded = seedFinanceWorkspace()
-  const event = audit('reset', 'workspace', 'demo', 'Data demo dikembalikan ke kondisi awal')
-  return { ...seeded, audit: [...workspace.audit, event], updated_at: event.at }
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object'
 }
@@ -347,7 +398,7 @@ export function isFinanceWorkspace(value: unknown): value is FinanceWorkspace {
   const projectMap = new Map<string, Record<string, unknown>>()
   const projectNames = new Set<string>()
   for (const project of value.projects) {
-    if (!isRecord(project) || typeof project.id !== 'string' || projectIds.has(project.id) || typeof project.name !== 'string' || !project.name.trim() || !COMPANIES.includes(project.company as CompanyId) || project.wallet !== COMPANY_WALLET[project.company as CompanyId] || !PROJECT_STATUSES.includes(project.status as ProjectStatus) || !validIsoDate(project.started_on) || !(project.completed_on === null || validIsoDate(project.completed_on)) || typeof project.client !== 'string' || !(project.contract_value === null || validMoney(project.contract_value)) || typeof project.notes !== 'string' || !validTimestamp(project.created_at) || !validTimestamp(project.updated_at)) return false
+    if (!isRecord(project) || typeof project.id !== 'string' || projectIds.has(project.id) || typeof project.name !== 'string' || !project.name.trim() || !COMPANIES.includes(project.company as CompanyId) || project.wallet !== COMPANY_WALLET[project.company as CompanyId] || !PROJECT_STATUSES.includes(project.status as ProjectStatus) || !validIsoDate(project.started_on) || !(project.completed_on === null || validIsoDate(project.completed_on)) || typeof project.client !== 'string' || !(project.client_company === undefined || typeof project.client_company === 'string') || !(project.referral_name === undefined || typeof project.referral_name === 'string') || !(project.client_address === undefined || typeof project.client_address === 'string') || !(project.client_contact === undefined || typeof project.client_contact === 'string') || !(project.contract_value === null || validMoney(project.contract_value)) || typeof project.notes !== 'string' || !validTimestamp(project.created_at) || !validTimestamp(project.updated_at)) return false
     const projectNameKey = `${project.company}:${project.name.trim().toLocaleLowerCase('id-ID')}`
     if (projectNames.has(projectNameKey)) return false
     if (project.status === 'completed' && (!validIsoDate(project.completed_on) || String(project.completed_on) < String(project.started_on))) return false
@@ -358,9 +409,9 @@ export function isFinanceWorkspace(value: unknown): value is FinanceWorkspace {
   }
   const transactionIds = new Set<string>()
   for (const row of value.transactions) {
-    if (!isRecord(row) || typeof row.id !== 'string' || transactionIds.has(row.id) || !validIsoDate(row.date) || !['income', 'expense'].includes(String(row.direction)) || !validMoney(row.amount, false) || !(row.admin_fee === undefined || validMoney(row.admin_fee)) || !['project', 'office'].includes(String(row.scope)) || !WALLETS.includes(row.wallet as WalletId) || typeof row.notes !== 'string' || !validTimestamp(row.created_at) || !validTimestamp(row.updated_at)) return false
+    if (!isRecord(row) || typeof row.id !== 'string' || transactionIds.has(row.id) || !validIsoDate(row.date) || !['income', 'expense'].includes(String(row.direction)) || !validMoney(row.amount, false) || !(row.admin_fee === undefined || validMoney(row.admin_fee)) || !(row.purchased_by === undefined || typeof row.purchased_by === 'string') || !['project', 'office'].includes(String(row.scope)) || !WALLETS.includes(row.wallet as WalletId) || typeof row.notes !== 'string' || !validTimestamp(row.created_at) || !validTimestamp(row.updated_at)) return false
     const linkedProject = typeof row.project_id === 'string' ? projectMap.get(row.project_id) : undefined
-    if (row.scope === 'project' && (!linkedProject || visibleProjectStatus(linkedProject.status as ProjectStatus) === 'cancelled' || String(row.date) < String(linkedProject.started_on) || row.company !== linkedProject.company || row.wallet !== linkedProject.wallet || row.office_category !== null)) return false
+    if (row.scope === 'project' && (!linkedProject || String(row.date) < String(linkedProject.started_on) || row.company !== linkedProject.company || row.wallet !== linkedProject.wallet || row.office_category !== null)) return false
     if (row.scope === 'office' && (row.direction !== 'expense' || row.company !== null || row.project_id !== null || !OFFICE_CATEGORIES.includes(row.office_category as OfficeCategory))) return false
     transactionIds.add(row.id)
   }
@@ -388,12 +439,13 @@ export function investorRate(company: CompanyId) {
   return company === 'Holla' || company === 'Texturin Surabaya' ? 0.05 : 0
 }
 
-export function projectProfitAndLoss(project: FinanceProject, transactions: FinanceTransaction[]) {
+export function projectProfitAndLoss(project: FinanceProject, transactions: FinanceTransaction[], includeUnfinished = false) {
   const totals = projectTotals(project, transactions)
   const finalized = visibleProjectStatus(project.status) === 'completed'
-  const rate = finalized ? investorRate(project.company) : 0
-  const investorShare = finalized ? Math.floor(Math.max(0, totals.net) * rate) : 0
-  return { ...totals, finalized, investorRate: rate, investorShare, netAfterInvestor: finalized ? totals.net - investorShare : null }
+  const available = finalized || includeUnfinished
+  const rate = available ? investorRate(project.company) : 0
+  const investorShare = available ? Math.floor(Math.max(0, totals.net) * rate) : 0
+  return { ...totals, finalized, investorRate: rate, investorShare, netAfterInvestor: available ? totals.net - investorShare : null }
 }
 
 export function transactionTotal(transaction: Pick<FinanceTransaction, 'amount' | 'admin_fee'>) {
@@ -403,16 +455,24 @@ export function transactionTotal(transaction: Pick<FinanceTransaction, 'amount' 
   return sumMoney([amount, adminFee], 'total transaksi')
 }
 
+export function transactionCash(transaction: Pick<FinanceTransaction, 'amount' | 'admin_fee' | 'direction'>) {
+  const total = transactionTotal(transaction)
+  return transaction.direction === 'income'
+    ? { income: transaction.amount, expense: transaction.admin_fee ?? 0 }
+    : { income: 0, expense: total }
+}
+
 export function projectTotals(project: FinanceProject, transactions: FinanceTransaction[]) {
   const rows = transactions.filter((transaction) => transaction.project_id === project.id)
-  const income = sumMoney(rows.filter((row) => row.direction === 'income').map(transactionTotal), 'pemasukan Project')
-  const expense = sumMoney(rows.filter((row) => row.direction === 'expense').map(transactionTotal), 'pengeluaran Project')
+  const incomeRows = rows.filter((row) => row.direction === 'income')
+  const income = sumMoney(incomeRows.map((row) => { transactionTotal(row); return row.amount }), 'pemasukan Project')
+  const expense = sumMoney([...rows.filter((row) => row.direction === 'expense').map(transactionTotal), ...incomeRows.map((row) => row.admin_fee ?? 0)], 'pengeluaran Project')
   return { income, expense, net: income - expense, transactions: rows.length }
 }
 
 export function workspaceTotals(workspace: FinanceWorkspace) {
-  const income = sumMoney(workspace.transactions.filter((row) => row.direction === 'income').map(transactionTotal), 'pemasukan')
-  const expense = sumMoney(workspace.transactions.filter((row) => row.direction === 'expense').map(transactionTotal), 'pengeluaran')
+  const income = sumMoney(workspace.transactions.map((row) => transactionCash(row).income), 'pemasukan')
+  const expense = sumMoney(workspace.transactions.map((row) => transactionCash(row).expense), 'pengeluaran')
   const office = sumMoney(workspace.transactions.filter((row) => row.scope === 'office').map(transactionTotal), 'Operasional Kantor')
   return { income, expense, net: income - expense, office }
 }

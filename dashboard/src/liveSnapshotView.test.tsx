@@ -138,6 +138,21 @@ describe('LiveSnapshotBanner', () => {
     expect(screen.getByRole('region', { name: 'Status data' })).not.toHaveClass('live-snapshot--error')
   })
 
+  it('keeps the warning while a retry is still in flight', async () => {
+    let finish!: (value: DashboardSnapshot) => void
+    const loader = vi.fn().mockResolvedValueOnce(snapshot()).mockRejectedValueOnce(new Error('refresh offline'))
+      .mockImplementationOnce(() => new Promise<DashboardSnapshot>((resolve) => { finish = resolve }))
+    render(<LiveSnapshotBanner loader={loader} />)
+    await screen.findByText('Ringkasan keuangan')
+    fireEvent.click(screen.getByRole('button', { name: 'Muat ulang data' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('refresh offline')
+    fireEvent.click(screen.getByRole('button', { name: 'Muat ulang data' }))
+    await waitFor(() => expect(loader).toHaveBeenCalledTimes(3))
+    expect(screen.getByRole('alert')).toHaveTextContent('refresh offline')
+    await act(async () => finish(snapshot()))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
   it('schedules polling only after a slow snapshot settles', async () => {
     vi.useFakeTimers()
     let resolveSnapshot!: (value: DashboardSnapshot) => void

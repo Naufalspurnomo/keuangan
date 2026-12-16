@@ -14,6 +14,7 @@ export interface ProjectSummary {
   portfolio?: 'Hollawall' | 'Texturin' | 'Belum ditandai' | 'Lintas portfolio'
   net_cashflow: number
   transaction_count?: number
+  cash_postings_reconciled?: boolean
   first_activity_on?: string
   last_activity_on?: string
   started_on?: string | null
@@ -94,6 +95,7 @@ export function snapshotFinanceWorkspace(snapshot: DashboardSnapshot): FinanceWo
       direction: row.transaction_type === 'Pemasukan' ? 'income' as const : 'expense' as const,
       amount: row.amount,
       admin_fee: Number.isSafeInteger(row.admin_fee) && Number(row.admin_fee) >= 0 ? Number(row.admin_fee) : 0,
+      purchased_by: typeof row.purchased_by === 'string' ? row.purchased_by : undefined,
       scope: office ? 'office' as const : 'project' as const,
       wallet: row.wallet as WalletId,
       company: office ? null : uiCompany(row.company),
@@ -101,6 +103,10 @@ export function snapshotFinanceWorkspace(snapshot: DashboardSnapshot): FinanceWo
       canonical_transaction_id: typeof row.canonical_transaction_id === 'string'
         && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(row.canonical_transaction_id)
         ? row.canonical_transaction_id
+        : null,
+      canonical_transaction_root_id: typeof row.canonical_transaction_root_id === 'string'
+        && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(row.canonical_transaction_root_id)
+        ? row.canonical_transaction_root_id.toLowerCase()
         : null,
       transaction_version: Number.isSafeInteger(row.transaction_version) && Number(row.transaction_version) > 0
         ? Number(row.transaction_version)

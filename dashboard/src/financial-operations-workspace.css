@@ -24,7 +24,7 @@
 .ops-metric-strip strong { display: block; overflow: hidden; margin-top: 10px; font-size: clamp(16px, 2vw, 24px); font-weight: 600; letter-spacing: -.025em; text-overflow: ellipsis; white-space: nowrap; }
 .ops-metric-strip .positive svg, .ops-metric-strip .positive strong, .positive { color: var(--positive) !important; }
 .ops-metric-strip .negative svg, .ops-metric-strip .negative strong, .negative { color: var(--negative) !important; }
-.ops-analysis-grid, .wallet-analysis-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(260px, .65fr); gap: 18px; }
+.ops-analysis-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(260px, .65fr); gap: 18px; }
 .ops-chart-duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
 .cashflow-insight-grid { display: grid; grid-template-columns: minmax(240px, .62fr) minmax(0, 1.38fr); gap: 28px; }
 .ops-ledger-scope { margin: 5px 0 0; color: var(--text-tertiary); font-size:11px; }
@@ -106,7 +106,7 @@
   .ops-metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ops-metric-strip article:nth-child(2) { border-right: 0; }
   .ops-metric-strip article:nth-child(-n+2) { border-bottom: 1px solid var(--border-subtle); }
-  .ops-analysis-grid, .wallet-analysis-grid, .ops-chart-duo, .cashflow-insight-grid { grid-template-columns: 1fr; }
+  .ops-analysis-grid, .ops-chart-duo, .cashflow-insight-grid { grid-template-columns: 1fr; }
   .ops-ratio-panel, .wallet-source-panel { padding-inline: 0; }
   .wallet-position { grid-template-columns: 1fr; gap: 24px; }
 }

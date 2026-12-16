@@ -20,7 +20,7 @@ ARTIFACTS = ROOT / "artifacts" / "dashboard-v1"
 META = {
     "as_of": "2026-10-21T12:00:00Z",
     "freshness": "fresh",
-    "data_completeness": {"valid_rows": 148, "invalid_rows": 2, "completeness_pct": 98.7},
+    "data_completeness": {"valid_rows": 148, "invalid_rows": 0, "completeness_pct": 100},
 }
 OVERVIEW = {
     "metrics": {
@@ -31,7 +31,7 @@ OVERVIEW = {
         "open_internal_debt": 28_500_000,
         "project_cashflow": 305_350_000,
     },
-    "counts": {"valid_rows": 148, "invalid_rows": 2},
+    "counts": {"valid_rows": 148, "invalid_rows": 0},
     "labels": {
         "cash_balance": "Saldo kas",
         "operating_inflow": "Pemasukan operasional",
@@ -122,9 +122,42 @@ TRANSACTIONS = [
 ]
 
 
+def project_record(name):
+    return next(record for record in PROJECT_RECORDS if record["id"] == PROJECT_IDS[name])
+
+
+def finalize_snapshot(snapshot):
+    """Shape a fixture like the canonical ledger contract the dashboard gate enforces."""
+    rows = snapshot["transactions"]
+    for row in rows:
+        record = project_record(row["project"]) if row.get("project") in PROJECT_IDS else None
+        if record:
+            row["company"] = record["company"]
+        row.setdefault("admin_fee", 0)
+        row.setdefault("internal_movement", False)
+        row.setdefault("source_key", f"fixture:{row['id']}")
+        row.setdefault("canonical_transaction_id", f"00000000-0000-4000-8000-{row['id']:012d}")
+        row.setdefault("canonical_transaction_root_id", row["canonical_transaction_id"])
+        row.setdefault("transaction_version", 1)
+    for summary in snapshot["project_summaries"]:
+        project = [row for row in rows if row.get("project_id") == summary["project_id"]]
+        record = project_record(summary["name"])
+        summary.update(
+            wallet=record["wallet"],
+            company=record["company"],
+            cash_postings_reconciled=True,
+            transaction_count=len(project),
+            net_cashflow=sum(
+                (row["amount"] if row["transaction_type"] == "Pemasukan" else -row["amount"]) - row["admin_fee"]
+                for row in project
+            ),
+        )
+    return snapshot
+
+
 SNAPSHOT = {
     "version": "dashboard.snapshot.v1",
-    "meta": {**META, "data_through": "2026-10-21", "source": "acceptance fixture"},
+    "meta": {**META, "data_through": "2026-10-21", "source": "Hollawall PostgreSQL canonical ledger"},
     "overview": OVERVIEW,
     "wallets": [
         {"source_key": "CV HB(101):wallet:summary", "name": "CV HB(101)", "balance": 300_000_000},
@@ -154,6 +187,7 @@ SNAPSHOT["project_summaries"] = [
     {**project, "project_id": PROJECT_IDS[project["name"]]}
     for project in SNAPSHOT["project_summaries"]
 ]
+finalize_snapshot(SNAPSHOT)
 
 
 UPDATED_SNAPSHOT = json.loads(json.dumps(SNAPSHOT))
@@ -168,6 +202,7 @@ UPDATED_SNAPSHOT["transactions"] = [
     {"id": 8, "transaction_date": "2026-10-22", "transaction_type": "Pengeluaran", "amount": 5_000_000, "wallet": "TX SBY(216)", "company": "Hollawall", "project": "Surabaya Office", "project_id": PROJECT_IDS["Surabaya Office"], "scope": "project", "notes": "Reversal termin salah", "internal_movement": False, "transfer_scope": "external", "source_key": "TX SBY(216):pengeluaran:218"},
     *UPDATED_SNAPSHOT["transactions"],
 ]
+finalize_snapshot(UPDATED_SNAPSHOT)
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -253,6 +288,15 @@ class DashboardVisualAcceptanceTests(unittest.TestCase):
                 }),
             ),
         )
+        context.route(
+            "**/admin/api/evidence.php**",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({"api_version": "dashboard.v1", "data": {"items": []}}),
+            ),
+        )
+
         context.route("**/favicon.ico", lambda route: route.fulfill(status=204, body=""))
         page = context.new_page()
         console_errors = []
@@ -386,7 +430,8 @@ class DashboardVisualAcceptanceTests(unittest.TestCase):
                 page.get_by_role("button", name="Buka navigasi").click()
                 self.assertTrue(page.locator(".sidebar").evaluate("node => node.classList.contains('is-open')"))
                 navigation = page.get_by_role("navigation", name="Menu utama")
-                self.assertEqual(navigation.get_by_role("button").count(), 7)
+                self.assertEqual(navigation.get_by_role("button").count(), 8)
+                expect(navigation.get_by_role("button", name="Presensi", exact=True)).to_be_visible()
                 expect(navigation.get_by_role("button", name=re.compile(r"^Transaksi"))).to_have_count(0)
                 navigation.get_by_role("button", name=re.compile(r"^Project")).click()
                 page.get_by_role("heading", name="Umur dan status Project").wait_for()
@@ -422,16 +467,35 @@ class DashboardVisualAcceptanceTests(unittest.TestCase):
                     page.get_by_role("button", name="Buka navigasi").click()
                 page.locator(".sidebar nav button").filter(has_text="Project").click()
                 page.get_by_role("heading", name="Umur dan status Project", exact=True).wait_for()
+                overview = page.evaluate("""() => ({
+                  summaries: document.querySelectorAll('[data-company-summary]').length,
+                  canvases: document.querySelectorAll('.project-market-canvas').length,
+                  document: document.documentElement.scrollWidth,
+                  viewport: document.documentElement.clientWidth,
+                })""")
+                self.assertEqual(overview["summaries"], 4)
+                self.assertEqual(overview["canvases"], 0)
+                self.assertLessEqual(overview["document"], overview["viewport"])
+                focus_company = page.evaluate("""() => {
+                  const summaries = [...document.querySelectorAll('[data-company-summary]')];
+                  const withActive = summaries.find(item => Number(item.querySelector('.project-market-overview-status span:first-child b')?.textContent || 0) > 0);
+                  return (withActive || summaries.find(item => Number(item.querySelector('.project-market-overview-count b')?.textContent || 0) > 0))?.dataset.companySummary;
+                }""")
+                self.assertIsNotNone(focus_company)
+                if width <= 700:
+                    page.get_by_role("combobox", name="Perusahaan grafik").select_option(focus_company)
+                else:
+                    page.get_by_role("button", name=f"Lihat timeline {focus_company}").click()
+                page.locator('.project-market-canvas').wait_for()
                 metrics = page.evaluate("""() => {
                   const visible = element => element.offsetParent !== null;
                   const report = document.querySelector('.project-market-report');
                   const controls = document.querySelector('.project-controls');
                   const register = document.querySelector('.project-register');
-                  const targets = [...document.querySelectorAll('.project-market-toolbar button, .project-market-global-toolbar button, .project-register button, .project-ledger-pagination button')]
+                  const targets = [...document.querySelectorAll('.project-market-global-toolbar button, .market-company-select select, .project-register button, .project-ledger-pagination button')]
                     .filter(visible)
                     .map(element => element.getBoundingClientRect().height);
-                  const populatedViewports = [...document.querySelectorAll('.project-market-canvas:not(.is-empty) .project-market-viewport')].filter(visible);
-                  const emptyViewports = [...document.querySelectorAll('.project-market-canvas.is-empty .project-market-viewport')].filter(visible);
+                  const viewportElement = document.querySelector('.project-market-viewport');
                   const completed = [...document.querySelectorAll('.project-market-candle.is-completed')].filter(visible);
                   return {
                     viewport: document.documentElement.clientWidth,
@@ -439,31 +503,35 @@ class DashboardVisualAcceptanceTests(unittest.TestCase):
                     canvases: document.querySelectorAll('.project-market-canvas').length,
                     candles: document.querySelectorAll('.project-market-candle').length,
                     months: document.querySelectorAll('.project-market-month').length,
+                    groups: [...document.querySelectorAll('.project-market-company')].filter(visible).length,
                     completed: completed.length,
                     completedMarkers: document.querySelectorAll('.project-market-completed').length,
-                    maskedAxes: [...document.querySelectorAll('.project-market-axis')].filter(axis => getComputedStyle(axis).backgroundImage !== 'none').length,
+                    axes: document.querySelectorAll('.project-market-axis').length,
                     rows: document.querySelectorAll('.project-register > article').length,
                     quickComplete: document.querySelectorAll('button.complete-project-action[aria-label^="Selesaikan "]').length,
-                    ordered: Boolean(report && controls && register && (report.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING) && (controls.compareDocumentPosition(register) & Node.DOCUMENT_POSITION_FOLLOWING)),
-                    internalHorizontalOverflow: populatedViewports.every(element => element.scrollWidth > element.clientWidth),
-                    emptyChartFits: emptyViewports.every(element => element.scrollWidth <= element.clientWidth),
+                    ordered: Boolean(report && controls && register && (controls.compareDocumentPosition(register) & Node.DOCUMENT_POSITION_FOLLOWING) && (register.compareDocumentPosition(report) & Node.DOCUMENT_POSITION_FOLLOWING)),
+                    internalHorizontalOverflow: Boolean(viewportElement && viewportElement.scrollWidth > viewportElement.clientWidth),
+                    internalVerticalOverflow: Boolean(viewportElement && getComputedStyle(viewportElement).overflowY !== 'hidden'),
                     minTarget: targets.length ? Math.min(...targets) : 0,
                   };
                 }""")
                 self.assertEqual(errors, [])
                 self.assertLessEqual(metrics["document"], metrics["viewport"])
-                self.assertEqual(metrics["canvases"], 4)
+                self.assertEqual(metrics["canvases"], 1)
                 self.assertGreater(metrics["candles"], 0)
-                self.assertEqual(metrics["months"], 48)
-                self.assertGreater(metrics["completed"], 0)
+                self.assertEqual(metrics["months"], 12)
+                self.assertEqual(metrics["groups"], 1)
                 self.assertEqual(metrics["completedMarkers"], metrics["completed"])
-                self.assertEqual(metrics["maskedAxes"], 4)
+                self.assertEqual(metrics["axes"], 1)
                 self.assertGreater(metrics["rows"], 0)
                 self.assertEqual(metrics["quickComplete"], 0)
                 self.assertTrue(metrics["ordered"])
+                self.assertFalse(metrics["internalVerticalOverflow"], metrics)
+                page.locator('.project-market-candle.is-active').first.click()
+                self.assertTrue(page.get_by_role('button', name='Buka Project', exact=True).is_visible())
+                self.assertTrue(page.get_by_role('button', name='Selesaikan Project', exact=True).is_visible())
                 if width <= 760:
                     self.assertTrue(metrics["internalHorizontalOverflow"], metrics)
-                    self.assertTrue(metrics["emptyChartFits"], metrics)
                     self.assertGreaterEqual(metrics["minTarget"], 44)
                 context.close()
 
@@ -579,6 +647,14 @@ class DashboardVisualAcceptanceTests(unittest.TestCase):
 
         page.locator(".sidebar nav button").filter(has_text="Project").click()
         page.locator(".project-command-center").wait_for()
+        company_tabs = page.locator(".project-market-company-tabs button")
+        for index in range(1, company_tabs.count()):
+            company_tabs.nth(index).click()
+            try:
+                page.locator(".project-market-candle").first.wait_for(timeout=4_000)
+                break
+            except Exception:
+                continue
         titles = page.locator(".project-market-candle").evaluate_all("elements => elements.map(element => element.title)")
         self.assertTrue(titles)
         self.assertTrue(all(title and "mulai" in title and "umur" in title for title in titles))
@@ -589,10 +665,15 @@ class DashboardVisualAcceptanceTests(unittest.TestCase):
         context, page, errors = self.new_page(1440, 1000, "light")
         page.goto(self.base_url, wait_until="domcontentloaded", timeout=90_000)
         page.get_by_role("heading", name="Dashboard", exact=True).wait_for()
+        analytical_selection = page.evaluate("""() => [...document.querySelectorAll('.business-mode-switch button.is-active, .unit-option.is-active')].map(element => ({
+          background: getComputedStyle(element).backgroundColor,
+          color: getComputedStyle(element).color,
+        }))""")
+        self.assertTrue(analytical_selection)
+        self.assertTrue(all(item["background"] in ("rgba(0, 0, 0, 0)", "transparent") for item in analytical_selection), analytical_selection)
         routes = (
             (None, (
                 ".workspace-switch", ".sidebar nav button.active", ".sidebar nav button b",
-                ".business-mode-switch button.is-active", ".unit-option.is-active",
                 ".new-project-button", ".vertical-project-bar",
             )),
             ("Project", (

@@ -52,7 +52,7 @@ const DEMO_PROJECT_ROWS: readonly ProjectRow[] = [
   ['p25-quantum', 'Quantum Workspace', 'Holla', 'completed', '2025-05-12', '2025-07-30', 'Quantum Teknologi', 132_500_000, 'Kantor kolaboratif perusahaan teknologi.'],
   ['p25-rengganis', 'Rengganis Spa', 'Hojja', 'completed', '2025-06-09', '2025-06-20', 'Rengganis Wellness', 43_000_000, 'Ruang perawatan bernuansa hangat.'],
   ['p25-savanna', 'Savanna Eco Lodge', 'Texturin Bali', 'completed', '2025-07-21', '2026-01-31', 'Savanna Nusantara', 310_000_000, 'Lodge lintas tahun dengan material alami.'],
-  ['p25-tirta', 'Tirta Culinary Lab', 'Texturin Surabaya', 'completed', '2025-08-08', '2025-10-18', 'Akademi Kuliner Tirta', 118_000_000, 'Dapur pelatihan dan ruang demo.'],
+  ['p25-tirta', 'Tirta Culinary Lab', 'Texturin Surabaya', 'completed', '2025-08-08', '2025-10-18', 'Akademi Kuliner Tirta', 118_000_000, 'Dapur pelatihan dan ruang presentasi.'],
   ['p25-umbara', 'Umbara Headquarters', 'Holla', 'active', '2025-09-15', null, 'Umbara Energi', 420_000_000, 'Pengerjaan bertahap kantor pusat.'],
   ['p25-vistara', 'Vistara Convention', 'Hojja', 'active', '2025-10-06', null, 'Vistara Events', 365_000_000, 'Penataan convention hall dan foyer.'],
   ['p25-wijaya', 'Wijaya Courtyard', 'Texturin Bali', 'completed', '2025-11-03', '2026-02-16', 'Wijaya Hospitality', 198_000_000, 'Courtyard hotel dan area sarapan.'],
@@ -206,6 +206,18 @@ function createProjects(): FinanceProject[] {
   }))
 }
 
+function curatedTransactionCategory(direction: TransactionDirection, notes: string): string {
+  if (direction === 'income') {
+    if (/pelunasan/i.test(notes)) return 'Pelunasan'
+    const termin = notes.match(/termin\s*(\d+)?/i)
+    if (termin) return `Tendon ${termin[1] || '1'}`
+    return 'DP'
+  }
+  if (/tenaga|pelaksana|upah|gaji|bongkar pasang/i.test(notes)) return 'Gaji'
+  if (/peralatan/i.test(notes)) return 'Alat'
+  return 'Bahan'
+}
+
 function createProjectTransactions(projects: FinanceProject[]): FinanceTransaction[] {
   const projectMap = new Map(projects.map((project) => [project.id, project]))
   return DEMO_TRANSACTION_ROWS.map(([id, projectId, date, direction, amount, notes]) => {
@@ -221,6 +233,7 @@ function createProjectTransactions(projects: FinanceProject[]): FinanceTransacti
       company: project.company,
       project_id: project.id,
       office_category: null,
+      category: curatedTransactionCategory(direction, notes),
       notes,
       created_at: `${date}T09:00:00.000Z`,
       updated_at: `${date}T09:00:00.000Z`,

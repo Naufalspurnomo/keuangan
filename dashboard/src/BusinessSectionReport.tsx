@@ -1,9 +1,11 @@
+import ProjectBrandMark from './ProjectBrandMark'
 import { lazy, Suspense, useMemo, useState } from 'react'
-import { Building2, WalletCards } from 'lucide-react'
+import { ArrowDownRight, ArrowUpRight, Building2, WalletCards } from 'lucide-react'
 
 const FinancialChart = lazy(() => import('./FinancialChart'))
 import type { WalletSnapshot } from './snapshot'
 import type { Transaction } from './types'
+import { cashIn, cashOut } from './transactionFlows'
 
 type Mode = 'company' | 'wallet'
 type Portfolio = 'Hollawall' | 'Texturin'
@@ -60,7 +62,7 @@ function UnitGroup({ portfolio, mode, active, onSelect }: { portfolio: Portfolio
         aria-pressed={active === unit.key}
         aria-label={`Pilih ${mode === 'company' ? 'perusahaan' : 'dompet'} ${unit.label}`}
         onClick={() => onSelect(unit)}
-      >{unit.label}</button>)}
+      >{unit.company && <ProjectBrandMark company={unit.company} />}{unit.label}</button>)}
     </div>
   </section>
 }
@@ -96,16 +98,17 @@ export default function BusinessSectionReport({ transactions, wallets }: { trans
   const chartPeriod = chartStart && lastDate
     ? `${chartStart.toLocaleDateString('id-ID', { month: 'short' })}–${lastDate.toLocaleDateString('id-ID', { month: 'short', year: 'numeric' })}`
     : 'belum ada periode'
-  const incoming = filtered.filter((row) => row.transaction_type === 'Pemasukan').reduce((sum, row) => sum + row.amount, 0)
-  const outgoing = filtered.filter((row) => row.transaction_type === 'Pengeluaran').reduce((sum, row) => sum + row.amount, 0)
+  const incoming = filtered.reduce((sum, row) => sum + cashIn(row), 0)
+  const outgoing = filtered.reduce((sum, row) => sum + cashOut(row), 0)
   const net = incoming - outgoing
   const headlineValue = mode === 'wallet' && wallet ? wallet.balance : net
 
   return <section className="business-report" aria-label="Laporan unit usaha">
     <header className="business-report-head">
       <div>
+        <p className="eyebrow">UNIT USAHA</p>
         <h2>Arus kas per unit</h2>
-        <p>Pilih perusahaan atau dompet untuk melihat tren dan rincian arus kas.</p>
+        <p>Lihat arus kas perusahaan atau dompet.</p>
       </div>
       <div className="business-mode-switch" role="group" aria-label="Dasar laporan">
         <button type="button" className={mode === 'company' ? 'is-active' : ''} onClick={() => setModeAndSelection('company')}><Building2 size={15} />Perusahaan</button>
@@ -144,6 +147,17 @@ export default function BusinessSectionReport({ transactions, wallets }: { trans
         </div>
       </article>
 
+      <aside className="activity-stream" aria-label={`Aktivitas ${activeUnit.label}`}>
+        <header><div><p className="eyebrow">AKTIVITAS</p><h3>Terbaru</h3></div><span>{filtered.length}</span></header>
+        <div className="business-ledger-list">
+          {[...filtered].sort((a, b) => b.transaction_date.localeCompare(a.transaction_date)).slice(0, 6).map((row) => <div key={row.id} className="business-ledger-row">
+            <span className={row.transaction_type === 'Pemasukan' ? 'income' : 'expense'}>{row.transaction_type === 'Pemasukan' ? <ArrowDownRight size={15} /> : <ArrowUpRight size={15} />}</span>
+            <div><strong>{row.project || row.notes || 'Transaksi'}</strong><small>{row.notes || row.wallet} · {new Date(row.transaction_date).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })}</small></div>
+            <b className={row.transaction_type === 'Pemasukan' ? 'positive' : 'negative'}>{row.transaction_type === 'Pemasukan' ? '+' : '−'}{compact.format(row.amount)}</b>
+          </div>)}
+          {filtered.length === 0 && <div className="business-empty"><strong>Belum ada transaksi</strong><p>Unit ini belum memiliki aktivitas tercatat.</p></div>}
+        </div>
+      </aside>
     </div>
   </section>
 }

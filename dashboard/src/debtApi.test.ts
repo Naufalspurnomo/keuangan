@@ -9,6 +9,16 @@ function jsonResponse(data: unknown, status = 201) {
 }
 
 describe('canonical debt API', () => {
+  it.each([200, 408, 503])('treats unreadable response %s as an uncertain outcome', async (status) => {
+    const request = vi.fn(async () => new Response('not json', { status }))
+    const attempt = createDebtRepaymentAttempt({ debtId: '00000000-0000-4000-8000-000000000001', expectedVersion: 1, amount: 1, occurredAt: '2026-11-12T12:00:00+07:00', description: 'Cicilan' }, { request })
+    await expect(attempt.submit(session)).rejects.toMatchObject({ uncertain: true })
+  })
+  it('treats a JSON timeout response as uncertain', async () => {
+    const request = vi.fn(async () => jsonResponse({ error: { code: 'timeout', message: 'Request timeout' } }, 408))
+    const attempt = createDebtRepaymentAttempt({ debtId: '00000000-0000-4000-8000-000000000001', expectedVersion: 1, amount: 1, occurredAt: '2026-11-12T12:00:00+07:00', description: 'Cicilan' }, { request })
+    await expect(attempt.submit(session)).rejects.toMatchObject({ code: 'timeout', uncertain: true })
+  })
   it('creates a debt with stable idempotency and exact owner headers', async () => {
     const request = vi.fn().mockImplementation(async () => jsonResponse({
       api_version: 'finance.v1',

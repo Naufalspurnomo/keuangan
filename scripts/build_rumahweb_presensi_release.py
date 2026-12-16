@@ -16,17 +16,22 @@ from scripts import release_manifest
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "deploy" / "rumahweb-presensi"
 OUTPUT = ROOT / "artifacts" / "rumahweb-presensi-release"
-LOGO = ROOT / "dashboard" / "src" / "assets" / "hollawall-logo.png"
+BRAND_LOGOS = {
+    "hollawall-logo.png": ROOT / "dashboard" / "src" / "assets" / "hollawall-logo.png",
+    "hojja-logo.png": ROOT / "dashboard" / "src" / "assets" / "hojja-logo.png",
+    "texturin-logo.png": ROOT / "dashboard" / "src" / "assets" / "texturin-logo.png",
+}
 
 
 def build_release(*, output: Path, provenance_path: Path, artifact_revision: str) -> Path:
     if output.exists():
-        shutil.rmtree(output)
+        release_manifest.remove_generated_tree(output)
     absen = output / "absen"
     shutil.copytree(TEMPLATE, absen)
     brand = absen / "brand"
     brand.mkdir()
-    shutil.copy2(LOGO, brand / "hollawall-logo.png")
+    for filename, source in BRAND_LOGOS.items():
+        shutil.copy2(source, brand / filename)
     required = {
         "api/login.php",
         "api/logout.php",

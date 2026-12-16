@@ -14,6 +14,7 @@ $payload = [
 ];
 if ($employee !== null) {
     $payload['projects'] = presensi_active_projects($config);
+    $payload['destinations'] = presensi_destinations($config);
     $payload['capture_token'] = presensi_issue_capture_token();
     $payload['capture_expires_in'] = 300;
 }

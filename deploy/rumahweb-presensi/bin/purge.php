@@ -46,7 +46,33 @@ function purge_reconcile_quarantines(array $paths, array $events): array
         }
         $deleted++;
     }
-    return ['restored_photos' => $restored, 'deleted_quarantines' => $deleted];
+    $photos = glob($paths['photos'] . '/*.jpg');
+    if ($photos === false) {
+        throw new PresensiStorageException(503, 'storage_unavailable', 'Rekonsiliasi foto gagal.');
+    }
+    $removedOrphans = 0;
+    foreach ($photos as $photo) {
+        $name = basename($photo);
+        if (is_link($photo) || !is_file($photo) || !preg_match('/^evt-[a-f0-9]{24}\.jpg$/', $name)) {
+            throw new PresensiStorageException(503, 'storage_insecure', 'Berkas foto tidak aman.');
+        }
+        if (isset($referenced[$name])) {
+            continue;
+        }
+        $quarantine = $photo . '.purge-' . bin2hex(random_bytes(6));
+        if (!rename($photo, $quarantine)) {
+            throw new PresensiStorageException(503, 'storage_unavailable', 'Pembersihan foto yatim gagal.');
+        }
+        if (!unlink($quarantine) || file_exists($quarantine)) {
+            throw new PresensiStorageException(503, 'storage_unavailable', 'Penghapusan foto yatim gagal.');
+        }
+        $removedOrphans++;
+    }
+    return [
+        'restored_photos' => $restored,
+        'deleted_quarantines' => $deleted,
+        'removed_orphan_photos' => $removedOrphans,
+    ];
 }
 
 $config = presensi_config();
@@ -55,7 +81,7 @@ $lock = presensi_lock($paths);
 $quarantined = [];
 $removed = 0;
 $eventsCommitted = false;
-$reconciled = ['restored_photos' => 0, 'deleted_quarantines' => 0];
+$reconciled = ['restored_photos' => 0, 'deleted_quarantines' => 0, 'removed_orphan_photos' => 0];
 try {
     $events = presensi_read_events($paths);
     $reconciled = purge_reconcile_quarantines($paths, $events);
@@ -71,12 +97,27 @@ try {
             $completedPairs[(string) ($event['pair_id'] ?? '')] = true;
         }
     }
+    // Retain evidence while WhatsApp delivery remains eligible for retry.
+    foreach ($events as $event) {
+        if (!is_array($event)) continue;
+        $pairId = (string) ($event['pair_id'] ?? '');
+        $delivery = presensi_delivery($event);
+        if (in_array($delivery['status'], ['pending', 'failed'], true)
+            && $delivery['attempts'] < PRESENSI_OUTBOX_MAX_ATTEMPTS) {
+            unset($completedPairs[$pairId]);
+        }
+    }
     $keep = [];
     $expired = [];
     foreach ($events as $event) {
         $pairId = is_array($event) ? (string) ($event['pair_id'] ?? '') : '';
         if ($pairId !== '' && isset($completedPairs[$pairId])) {
-            $expired[] = $event;
+            if (!empty($event['photo_name'])) {
+                $expired[] = $event;
+                unset($event['photo_name'], $event['photo_mime'], $event['photo_width'], $event['photo_height']);
+                $event['photo_expired_at'] = gmdate('c');
+            }
+            $keep[] = $event;
         } else {
             $keep[] = $event;
         }
@@ -120,7 +161,9 @@ try {
 }
 presensi_unlock($lock);
 echo json_encode([
-    'removed_events' => $removed,
+    'removed_events' => 0,
+    'removed_photos' => $removed,
     'restored_photos' => $reconciled['restored_photos'],
     'deleted_quarantines' => $reconciled['deleted_quarantines'],
+    'removed_orphan_photos' => $reconciled['removed_orphan_photos'],
 ], JSON_UNESCAPED_SLASHES) . PHP_EOL;

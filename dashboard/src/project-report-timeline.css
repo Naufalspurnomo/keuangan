@@ -47,7 +47,7 @@
 .vertical-project-page { min-width: 0; overflow: hidden; }
 .vertical-project-lanes { position: relative; display: grid; grid-template-columns: repeat(var(--lane-count), minmax(0, 1fr)); gap: 12px; width: 100%; height: 100%; padding: 0 14px 12px; }
 .vertical-project-bar { position: relative; top: var(--project-top); align-self: start; height: var(--project-height); min-height: 46px; width: 100%; justify-self: stretch; border: 0; border-radius: 3px 3px 0 0; padding: 8px 7px; color: #272724; text-align: left; cursor: pointer; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(39,39,36,.08); }
-.vertical-project-bar strong { display: -webkit-box; font-size:11px; line-height: 1.18; overflow: hidden; overflow-wrap: anywhere; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.vertical-project-bar strong { display: -webkit-box; font-size:11px; line-height: 1.18; overflow: hidden; overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .vertical-project-bar small { display: block; margin-top: 4px; font-size:11px; opacity: .65; }
 .vertical-project-bar.coral { background: #d88672; }
 .vertical-project-bar.teal { background: #70a7a0; }

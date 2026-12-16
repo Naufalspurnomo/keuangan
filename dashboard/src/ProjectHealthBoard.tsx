@@ -58,48 +58,11 @@ function portfolioClass(value?: string | null) {
   return `portfolio-${(value ?? 'unmapped').toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
 }
 
-function isoDate(date: Date) {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
-export function buildCandleDemo(projects: ProjectSummary[], asOfValue?: string | null) {
-  const asOf = parseDate(asOfValue) ?? new Date()
-  const demoCounts = new Map<string, number>()
-  const demoIndexes = new Map<string, number>()
-  projects.forEach((project) => {
-    if (project.lifecycle_status === 'active' && (project.portfolio === 'Hollawall' || project.portfolio === 'Texturin')) {
-      demoCounts.set(project.portfolio, (demoCounts.get(project.portfolio) ?? 0) + 1)
-    }
-  })
-  return projects.map((project) => {
-    if (project.lifecycle_status !== 'active' || (project.portfolio !== 'Hollawall' && project.portfolio !== 'Texturin')) return project
-    const demoIndex = demoIndexes.get(project.portfolio) ?? 0
-    const demoCount = demoCounts.get(project.portfolio) ?? 1
-    const age = demoCount <= 1 ? 21 : Math.round(3 + (demoIndex / (demoCount - 1)) * 87)
-    demoIndexes.set(project.portfolio, demoIndex + 1)
-    const started = new Date(asOf.getTime() - age * 86_400_000)
-    const firstActivity = new Date(started.getTime() + Math.max(1, Math.round(age * .16)) * 86_400_000)
-    const lastActivity = new Date(asOf.getTime() - Math.max(1, Math.round(age * .08)) * 86_400_000)
-    return {
-      ...project,
-      age_days: age,
-      started_on: isoDate(started),
-      first_activity_on: isoDate(firstActivity),
-      last_activity_on: isoDate(lastActivity),
-      health: age <= 14 ? 'healthy' : age <= 30 ? 'watch' : 'overdue',
-    } as ProjectSummary
-  })
-}
-
 export default function ProjectHealthBoard({ projects, asOf, onOpen }: { projects: ProjectSummary[]; asOf?: string | null; onOpen: (name: string, portfolio?: string) => void }) {
   const [filter, setFilter] = useState<Filter>('all')
   const [portfolio, setPortfolio] = useState<Portfolio>('all')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(0)
-  const [candleMode, setCandleMode] = useState<'demo' | 'actual'>(() => import.meta.env.VITE_SNAPSHOT_PREVIEW === 'true' ? 'demo' : 'actual')
   const normalizedQuery = query.trim().toLocaleLowerCase('id-ID')
   const portfolioOptions = useMemo(() => Array.from(new Set(projects.map((project) => project.portfolio).filter(Boolean))) as Portfolio[], [projects])
   const filtered = useMemo(
@@ -130,7 +93,6 @@ export default function ProjectHealthBoard({ projects, asOf, onOpen }: { project
   const groupedVisible = portfolioOptions.map((name) => ({ name, projects: visible.filter((project) => project.portfolio === name) })).filter((group) => group.projects.length)
   const unmappedVisible = visible.filter((project) => !project.portfolio)
   const chartPortfolios = (portfolio === 'all' ? portfolioOptions : [portfolio]).filter((value) => value === 'Hollawall' || value === 'Texturin') as NonNullable<ProjectSummary['portfolio']>[]
-  const candleProjects = useMemo(() => candleMode === 'demo' ? buildCandleDemo(projects, asOf) : projects, [asOf, candleMode, projects])
 
   useEffect(() => setPage(0), [filter, normalizedQuery, portfolio])
   useEffect(() => { if (page >= pageCount) setPage(pageCount - 1) }, [page, pageCount])
@@ -170,13 +132,7 @@ export default function ProjectHealthBoard({ projects, asOf, onOpen }: { project
 
     </div>
 
-    {filter !== 'completed' && <>
-      <section className="candle-demo-control" aria-label="Sumber umur project candle">
-        <div><p>{candleMode === 'demo' ? 'SIMULASI UMUR' : 'DATA AKTUAL'}</p><strong>{candleMode === 'demo' ? 'Variasi warna untuk uji visual' : 'Umur Project dari snapshot'}</strong><span>{candleMode === 'demo' ? 'Nama Project dan tujuan klik tetap asli. Hanya umur, tanggal, serta rentang garis pada candle yang dibuat bervariasi.' : 'Candle memakai umur dan tanggal aktual. Project lama dapat terlihat dominan merah.'}</span></div>
-        <div role="group" aria-label="Pilih sumber umur candle"><button type="button" className={candleMode === 'demo' ? 'active' : ''} aria-pressed={candleMode === 'demo'} onClick={() => setCandleMode('demo')}>Demo variasi</button><button type="button" className={candleMode === 'actual' ? 'active' : ''} aria-pressed={candleMode === 'actual'} onClick={() => setCandleMode('actual')}>Data aktual</button></div>
-      </section>
-      <ActiveProjectAgeChart projects={candleProjects} portfolios={chartPortfolios} query={query} asOf={asOf} onOpen={onOpen} />
-    </>}
+    {filter !== 'completed' && <ActiveProjectAgeChart projects={projects} portfolios={chartPortfolios} query={query} asOf={asOf} onOpen={onOpen} />}
 
     <div className="project-ledger-filter-block">
       <p>FILTER DAFTAR Project</p>

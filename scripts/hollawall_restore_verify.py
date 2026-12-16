@@ -307,6 +307,10 @@ def _verify_presensi(root: Path) -> tuple[int, int]:
         if not isinstance(event, dict):
             raise RestoreVerificationError("Presensi event is invalid")
         photo_name = event.get("photo_name")
+        if photo_name is None and isinstance(event.get("photo_expired_at"), str) and event["photo_expired_at"]:
+            if any(event.get(key) is not None for key in ("photo_mime", "photo_width", "photo_height")):
+                raise RestoreVerificationError("Presensi expired photo metadata is invalid")
+            continue
         if not isinstance(photo_name, str) or PurePosixPath(photo_name).name != photo_name:
             raise RestoreVerificationError("Presensi event photo name is invalid")
         if photo_name in event_photos or event.get("photo_mime") != "image/jpeg":

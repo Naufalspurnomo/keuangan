@@ -61,6 +61,46 @@ const payload: TransactionWritePayload = {
 afterEach(() => vi.restoreAllMocks())
 
 describe('authenticated transaction API', () => {
+  it.each([200, 408, 503])('keeps an unreadable create response %s uncertain for safe retry', async (status) => {
+    const request = vi.fn(async () => new Response('invalid', { status, headers: { 'content-type': 'text/html' } }))
+    const attempt = createTransactionWriteAttempt(payload, { request, keyFactory: () => 'uncertain-create-key-0001' })
+    await expect(attempt.submit({ csrfToken: 'csrf-owner-session-token-0001', writesEnabled: true, canonicalWritesEnabled: true }))
+      .rejects.toMatchObject({ code: 'invalid_response', uncertain: true, retryable: true })
+  })
+
+  it.each([200, 408, 503])('keeps an unreadable mutation response %s uncertain for safe retry', async (status) => {
+    const request = vi.fn(async () => new Response('invalid json', { status, headers: { 'content-type': 'application/json' } }))
+    const attempt = createCanonicalTransactionMutation({ action: 'reversal', transactionId: '00000000-0000-4000-8000-000000000601', expectedVersion: 1, reason: 'Salah catat' }, { request, keyFactory: () => 'uncertain-mutation-key-001' })
+    await expect(attempt.submit({ csrfToken: 'csrf-owner-session-token-0001', writesEnabled: true, canonicalWritesEnabled: true }))
+      .rejects.toMatchObject({ code: 'invalid_response', uncertain: true, retryable: true })
+  })
+
+  it('treats an unreadable validation rejection as a definite failure', async () => {
+    const request = vi.fn(async () => new Response('invalid', { status: 400 }))
+    const attempt = createTransactionWriteAttempt(payload, { request, keyFactory: () => 'rejected-create-key-00001' })
+    await expect(attempt.submit({ csrfToken: 'csrf-owner-session-token-0001', writesEnabled: true, canonicalWritesEnabled: true }))
+      .rejects.toMatchObject({ code: 'invalid_response', uncertain: false })
+  })
+
+  it('keeps a JSON timeout response uncertain', async () => {
+    const request = vi.fn(async () => new Response(JSON.stringify({ error: { code: 'timeout', message: 'Request timeout' } }), { status: 408, headers: { 'content-type': 'application/json' } }))
+    const attempt = createTransactionWriteAttempt(payload, { request, keyFactory: () => 'timeout-create-key-000001' })
+    await expect(attempt.submit({ csrfToken: 'csrf-owner-session-token-0001', writesEnabled: true, canonicalWritesEnabled: true }))
+      .rejects.toMatchObject({ code: 'timeout', uncertain: true, retryable: true })
+  })
+
+  it('reuses the identical reversal after an unreadable server error', async () => {
+    const request = vi.fn()
+      .mockResolvedValueOnce(new Response('upstream unavailable', { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ api_version: 'finance.v1', data: { transaction: { id: '00000000-0000-4000-8000-000000000602', version: 2, status: 'reversal' }, duplicate: true } }), { status: 200, headers: { 'content-type': 'application/json' } }))
+    const attempt = createCanonicalTransactionMutation({ action: 'reversal', transactionId: '00000000-0000-4000-8000-000000000601', expectedVersion: 1, reason: 'Salah catat' }, { request, keyFactory: () => 'uncertain-mutation-key-001' })
+    const session = { csrfToken: 'csrf-owner-session-token-0001', writesEnabled: true, canonicalWritesEnabled: true }
+    await expect(attempt.submit(session)).rejects.toMatchObject({ uncertain: true })
+    await expect(attempt.submit(session)).resolves.toMatchObject({ duplicate: true })
+    expect(request.mock.calls[1][1].body).toBe(request.mock.calls[0][1].body)
+    expect(request.mock.calls[1][1].headers['Idempotency-Key']).toBe(request.mock.calls[0][1].headers['Idempotency-Key'])
+  })
+
   it('compares unresolved attempts against the exact canonical payload', () => {
     expect(sameTransactionPayload(payload, { ...payload })).toBe(true)
     expect(sameTransactionPayload(payload, { ...payload, amount: payload.amount + 1 })).toBe(false)
@@ -301,6 +341,19 @@ describe('authenticated transaction API', () => {
       writesEnabled: true,
       canonicalWritesEnabled: false,
     })).rejects.toMatchObject({ code: 'canonical_finance_writes_disabled' })
+  })
+
+  it.each(['Adit', null])('sends buyer correction %s without changing other fields', async (purchasedBy) => {
+    const request = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({ api_version: 'finance.v1', data: { transaction: { id: '00000000-0000-4000-8000-000000000011', version: 2, status: 'correction' }, duplicate: false } }), { status: 201, headers: { 'content-type': 'application/json' } }))
+    const mutation = createCanonicalTransactionMutation({ action: 'correction', transactionId: '00000000-0000-4000-8000-000000000010', expectedVersion: 1, reason: 'Perbaiki pembeli', purchasedBy }, { request, keyFactory: () => 'canonical-buyer-key-0001' })
+    await mutation.submit({ csrfToken: 'csrf-owner-session-token-0001', writesEnabled: true, canonicalWritesEnabled: true })
+    expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toMatchObject({ purchased_by: purchasedBy })
+  })
+
+  it('shows the reconciliation reason when a legacy cash posting cannot be corrected safely', async () => {
+    const request = vi.fn(async () => new Response(JSON.stringify({ error: { code: 'cash_reconciliation_required', message: 'Periksa transaksi dan biaya admin terlebih dahulu.' } }), { status: 409, headers: { 'content-type': 'application/json' } }))
+    const mutation = createCanonicalTransactionMutation({ action: 'correction', transactionId: '00000000-0000-4000-8000-000000000010', expectedVersion: 1, reason: 'Perbaiki nominal', amount: 100_000 }, { request, keyFactory: () => 'canonical-legacy-key-0001' })
+    await expect(mutation.submit({ csrfToken: 'csrf-owner-session-token-0001', writesEnabled: true, canonicalWritesEnabled: true })).rejects.toMatchObject({ code: 'cash_reconciliation_required', message: 'Periksa transaksi dan biaya admin terlebih dahulu.', uncertain: false })
   })
 })
 

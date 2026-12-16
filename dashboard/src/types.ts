@@ -20,11 +20,13 @@ export interface Transaction {
   transaction_type: string
   amount: number
   admin_fee?: number
+  purchased_by?: string | null
   wallet: string
   company: string
   project: string | null
   project_id?: string | null
   canonical_transaction_id?: string | null
+  canonical_transaction_root_id?: string | null
   transaction_version?: number | null
   project_raw?: string | null
   scope?: 'project' | 'office' | 'internal_transfer'

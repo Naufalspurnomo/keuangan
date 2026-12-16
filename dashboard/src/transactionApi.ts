@@ -10,6 +10,7 @@ export interface TransactionWritePayload {
   direction: TransactionWriteDirection
   amount: number
   admin_fee?: number
+  purchased_by?: string
   description: string
   wallet: string
   company: string
@@ -33,6 +34,7 @@ export interface CanonicalTransactionMutationInput {
   occurredAt?: string
   description?: string
   category?: string
+  purchasedBy?: string | null
   adminFee?: number
 }
 
@@ -82,7 +84,7 @@ export function sameTransactionPayload(
   right: Readonly<TransactionWritePayload>,
 ) {
   const fields: ReadonlyArray<keyof TransactionWritePayload> = [
-    'date', 'scope', 'direction', 'amount', 'admin_fee', 'description', 'wallet', 'company', 'category', 'project',
+    'date', 'scope', 'direction', 'amount', 'admin_fee', 'purchased_by', 'description', 'wallet', 'company', 'category', 'project',
   ]
   return fields.every((field) => left[field] === right[field])
 }
@@ -126,12 +128,14 @@ function sameOriginPath(endpoint: string) {
   return target.pathname + target.search
 }
 
-async function jsonResponse(response: Response, contract: string): Promise<Record<string, unknown>> {
+async function jsonResponse(response: Response, contract: string, writeAttempt = false): Promise<Record<string, unknown>> {
+  const uncertain = writeAttempt && (response.ok || response.status === 408 || response.status >= 500)
+  const unknownMessage = 'Status transaksi belum pasti. Coba lagi dengan isian yang sama. Jika memuat ulang halaman, periksa riwayat sebelum mencatat kembali.'
   if (!response.headers.get('content-type')?.toLocaleLowerCase('en-US').includes('application/json')) {
-    throw new TransactionWriteError(`Respons ${contract} bukan JSON.`, {
+    throw new TransactionWriteError(uncertain ? unknownMessage : `Respons ${contract} bukan JSON.`, {
       code: 'invalid_response',
-      uncertain: contract === 'pencatatan' && response.ok,
-      retryable: contract === 'pencatatan' && response.ok,
+      uncertain,
+      retryable: uncertain,
       status: response.status,
     })
   }
@@ -140,10 +144,10 @@ async function jsonResponse(response: Response, contract: string): Promise<Recor
     if (!body) throw new Error('not an object')
     return body
   } catch {
-    throw new TransactionWriteError(`Respons ${contract} tidak valid.`, {
+    throw new TransactionWriteError(uncertain ? unknownMessage : `Respons ${contract} tidak valid.`, {
       code: 'invalid_response',
-      uncertain: contract === 'pencatatan' && response.ok,
-      retryable: contract === 'pencatatan' && response.ok,
+      uncertain,
+      retryable: uncertain,
       status: response.status,
     })
   }
@@ -153,11 +157,11 @@ function apiError(body: Record<string, unknown>, status: number) {
   const error = record(body.error)
   const code = typeof error?.code === 'string' ? error.code : 'transaction_failed'
   const serverMessage = typeof error?.message === 'string' ? error.message : ''
-  const uncertain = status >= 500
+  const uncertain = status === 408 || status >= 500
   const fallback = uncertain
     ? 'Hasil pencatatan belum dapat dipastikan. Coba lagi dengan permintaan yang sama.'
     : 'Transaksi ditolak dan belum dicatat.'
-  return new TransactionWriteError(serverMessage || fallback, {
+  return new TransactionWriteError(uncertain ? fallback : serverMessage || fallback, {
     code,
     uncertain,
     retryable: uncertain,
@@ -313,13 +317,13 @@ export function createTransactionWriteAttempt(
           body,
         })
       } catch {
-        throw new TransactionWriteError('Koneksi terputus setelah permintaan dikirim. Status pencatatan belum pasti.', {
+        throw new TransactionWriteError('Koneksi terputus dan status transaksi belum pasti. Coba lagi dengan isian yang sama. Jika memuat ulang halaman, periksa riwayat sebelum mencatat kembali.', {
           code: 'transaction_outcome_unknown',
           uncertain: true,
           retryable: true,
         })
       }
-      const responseBody = await jsonResponse(response, 'pencatatan')
+      const responseBody = await jsonResponse(response, 'pencatatan', true)
       if (!response.ok) throw apiError(responseBody, response.status)
       const recorded = recordedTransaction(responseBody, response)
       if (recorded.authority !== 'postgresql') {
@@ -349,7 +353,8 @@ export function createCanonicalTransactionMutation(
       && input.adminFee === undefined
       && input.occurredAt === undefined
       && input.description === undefined
-      && input.category === undefined) {
+      && input.category === undefined
+      && input.purchasedBy === undefined) {
     throw new TransactionWriteError('Koreksi harus mengubah tanggal, nominal, keterangan, atau kategori.', { code: 'empty_correction' })
   }
   const params = new URLSearchParams({ action: input.action, transaction_id: input.transactionId })
@@ -368,6 +373,7 @@ export function createCanonicalTransactionMutation(
     ...(input.occurredAt === undefined ? {} : { occurred_at: input.occurredAt }),
     ...(input.description === undefined ? {} : { description: input.description }),
     ...(input.category === undefined ? {} : { category: input.category }),
+    ...(input.purchasedBy === undefined ? {} : { purchased_by: input.purchasedBy }),
   })
 
   return Object.freeze({
@@ -397,13 +403,13 @@ export function createCanonicalTransactionMutation(
           body,
         })
       } catch {
-        throw new TransactionWriteError('Koneksi terputus. Status perubahan belum pasti.', {
+        throw new TransactionWriteError('Koneksi terputus dan status perubahan belum pasti. Coba lagi dengan isian yang sama. Jika memuat ulang halaman, periksa riwayat sebelum mengulangi perubahan.', {
           code: 'transaction_outcome_unknown',
           uncertain: true,
           retryable: true,
         })
       }
-      const responseBody = await jsonResponse(response, 'perubahan transaksi')
+      const responseBody = await jsonResponse(response, 'perubahan transaksi', true)
       if (!response.ok) throw apiError(responseBody, response.status)
       const data = record(responseBody.data)
       const transaction = record(data?.transaction)

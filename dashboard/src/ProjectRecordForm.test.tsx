@@ -8,6 +8,27 @@ import { createEmptyProjectDraft, type ProjectRecord } from './projectDocuments'
 afterEach(cleanup)
 
 describe('ProjectRecordForm', () => {
+  it('edits the demo referral while preserving historical client company data', async () => {
+    const project = {
+      ...createEmptyProjectDraft('2026-10-01'), id: 'local-project', name: 'Project lama',
+      client_name: 'Klien lama', client_company: 'PT Lama', referral_name: 'Pak Adit',
+      wallet: 'CV HB(101)', company: 'HOLLA', issuer_key: 'hollawall', lock_version: 1,
+      archived_at: null, created_at: '2026-10-01', updated_at: '2026-10-01',
+    }
+    const onSave = vi.fn()
+    render(<ProjectRecordForm localDemo project={project} onSave={onSave} onClose={vi.fn()} />)
+    expect(screen.queryByLabelText('Perusahaan klien')).toBeNull()
+    expect(screen.getByLabelText('Kerjasama dengan:')).toHaveValue('Pak Adit')
+    expect(screen.getByLabelText('Kerjasama dengan:')).not.toBeRequired()
+    expect(screen.getByRole('combobox', { name: /Nama klien/ })).toBeRequired()
+    expect(screen.queryByText('Cari klien lama atau masukkan nama baru.')).toBeNull()
+    expect(screen.queryByText('Dompet sumber seluruh transaksi Project ini.')).toBeNull()
+    expect(screen.queryByText('Hanya unit usaha yang berada di dompet terpilih.')).toBeNull()
+    fireEvent.change(screen.getByRole('combobox', { name: /Nama klien/ }), { target: { value: 'Klien baru' } })
+    fireEvent.change(screen.getByLabelText('Kerjasama dengan:'), { target: { value: ' Ibu Maya ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Project' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ client_company: 'PT Lama', referral_name: 'Ibu Maya' })))
+  })
   it('submits the canonical issuer mapping from the selected wallet/company pair without exposing admin fields', async () => {
     const onSave = vi.fn(async () => undefined)
     render(<ProjectRecordForm onSave={onSave} onClose={vi.fn()} />)
@@ -44,9 +65,19 @@ describe('ProjectRecordForm', () => {
     fireEvent.change(clientInput, { target: { value: 'Ibu Naufal' } })
     fireEvent.click(screen.getByRole('option', { name: /Ibu Naufal/ }))
     expect(clientInput).toHaveValue('Ibu Naufal')
-    expect(screen.getByLabelText('Perusahaan klien')).toHaveValue('PT Klien')
+    expect(screen.queryByLabelText('Perusahaan klien')).toBeNull()
     expect(screen.getByLabelText('Kontak klien')).toHaveValue('0812000000')
     expect(screen.getByLabelText('Dompet pencatatan')).toHaveValue('CV HB(101)')
+  })
+
+  it('submits the project referral on the backend form', async () => {
+    const onSave = vi.fn()
+    render(<ProjectRecordForm onSave={onSave} onClose={vi.fn()} />)
+    fireEvent.change(screen.getByLabelText('Nama Project'), { target: { value: 'Project baru' } })
+    fireEvent.change(screen.getByRole('combobox', { name: /Nama klien/ }), { target: { value: 'Klien' } })
+    fireEvent.change(screen.getByLabelText('Kerjasama dengan:'), { target: { value: 'Pak Adit' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Project' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ referral_name: 'Pak Adit' })))
   })
 
   it('keeps unit choices constrained to the selected wallet', () => {

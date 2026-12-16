@@ -10,6 +10,21 @@ function downloads() {
   vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:test'), revokeObjectURL: vi.fn() })
   return vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 }
+it('includes investor and profit for an active demo project in the exported report', () => {
+  const original = seedDemoFinanceWorkspace()
+  const project = original.projects.find((item) => item.status === 'active' && item.company === 'Holla')!
+  const template = original.transactions[0]
+  const workspace = { ...original, projects: [project], transactions: [
+    { ...template, id: 'in', project_id: project.id, direction: 'income' as const, amount: 400_000, admin_fee: 0 },
+    { ...template, id: 'out', project_id: project.id, direction: 'expense' as const, amount: 300_000, admin_fee: 0 },
+  ] }
+  const model = buildReportModel(workspace, defaultReportFilters(workspace))
+  const report = buildCanonicalReportDataset(workspace, model, 'project-profitability')
+  expect(report.rows[0][8]).toContain('5.000')
+  expect(report.rows[0][9]).toContain('95.000')
+  const live = buildCanonicalReportDataset({ ...workspace, mode: 'live' }, model, 'project-profitability')
+  expect(live.rows[0].slice(8)).toEqual(['—', '—'])
+})
 it('downloads only one PDF by default', async () => {
   const click = downloads()
   const workspace = seedDemoFinanceWorkspace()

@@ -4,7 +4,7 @@ const ENDPOINT = '/admin/api/debts.php'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 type RequestFn = typeof fetch
-interface ApiOptions { endpoint?: string; request?: RequestFn }
+interface ApiOptions { endpoint?: string; request?: RequestFn; keyFactory?: () => string }
 export interface CreateDebtInput {
   lenderWalletId: string
   borrowerWalletId: string
@@ -76,15 +76,18 @@ async function submit(endpoint: string, body: string, idempotencyKey: string, se
       body,
     })
   } catch {
-    throw new DebtWriteError('Status pencatatan belum pasti. Coba lagi permintaan yang sama.', { code: 'network_error', uncertain: true })
+    throw new DebtWriteError('Status pencatatan belum pasti. Coba lagi dengan isian yang sama. Jika memuat ulang halaman, periksa riwayat hutang sebelum mencatat kembali.', { code: 'network_error', uncertain: true })
   }
   let payload: unknown
-  try { payload = await response.json() } catch { throw new DebtWriteError('Respons layanan hutang tidak valid.', { code: 'invalid_response', status: response.status }) }
-  const value = payload as { data?: DebtMutationResult; error?: { code?: string; message?: string } }
-  if (!response.ok) throw new DebtWriteError(value.error?.message || 'Pencatatan hutang gagal.', { code: value.error?.code || 'request_failed', status: response.status })
-  const result = value.data
-  if (!result || !UUID.test(result.debt?.id) || !Number.isSafeInteger(result.debt.version) || !['open', 'paid', 'reversed'].includes(result.debt.status) || typeof result.duplicate !== 'boolean') {
-    throw new DebtWriteError('Kontrak respons hutang tidak cocok.', { code: 'invalid_response', status: response.status })
+  try { payload = await response.json() } catch { throw new DebtWriteError('Status pencatatan belum pasti. Coba lagi permintaan yang sama.', { code: 'invalid_response', status: response.status, uncertain: response.ok || response.status === 408 || response.status >= 500 }) }
+  const value = payload as { api_version?: string; data?: DebtMutationResult; error?: { code?: string; message?: string } } | null
+  if (!response.ok) {
+    const uncertain = response.status === 408 || response.status >= 500
+    throw new DebtWriteError(uncertain ? 'Status pencatatan belum pasti. Coba lagi dengan isian yang sama.' : value?.error?.message || 'Pencatatan hutang gagal.', { code: value?.error?.code || 'request_failed', status: response.status, uncertain })
+  }
+  const result = value?.data
+  if (value?.api_version !== 'finance.v1' || !result || !UUID.test(result.debt?.id) || !Number.isSafeInteger(result.debt.version) || !['open', 'paid', 'reversed'].includes(result.debt.status) || typeof result.duplicate !== 'boolean') {
+    throw new DebtWriteError('Status pencatatan belum pasti. Coba lagi permintaan yang sama.', { code: 'invalid_response', status: response.status, uncertain: true })
   }
   return result
 }
@@ -97,7 +100,7 @@ export function createDebtAttempt(input: CreateDebtInput, options: ApiOptions = 
   if (input.projectId) validateUuid(input.projectId, 'Project')
   if (input.lenderWalletId === input.borrowerWalletId) throw new DebtWriteError('Dompet peminjam dan pemberi dana harus berbeda.', { code: 'invalid_wallets' })
   validMoney(input.principal)
-  const idempotencyKey = key()
+  const idempotencyKey = (options.keyFactory ?? key)()
   const body = JSON.stringify({
     idempotency_key: idempotencyKey,
     lender_wallet_id: input.lenderWalletId,
@@ -119,7 +122,7 @@ export function createDebtRepaymentAttempt(input: DebtRepaymentInput, options: A
   validateUuid(input.debtId, 'Hutang')
   if (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1) throw new DebtWriteError('Versi hutang tidak valid.', { code: 'invalid_version' })
   validMoney(input.amount)
-  const idempotencyKey = key()
+  const idempotencyKey = (options.keyFactory ?? key)()
   const body = JSON.stringify({
     idempotency_key: idempotencyKey,
     expected_version: input.expectedVersion,
@@ -136,7 +139,7 @@ function createDebtEventAttempt(action: 'correct' | 'reverse', input: DebtEventM
   validateUuid(input.eventId, 'Kejadian hutang')
   if (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1) throw new DebtWriteError('Versi hutang tidak valid.', { code: 'invalid_version' })
   if (action === 'correct') validMoney(Number(input.amount))
-  const idempotencyKey = key()
+  const idempotencyKey = (options.keyFactory ?? key)()
   const body = JSON.stringify({
     idempotency_key: idempotencyKey,
     expected_version: input.expectedVersion,

@@ -1,4 +1,4 @@
-export type OwnerRoute = 'dashboard' | 'cashflow' | 'wallets' | 'projects' | 'office' | 'debts' | 'reports' | 'shell'
+export type OwnerRoute = 'dashboard' | 'cashflow' | 'wallets' | 'projects' | 'presensi' | 'office' | 'debts' | 'reports' | 'shell'
 export type ActionKind = 'navigate' | 'mutate' | 'filter' | 'export' | 'preference'
 
 export interface RegisteredAction {
@@ -12,6 +12,7 @@ export const ACTION_REGISTRY = {
   'nav.cashflow': { owner: 'cashflow', kind: 'navigate', label: 'Buka Arus Kas' },
   'nav.wallets': { owner: 'wallets', kind: 'navigate', label: 'Buka Dompet' },
   'nav.projects': { owner: 'projects', kind: 'navigate', label: 'Buka Project' },
+  'nav.presensi': { owner: 'presensi', kind: 'navigate', label: 'Buka Presensi' },
   'nav.office': { owner: 'office', kind: 'navigate', label: 'Buka Operasional Kantor' },
   'nav.debts': { owner: 'debts', kind: 'navigate', label: 'Buka Hutang' },
   'nav.reports': { owner: 'reports', kind: 'navigate', label: 'Buka Laporan' },
@@ -44,7 +45,7 @@ export const ACTION_REGISTRY = {
   'projects.tab-audit': { owner: 'projects', kind: 'navigate', label: 'Buka tab audit Project' },
   'office.transaction-create': { owner: 'office', kind: 'mutate', label: 'Catat biaya kantor' },
   'office.transaction-correct': { owner: 'office', kind: 'mutate', label: 'Koreksi biaya kantor' },
-  'office.transaction-reverse': { owner: 'office', kind: 'mutate', label: 'Hapus biaya kantor' },
+  'office.transaction-reverse': { owner: 'office', kind: 'mutate', label: 'Balik biaya kantor' },
   'debts.create': { owner: 'debts', kind: 'mutate', label: 'Catat hutang' },
   'debts.repay': { owner: 'debts', kind: 'mutate', label: 'Catat pembayaran hutang' },
   'debts.correct': { owner: 'debts', kind: 'mutate', label: 'Koreksi hutang' },

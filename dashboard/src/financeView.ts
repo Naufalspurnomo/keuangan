@@ -3,7 +3,7 @@ import {
   WALLETS,
   projectTotals,
   sumMoney,
-  transactionTotal,
+  transactionCash,
   type CompanyId,
   type FinanceProject,
   type FinanceTransaction,
@@ -47,8 +47,8 @@ export function walletBalances(workspace: FinanceWorkspace) {
   const wallets = workspace.live_wallets?.map((wallet) => wallet.name) ?? WALLETS
   return wallets.map((wallet) => {
     const rows = workspace.transactions.filter((row) => row.wallet === wallet)
-    const income = sumMoney(rows.filter((row) => row.direction === 'income').map(transactionTotal), `pemasukan ${wallet}`)
-    const expense = sumMoney(rows.filter((row) => row.direction === 'expense').map(transactionTotal), `pengeluaran ${wallet}`)
+    const income = sumMoney(rows.map((row) => transactionCash(row).income), `pemasukan ${wallet}`)
+    const expense = sumMoney(rows.map((row) => transactionCash(row).expense), `pengeluaran ${wallet}`)
     const lent = sumMoney(workspace.debts.filter((debt) => debt.lender === wallet).map((debt) => debt.amount - debt.repaid), `piutang ${wallet}`)
     const borrowed = sumMoney(workspace.debts.filter((debt) => debt.borrower === wallet).map((debt) => debt.amount - debt.repaid), `hutang ${wallet}`)
     const balance = workspace.live_wallets?.find((item) => item.name === wallet)?.balance ?? income - expense
@@ -128,10 +128,10 @@ export function buildReportModel(workspace: FinanceWorkspace, filters: ReportFil
         category: row.office_category, notes: row.notes,
       }
     })
-  const income = sumMoney(rows.filter((row) => row.direction === 'income').map(transactionTotal), 'pemasukan laporan')
-  const expense = sumMoney(rows.filter((row) => row.direction === 'expense').map(transactionTotal), 'pengeluaran laporan')
-  const projectExpense = sumMoney(rows.filter((row) => row.scope === 'project' && row.direction === 'expense').map(transactionTotal), 'biaya Project laporan')
-  const officeExpense = sumMoney(rows.filter((row) => row.scope === 'office').map(transactionTotal), 'biaya kantor laporan')
+  const income = sumMoney(rows.map((row) => transactionCash(row).income), 'pemasukan laporan')
+  const expense = sumMoney(rows.map((row) => transactionCash(row).expense), 'pengeluaran laporan')
+  const projectExpense = sumMoney(rows.filter((row) => row.scope === 'project').map((row) => transactionCash(row).expense), 'biaya Project laporan')
+  const officeExpense = sumMoney(rows.filter((row) => row.scope === 'office').map((row) => transactionCash(row).expense), 'biaya kantor laporan')
   const scopeText = [
     filters.dateFrom || filters.dateTo ? `${filters.dateFrom ? dateLabel(filters.dateFrom) : 'Awal'} – ${filters.dateTo ? dateLabel(filters.dateTo) : 'Sekarang'}` : 'Semua tanggal',
     filters.wallet === 'all' ? 'Semua dompet' : filters.wallet,
@@ -152,8 +152,8 @@ export function monthlyCashflow(rows: FinanceTransaction[], year: number) {
   return Array.from({ length: 12 }, (_, month) => {
     const prefix = `${year}-${String(month + 1).padStart(2, '0')}`
     const monthRows = rows.filter((row) => row.date.startsWith(prefix))
-    const income = sumMoney(monthRows.filter((row) => row.direction === 'income').map(transactionTotal), 'pemasukan bulanan')
-    const expense = sumMoney(monthRows.filter((row) => row.direction === 'expense').map(transactionTotal), 'pengeluaran bulanan')
+    const income = sumMoney(monthRows.map((row) => transactionCash(row).income), 'pemasukan bulanan')
+    const expense = sumMoney(monthRows.map((row) => transactionCash(row).expense), 'pengeluaran bulanan')
     return { month, income, expense, net: income - expense }
   })
 }
@@ -168,6 +168,7 @@ export function chartTransactions(workspace: FinanceWorkspace, includeInternal =
       transaction_date: row.date,
       transaction_type: directionLabel(row.direction),
       amount: row.amount,
+      admin_fee: row.admin_fee ?? 0,
       wallet: row.wallet,
       company: row.company ?? 'Operasional Kantor',
       project: project?.name ?? 'Operasional Kantor',
@@ -245,12 +246,12 @@ export function cashTrend(workspace: FinanceWorkspace, months = 12): CashTrendPo
   const latestDate = new Date(`${latest.slice(0, 7)}-01T00:00:00Z`)
   const firstDate = new Date(Date.UTC(latestDate.getUTCFullYear(), latestDate.getUTCMonth() - (months - 1), 1))
   const firstKey = `${firstDate.getUTCFullYear()}-${String(firstDate.getUTCMonth() + 1).padStart(2, '0')}`
-  let balance = sumMoney(ordered.filter((row) => row.date.slice(0, 7) < firstKey).map((row) => row.direction === 'income' ? transactionTotal(row) : -transactionTotal(row)), 'saldo awal tren')
+  let balance = sumMoney(ordered.filter((row) => row.date.slice(0, 7) < firstKey).map((row) => { const cash = transactionCash(row); return cash.income - cash.expense }), 'saldo awal tren')
   return Array.from({ length: months }, (_, index) => {
     const date = new Date(Date.UTC(firstDate.getUTCFullYear(), firstDate.getUTCMonth() + index, 1))
     const month = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`
     const rows = ordered.filter((row) => row.date.startsWith(month))
-    const netMovement = sumMoney(rows.map((row) => row.direction === 'income' ? transactionTotal(row) : -transactionTotal(row)), `pergerakan ${month}`)
+    const netMovement = sumMoney(rows.map((row) => { const cash = transactionCash(row); return cash.income - cash.expense }), `pergerakan ${month}`)
     balance = sumMoney([balance, netMovement], `saldo ${month}`)
     return { month, balance, net_movement: netMovement }
   })

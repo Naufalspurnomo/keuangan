@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useNotification } from './Notifications'
 
 import {
   reviewErrorMessage,
@@ -13,6 +14,7 @@ import {
 interface Props {
   api: InboxReviewApi
   csrfToken: string
+  readOnly?: boolean
 }
 
 interface PendingDecision {
@@ -65,7 +67,7 @@ function Confirmation({ decision, close, confirm, busy }: { decision: PendingDec
   </div>
 }
 
-export function InboxReviewWorkspace({ api, csrfToken }: Props) {
+export function InboxReviewWorkspace({ api, csrfToken, readOnly = false }: Props) {
   const [list, setList] = useState<InboxReviewList>()
   const [selected, setSelected] = useState<InboxReviewItem>()
   const [detail, setDetail] = useState<InboxReviewDetail>()
@@ -74,6 +76,7 @@ export function InboxReviewWorkspace({ api, csrfToken }: Props) {
   const [detailLoading, setDetailLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const notify = useNotification()
   const [notice, setNotice] = useState('')
   const [pending, setPending] = useState<PendingDecision>()
   const uncertainCommand = useRef<InboxReviewCommand>()
@@ -130,6 +133,7 @@ export function InboxReviewWorkspace({ api, csrfToken }: Props) {
       setDetail(undefined)
       setReason('')
       setNotice('Keputusan tersimpan.')
+      notify('Keputusan tersimpan.', 'success')
       setList(await api.list({ offset: list?.offset ?? 0, limit: 25 }))
     } catch (failure) {
       if (failure && typeof failure === 'object' && 'uncertain' in failure && failure.uncertain === true) {
@@ -142,7 +146,7 @@ export function InboxReviewWorkspace({ api, csrfToken }: Props) {
     } finally { setBusy(false) }
   }
 
-  const writesEnabled = list?.writesEnabled === true
+  const writesEnabled = !readOnly && list?.writesEnabled === true
   const canIgnore = writesEnabled && list.allowedActions.includes('ignore')
   const canConfirm = writesEnabled && list.allowedActions.includes('confirm_processed')
   const validReason = reason.trim().length > 0 && reason.trim().length <= 1000

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
-import App from './App'
+import { LiveDashboardApp as App } from './App'
 import { validLiveSnapshot } from './liveSnapshot.test'
 
 const PROJECT_ALFA_ID = '00000000-0000-4000-8000-000000000101'
@@ -198,6 +198,97 @@ afterEach(() => {
 })
 
 describe('production live source mode', () => {
+  it('keeps the normal development entry read-only even when the server offers writes', async () => {
+    const request = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith('/admin/api/projects.php?action=list')) return writableProductionProjectsResponse()
+      return liveResponse()
+    })
+    vi.stubGlobal('fetch', request)
+    render(<App forceReadOnly />)
+    await screen.findByRole('heading', { name: 'Dashboard' })
+    expect(screen.queryByRole('button', { name: 'Tambah Project' })).toBeNull()
+    expect(request.mock.calls.some(([input]) => String(input).includes('write-session.php'))).toBe(false)
+    fireEvent.click(navigation().getByRole('button', { name: 'Project' }))
+    await screen.findByRole('heading', { name: 'Project' })
+    expect(screen.queryByRole('button', { name: 'Buat Project' })).toBeNull()
+  })
+
+  it('keeps a cancelled debt correction quiet without sending a mutation', async () => {
+    const snapshot = liveSnapshot()
+    snapshot.debts[0] = { ...snapshot.debts[0], debt_id: '00000000-0000-4000-8000-000000000201', version: 1, events: [{ id: '00000000-0000-4000-8000-000000000202', event_type: 'disbursement', amount: 500_000, occurred_at: '2026-10-20T00:00:00Z' }] }
+    const request = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/admin/api/write-session.php') return writeSessionResponse(true, true, true)
+      if (String(input).startsWith('/admin/api/projects.php?action=list')) return productionProjectsResponse()
+      return liveResponse(snapshot)
+    })
+    vi.stubGlobal('fetch', request)
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Dashboard' })
+    fireEvent.click(navigation().getByRole('button', { name: 'Hutang' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Koreksi hutang Pinjaman aktual' }))
+    const dialog = screen.getByRole('dialog', { name: 'Koreksi hutang' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Batal' }))
+    expect(screen.queryByText('Koreksi hutang dibatalkan.')).toBeNull()
+    expect(request.mock.calls.some(([input]) => String(input).includes('action=correct'))).toBe(false)
+  })
+
+  it('retries an uncertain debt correction with the same idempotency key', async () => {
+    const snapshot = liveSnapshot()
+    snapshot.debts[0] = { ...snapshot.debts[0], debt_id: '00000000-0000-4000-8000-000000000201', version: 1, events: [{ id: '00000000-0000-4000-8000-000000000202', event_type: 'disbursement', amount: 500_000, occurred_at: '2026-10-20T00:00:00Z' }] }
+    let attempts = 0
+    const request = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/admin/api/write-session.php') return writeSessionResponse(true, true, true)
+      if (url.startsWith('/admin/api/projects.php?action=list')) return productionProjectsResponse()
+      if (url.includes('action=correct')) {
+        attempts += 1
+        if (attempts === 1) throw new TypeError('connection lost')
+        return new Response(JSON.stringify({ api_version: 'finance.v1', data: { debt: { id: '00000000-0000-4000-8000-000000000201', version: 2, status: 'open' }, duplicate: true } }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return liveResponse(snapshot)
+    })
+    vi.stubGlobal('fetch', request)
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Dashboard' })
+    fireEvent.click(navigation().getByRole('button', { name: 'Hutang' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Koreksi hutang Pinjaman aktual' }))
+    const dialog = screen.getByRole('dialog', { name: 'Koreksi hutang' })
+    fireEvent.change(within(dialog).getByLabelText(/Alasan koreksi/), { target: { value: 'Perbaikan nominal' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan koreksi' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('belum pasti')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan koreksi' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Koreksi hutang' })).toBeNull())
+    const writes = request.mock.calls.filter(([input]) => String(input).includes('action=correct'))
+    expect(writes).toHaveLength(2)
+    expect(writes[0][1]?.body).toEqual(writes[1][1]?.body)
+    expect(writes[0][1]?.headers).toEqual(writes[1][1]?.headers)
+  })
+
+  it('reports a committed debt correction even if the snapshot refresh fails', async () => {
+    const snapshot = liveSnapshot()
+    snapshot.debts[0] = { ...snapshot.debts[0], debt_id: '00000000-0000-4000-8000-000000000201', version: 1, events: [{ id: '00000000-0000-4000-8000-000000000202', event_type: 'disbursement', amount: 500_000, occurred_at: '2026-10-20T00:00:00Z' }] }
+    let snapshots = 0
+    const request = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/admin/api/snapshot.php') return ++snapshots === 1 ? liveResponse(snapshot) : new Response('{}', { status: 503, headers: { 'content-type': 'application/json' } })
+      if (url === '/admin/api/write-session.php') return writeSessionResponse(true, true, true)
+      if (url.startsWith('/admin/api/projects.php?action=list')) return productionProjectsResponse()
+      if (url.includes('action=correct')) return new Response(JSON.stringify({ api_version: 'finance.v1', data: { debt: { id: '00000000-0000-4000-8000-000000000201', version: 2, status: 'open' }, duplicate: false } }), { status: 200, headers: { 'content-type': 'application/json' } })
+      return liveResponse(snapshot)
+    })
+    vi.stubGlobal('fetch', request)
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Dashboard' })
+    fireEvent.click(navigation().getByRole('button', { name: 'Hutang' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Koreksi hutang Pinjaman aktual' }))
+    const dialog = screen.getByRole('dialog', { name: 'Koreksi hutang' })
+    fireEvent.change(within(dialog).getByLabelText(/Alasan koreksi/), { target: { value: 'Perbaikan nominal' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan koreksi' }))
+    expect(await screen.findByText(/Perubahan hutang tersimpan, tetapi data belum dapat diperbarui/)).toBeVisible()
+    expect(screen.queryByRole('dialog', { name: 'Koreksi hutang' })).toBeNull()
+    expect(request.mock.calls.filter(([input]) => String(input).includes('action=correct'))).toHaveLength(1)
+  })
+
   it('prefetches the project registry with snapshot and reuses it for the transaction route', async () => {
     const snapshotResponse = deferred<Response>()
     const projectsResponse = deferred<Response>()
@@ -334,8 +425,8 @@ describe('production live source mode', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tambah transaksi' }))
     const dialog = screen.getByRole('dialog')
     expect(within(dialog).queryByLabelText('Project *')).toBeNull()
-    expect(within(dialog).getByLabelText('Dompet Project')).toHaveValue('CV HB(101)')
-    expect(within(dialog).getByLabelText('Unit usaha Project')).toHaveValue('HOLLA')
+    expect(within(dialog).queryByLabelText('Dompet Project')).toBeNull()
+    expect(within(dialog).queryByLabelText('Unit usaha Project')).toBeNull()
     fireEvent.change(within(dialog).getByLabelText('Jumlah *'), { target: { value: '500000' } })
     fireEvent.change(within(dialog).getByLabelText('Keterangan *'), { target: { value: 'Biaya proyek pertama' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Tambah Transaksi' }))
@@ -390,7 +481,7 @@ describe('production live source mode', () => {
     expect(window.location.hash).toBe(`#projects?project=${createdId}&tab=transactions`)
     expect(screen.getByRole('tab', { name: 'Transaksi' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('button', { name: 'Tambah transaksi' })).toBeTruthy()
-    expect(screen.getByRole('status').textContent).toBe('Project aktif dibuat. Lanjutkan dengan mencatat transaksi Project.')
+    expect(screen.getByRole('status')).toHaveTextContent('Project aktif dibuat. Lanjutkan dengan mencatat transaksi Project.')
     expect(createBody).toMatchObject({ action: 'create', values: { name: created.name, wallet: 'TX SBY(216)', company: 'TEXTURIN-Surabaya', status: 'active' } })
   }, 30_000)
 
@@ -494,8 +585,8 @@ describe('production live source mode', () => {
     expect(await screen.findByRole('button', { name: 'Buat Project' })).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Muat ulang Project' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Pembaruan Project gagal')
-    expect(screen.getByRole('alert')).toHaveTextContent('bukan sumber terbaru yang otoritatif')
+    const warning = await screen.findByText(/Pembaruan Project gagal/)
+    expect(warning).toHaveTextContent('bukan sumber terbaru yang otoritatif')
     expect(screen.queryByRole('button', { name: 'Buat Project' })).toBeNull()
     expect(screen.queryByRole('button', { name: /Hapus permanen/ })).toBeNull()
   })
@@ -570,7 +661,7 @@ describe('production live source mode', () => {
     expect(navigation().getByRole('button', { name: 'Operasional Kantor' })).toBeTruthy()
     expect(navigation().getByRole('button', { name: 'Hutang' })).toBeTruthy()
     expect(navigation().getByRole('button', { name: 'Laporan' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Tren kas 12 bulan' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Pergerakan kas' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Sebaran saldo dompet' })).toBeTruthy()
     expect(screen.getByText('Dompet Tak Terpetakan')).toBeTruthy()
 
@@ -692,24 +783,49 @@ describe('production live source mode', () => {
     expectNoProductionChatter()
     fireEvent.click(screen.getByRole('button', { name: 'Buka Project Kontrak Panggung Utama' }))
     expectNoProductionChatter()
-    fireEvent.click(screen.getByRole('tab', { name: 'Keuangan' }))
-    expect(await screen.findByRole('heading', { name: 'Ringkasan Project' })).toBeTruthy()
-    const projectFinanceNavigation = screen.getByRole('navigation', { name: 'Bagian keuangan proyek' })
-    expect(within(projectFinanceNavigation).getByRole('button', { name: 'Ringkasan' })).toBeTruthy()
-    expect(within(projectFinanceNavigation).getByRole('button', { name: 'Arus Kas' })).toBeTruthy()
-    expect(within(projectFinanceNavigation).queryByRole('button', { name: 'Laba Rugi' })).toBeNull()
-    fireEvent.click(within(projectFinanceNavigation).getByRole('button', { name: 'Arus Kas' }))
-    expect(within(screen.getByRole('tabpanel', { name: 'Keuangan' })).getByRole('heading', { name: 'Arus Kas' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: 'Ringkasan' }))
+    expect(await screen.findByRole('heading', { name: 'Rincian kas perlu diperiksa' })).toBeTruthy()
+    expect(screen.queryByRole('tab', { name: 'Laba Rugi' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Lihat transaksi' }))
+    expect(screen.getByRole('heading', { name: 'Aktivitas tercatat' })).toBeTruthy()
     fireEvent.click(screen.getByRole('tab', { name: 'Pinjaman' }))
     expect(await screen.findByRole('heading', { name: 'Pinjaman terkait Project' })).toBeTruthy()
     fireEvent.click(screen.getByRole('tab', { name: 'Audit' }))
     expect(await screen.findByRole('heading', { name: 'Riwayat perubahan Project' })).toBeTruthy()
 
     fireEvent.click(navigation().getByRole('button', { name: 'Dashboard' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Transaksi Project' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Lihat Project' }))
     expect(await screen.findByRole('heading', { name: 'Project' })).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
     expectNoProductionChatter()
+  })
+
+  it('shows the project cash statement and investor deduction for a reconciled live snapshot', async () => {
+    const projectId = '123e4567-e89b-42d3-a456-426614174000'
+    const snapshot = liveSnapshot()
+    snapshot.meta = { ...snapshot.meta, source: 'Hollawall PostgreSQL canonical ledger', freshness: 'fresh', data_completeness: { valid_rows: 2, invalid_rows: 0, completeness_pct: 100 } }
+    snapshot.project_summaries = [{ name: 'Kontrak Panggung Utama', project_id: projectId, wallet: 'CV HB(101)', company: 'HOLLA', net_cashflow: 690_000, transaction_count: 2, cash_postings_reconciled: true }]
+    snapshot.transactions = [
+      { id: 1, source_key: 'live-income', canonical_transaction_id: '00000000-0000-4000-8000-000000000201', transaction_version: 1, transaction_date: '2026-11-01', transaction_type: 'Pemasukan', amount: 1_000_000, admin_fee: 10_000, wallet: 'CV HB(101)', company: 'HOLLA', project: 'Kontrak Panggung Utama', project_id: projectId, scope: 'project', category: 'DP' },
+      { id: 2, source_key: 'live-expense', canonical_transaction_id: '00000000-0000-4000-8000-000000000202', transaction_version: 1, transaction_date: '2026-11-02', transaction_type: 'Pengeluaran', amount: 300_000, wallet: 'CV HB(101)', company: 'HOLLA', project: 'Kontrak Panggung Utama', project_id: projectId, scope: 'project', category: 'Gaji' },
+    ]
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('/admin/api/projects.php?action=list')) return productionProjectsResponse()
+      if (url === '/admin/api/write-session.php') return writeSessionResponse()
+      if (url.includes('action=ideal_targets')) return new Response(JSON.stringify({ api_version: 'dashboard.v1', data: { project_id: projectId, targets: { A: {}, B: {}, C: {} }, lock_version: 0 }, meta: { capabilities: {} } }), { status: 200, headers: { 'content-type': 'application/json' } })
+      if (url.includes('action=payment_summary')) return new Response(JSON.stringify({ api_version: 'dashboard.v1', data: { project_id: projectId, contract_total: 2_000_000, contract_outstanding: 1_000_000, paid_total: 1_000_000, invoiced_total: 0, unbilled_total: 2_000_000, overpaid_total: 0, unapplied_total: 1_000_000, payment_status: 'PARTIALLY_PAID', invoices: [] }, meta: { capabilities: {} } }), { status: 200, headers: { 'content-type': 'application/json' } })
+      return liveResponse(snapshot)
+    }))
+    window.history.replaceState(null, '', `/admin/#projects?project=${projectId}&tab=overview`)
+    render(<App />)
+    const statement = await screen.findByRole('region', { name: 'Rincian kas berdasarkan kategori' })
+    expect(within(statement).getByRole('row', { name: /Total pengeluaran/ })).toHaveTextContent('Rp 310.000')
+    expect(within(statement).getByRole('row', { name: /Bagian investor/ })).toHaveTextContent('Rp 34.500')
+    expect(within(statement).getByRole('row', { name: /Laba bersih/ })).toHaveTextContent('Rp 655.500')
+    await waitFor(() => expect(screen.getByText('Sisa nilai kontrak')).toBeVisible())
+    expect(await screen.findByText(/Target awal adalah contoh/)).toBeVisible()
+    expect(screen.queryByRole('tab', { name: 'Laba Rugi' })).toBeNull()
   })
 
   it('reconciles a committed project delete after response loss without sending a second delete', async () => {
@@ -743,6 +859,17 @@ describe('production live source mode', () => {
     fireEvent.click(navigation().getByRole('button', { name: 'Project' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Buka Project Kontrak Panggung Utama' }))
     fireEvent.click(screen.getByRole('button', { name: 'Hapus Project permanen' }))
+    fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Hapus Project permanen?' })).getByRole('button', { name: 'Batal' }))
+    expect(deleteRequests).toBe(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Hapus Project permanen' }))
+    const dialog = screen.getByRole('alertdialog', { name: 'Hapus Project permanen?' })
+    const submit = within(dialog).getByRole('button', { name: 'Hapus permanen' })
+    expect(submit).toBeDisabled()
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Hapus' } })
+    expect(submit).toBeDisabled()
+    expect(deleteRequests).toBe(0)
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'hapus' } })
+    fireEvent.click(submit)
 
     await screen.findByText('Project dan seluruh data turunannya dihapus permanen.')
     expect(deleteRequests).toBe(1)
@@ -779,6 +906,9 @@ describe('production live source mode', () => {
     fireEvent.click(navigation().getByRole('button', { name: 'Project' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Buka Project Kontrak Panggung Utama' }))
     fireEvent.click(screen.getByRole('button', { name: 'Hapus Project permanen' }))
+    const dialog = screen.getByRole('alertdialog', { name: 'Hapus Project permanen?' })
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'hapus' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Hapus permanen' }))
 
     await waitFor(() => expect(deleteRequests).toBe(1))
     expect(screen.queryByText('Project dan seluruh data turunannya dihapus permanen.')).toBeNull()
@@ -817,13 +947,13 @@ describe('production live source mode', () => {
 
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(snapshotRequests).toBe(2)
-    expect(screen.getByRole('status')).toHaveTextContent('Data sedang diperbarui')
+    expect(within(screen.getByRole('region', { name: 'Notifikasi' })).getByText(/Data sedang diperbarui/)).toBeTruthy()
 
     await act(async () => { preCommitPoll.resolve(liveResponse()); await Promise.resolve(); await Promise.resolve() })
     expect(snapshotRequests).toBe(3)
 
     await act(async () => { postCommitReadback.reject(new Error('snapshot offline')); await Promise.resolve(); await Promise.resolve() })
-    expect(screen.getByRole('status')).toHaveTextContent('Transaksi sudah tercatat, tetapi data terbaru belum dapat dimuat')
+    expect(within(screen.getByRole('region', { name: 'Notifikasi' })).getByText(/Transaksi sudah tercatat, tetapi data terbaru belum dapat dimuat/)).toBeTruthy()
 
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
     expect(snapshotRequests).toBe(4)

@@ -26,6 +26,16 @@ afterEach(() => {
 })
 
 describe('ProjectDocumentComposer', () => {
+  it('requires confirmation before removing a document item', () => {
+    const draft = createEmptyDocumentDraft(project.id, 'invoice', '2026-11-03')
+    render(<ProjectDocumentComposer project={project} document={draft} writesEnabled onSave={vi.fn()} onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Tambah item' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Hapus item 2' }))
+    expect(screen.getByLabelText('Deskripsi item 2')).toBeInTheDocument()
+    fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Hapus item dokumen?' })).getByRole('button', { name: 'Hapus item' }))
+    expect(screen.queryByLabelText('Deskripsi item 2')).toBeNull()
+  })
+
   it('keeps invoice headings inside cards and uses accessible icon-only item actions', () => {
     const draft = createEmptyDocumentDraft(project.id, 'invoice', '2026-11-03')
     render(<ProjectDocumentComposer project={project} document={draft} writesEnabled onSave={vi.fn()} onClose={vi.fn()} />)
@@ -55,6 +65,19 @@ describe('ProjectDocumentComposer', () => {
     fireEvent.change(screen.getByLabelText('Luas tagihan item 1 (m²)'), { target: { value: '1' } })
     fireEvent.change(screen.getByLabelText('HARGA/M² item 1'), { target: { value: '100000' } })
     expect(screen.getByLabelText('Total invoice')).toHaveTextContent('Rp100.000')
+  })
+
+  it('can save and issue a valid invoice without first saving a separate draft', async () => {
+    const draft = createEmptyDocumentDraft(project.id, 'invoice', '2026-11-03')
+    const save = vi.fn(async () => true)
+    const saveAndIssue = vi.fn(async () => true)
+    render(<ProjectDocumentComposer project={project} document={draft} writesEnabled onSave={save} onSaveAndIssue={saveAndIssue} onClose={vi.fn()} />)
+    fireEvent.change(screen.getByLabelText('Deskripsi item 1'), { target: { value: 'Pekerjaan mural' } })
+    fireEvent.change(screen.getByLabelText('Luas tagihan item 1 (m²)'), { target: { value: '1' } })
+    fireEvent.change(screen.getByLabelText('HARGA/M² item 1'), { target: { value: '3000000' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan & terbitkan' }))
+    await waitFor(() => expect(saveAndIssue).toHaveBeenCalledWith(expect.objectContaining({ type: 'invoice' })))
+    expect(save).not.toHaveBeenCalled()
   })
 
   it('keeps a 10000 unit price in its field and never moves it into notes', () => {
@@ -132,10 +155,18 @@ describe('ProjectDocumentComposer', () => {
     />)
 
     expect(screen.getByRole('heading', { name: 'Kuitansi belum bisa dibuat' })).toBeTruthy()
-    expect(screen.getByText(/Nominal kuitansi selalu diambil dari transaksi pemasukan/)).toBeTruthy()
+    expect(screen.getByText(/Catat pemasukan Project terlebih dahulu/)).toBeTruthy()
     expect(screen.queryByRole('article', { name: 'Pratinjau A5 Kuitansi' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Simpan draf' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Buka transaksi Project' })).toBeTruthy()
+  })
+
+  it('offers the payment action when a receipt has no available income', () => {
+    const draft = createEmptyDocumentDraft(project.id, 'receipt', '2026-11-03')
+    const onRecordPayment = vi.fn()
+    render(<ProjectDocumentComposer project={project} document={draft} writesEnabled receiptOptions={{ invoices: [], transactions: [] }} onSave={vi.fn()} onClose={vi.fn()} onRecordPayment={onRecordPayment} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Catat pembayaran' }))
+    expect(onRecordPayment).toHaveBeenCalledOnce()
   })
 
   it('shows a receipt preview only after an income transaction is selected', () => {
@@ -160,6 +191,48 @@ describe('ProjectDocumentComposer', () => {
     fireEvent.click(screen.getByRole('checkbox'))
     expect(screen.getByRole('article', { name: 'Pratinjau A5 Kuitansi' })).toHaveTextContent('Rp100.000')
     expect(screen.getByRole('button', { name: 'Simpan draf' })).toBeEnabled()
+  })
+
+  it('defaults the receipt amount to the selected invoice allocation', () => {
+    const draft = { ...createEmptyDocumentDraft(project.id, 'receipt', '2026-11-03'), applies_to_invoice_id: 'invoice-b' }
+    const options = {
+      invoices: [{ invoice_id: 'invoice-b', invoice_kind: 'DP' as const, official_number: 'INV-B', due_date: null, invoice_total: 70, paid_total: 70, outstanding: 0, payment_status: 'PAID' as const }],
+      transactions: [{ transaction_id: 'income-1', source_key: 'income-1', amount: 150, available_amount: 150, invoice_available_amounts: { 'invoice-a': 80, 'invoice-b': 70 }, description: 'Pembayaran gabungan', transaction_date: '2026-11-03' }],
+    }
+    render(<ProjectDocumentComposer project={project} document={draft} writesEnabled receiptOptions={options} focusReceiptSelection compactInvoiceReceipt onSave={vi.fn()} onClose={vi.fn()} />)
+    expect(screen.getByText('INV-B')).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Invoice tujuan' })).toBeNull()
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect(screen.getByLabelText('Nominal kuitansi Pembayaran gabungan')).toHaveValue('Rp 70')
+  })
+
+  it('lets the user choose another invoice when the selected invoice has no available payment', () => {
+    const draft = { ...createEmptyDocumentDraft(project.id, 'receipt', '2026-11-03'), applies_to_invoice_id: 'invoice-b' }
+    const summary = { invoice_kind: 'DP' as const, due_date: null, invoice_total: 80, paid_total: 80, outstanding: 0, payment_status: 'PAID' as const }
+    const options = {
+      invoices: [{ ...summary, invoice_id: 'invoice-a', official_number: 'INV-A' }, { ...summary, invoice_id: 'invoice-b', official_number: 'INV-B' }],
+      transactions: [{ transaction_id: 'income-1', source_key: 'income-1', amount: 80, available_amount: 80, invoice_available_amounts: { 'invoice-a': 80 }, description: 'Pembayaran invoice A', transaction_date: '2026-11-03' }],
+    }
+    render(<ProjectDocumentComposer project={project} document={draft} writesEnabled receiptOptions={options} focusReceiptSelection compactInvoiceReceipt onSave={vi.fn()} onClose={vi.fn()} />)
+    expect(screen.getByRole('heading', { name: 'Kuitansi belum bisa dibuat' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Pilih invoice lain' }))
+    fireEvent.change(screen.getByRole('combobox', { name: 'Invoice tujuan' }), { target: { value: 'invoice-a' } })
+    expect(screen.getByText('Pembayaran invoice A')).toBeVisible()
+  })
+
+  it('adjusts a selected receipt amount when switching invoices', () => {
+    const draft = { ...createEmptyDocumentDraft(project.id, 'receipt', '2026-11-03'), applies_to_invoice_id: 'invoice-a' }
+    const summary = { invoice_kind: 'DP' as const, due_date: null, invoice_total: 80, paid_total: 80, outstanding: 0, payment_status: 'PAID' as const }
+    const options = {
+      invoices: [{ ...summary, invoice_id: 'invoice-a', official_number: 'INV-A' }, { ...summary, invoice_id: 'invoice-b', official_number: 'INV-B' }],
+      transactions: [{ transaction_id: 'income-1', source_key: 'income-1', amount: 150, available_amount: 150, invoice_available_amounts: { 'invoice-a': 80, 'invoice-b': 70 }, description: 'Pembayaran gabungan', transaction_date: '2026-11-03' }],
+    }
+    render(<ProjectDocumentComposer project={project} document={draft} writesEnabled receiptOptions={options} onSave={vi.fn()} onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect(screen.getByLabelText('Nominal kuitansi Pembayaran gabungan')).toHaveValue('Rp 80')
+    fireEvent.change(screen.getByRole('combobox', { name: 'Invoice tujuan' }), { target: { value: 'invoice-b' } })
+    expect(screen.getByLabelText('Nominal kuitansi Pembayaran gabungan')).toHaveValue('Rp 70')
+    expect(screen.getByText('Pilihan pembayaran disesuaikan dengan invoice.')).toBeVisible()
   })
 
   it('locks invoice target and allocations after a receipt draft is created', () => {
@@ -230,7 +303,6 @@ describe('ProjectDocumentComposer', () => {
   })
 
   it('supports 44px mobile Edit/Pratinjau controls and confirms dismissal of dirty work', () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     const onClose = vi.fn()
     const draft = createEmptyDocumentDraft(project.id, 'invoice', '2026-11-03')
     render(<ProjectDocumentComposer project={project} document={draft} writesEnabled onSave={vi.fn()} onClose={onClose} />)
@@ -241,12 +313,11 @@ describe('ProjectDocumentComposer', () => {
 
     fireEvent.change(screen.getByLabelText('Catatan'), { target: { value: 'Perubahan lokal' } })
     fireEvent.click(screen.getByRole('button', { name: 'Tutup penyusun dokumen' }))
-    expect(confirm).toHaveBeenCalled()
+    expect(screen.getByRole('alertdialog', { name: 'Buang perubahan?' })).toBeInTheDocument()
     expect(onClose).not.toHaveBeenCalled()
   })
 
   it('keeps local changes dirty when the server does not confirm the save', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     const onSave = vi.fn(async () => false)
     const onClose = vi.fn()
     const draft = createEmptyDocumentDraft(project.id, 'invoice', '2026-11-03')
@@ -259,7 +330,7 @@ describe('ProjectDocumentComposer', () => {
     await waitFor(() => expect(onSave).toHaveBeenCalled())
 
     fireEvent.click(screen.getByRole('button', { name: 'Tutup penyusun dokumen' }))
-    expect(confirm).toHaveBeenCalledWith('Tutup penyusun dan buang perubahan yang belum disimpan?')
+    expect(screen.getByRole('alertdialog', { name: 'Buang perubahan?' })).toBeInTheDocument()
     expect(onClose).not.toHaveBeenCalled()
   })
 })

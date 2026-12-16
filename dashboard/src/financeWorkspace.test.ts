@@ -8,9 +8,10 @@ import {
   createTransaction,
   deleteProject,
   isFinanceWorkspace,
+  linkLocalProjectPayment,
+  localPaymentAvailable,
   projectTotals,
   projectYear,
-  resetFinanceWorkspace,
   seedFinanceWorkspace,
   updateProject,
   validateTransactionInput,
@@ -30,7 +31,29 @@ const newProject = (overrides: Partial<ProjectInput> = {}): ProjectInput => ({
   ...overrides,
 })
 
-describe('demo finance workspace', () => {
+describe('local finance workspace', () => {
+  it('splits a payment between invoices without allocating more than the transaction', () => {
+    const workspace = seedFinanceWorkspace()
+    const row = workspace.transactions.find((item) => item.scope === 'project' && item.direction === 'income')!
+    const withAmount = { ...workspace, transactions: workspace.transactions.map((item) => item.id === row.id ? { ...item, amount: 150 } : item) }
+    const first = linkLocalProjectPayment(withAmount, row.id, 'invoice-a', 80)
+    expect(localPaymentAvailable(first.transactions.find((item) => item.id === row.id)!)).toBe(70)
+    const second = linkLocalProjectPayment(first, row.id, 'invoice-b', 70)
+    expect(localPaymentAvailable(second.transactions.find((item) => item.id === row.id)!)).toBe(0)
+    expect(() => linkLocalProjectPayment(second, row.id, 'invoice-c', 1)).toThrow('melebihi sisa pembayaran')
+    expect(() => linkLocalProjectPayment(first, row.id, 'invoice-a', 1)).toThrow('sudah terhubung')
+  })
+  it('links historic income without changing its date or money and refuses live workspaces', () => {
+    const workspace = seedFinanceWorkspace()
+    const row = workspace.transactions.find((item) => item.scope === 'project' && item.direction === 'income')!
+    const historic = { ...row, date: '2000-01-01' }
+    const before = { ...workspace, transactions: workspace.transactions.map((item) => item.id === row.id ? historic : item) }
+    const next = linkLocalProjectPayment(before, row.id, 'invoice-1')
+    const linked = next.transactions.find((item) => item.id === row.id)!
+    expect(linked).toMatchObject({ date: historic.date, amount: historic.amount, contract_payment: { invoice_id: 'invoice-1' } })
+    expect(linked.admin_fee).toBe(historic.admin_fee)
+    expect(() => linkLocalProjectPayment({ ...before, mode: 'live' }, row.id, null)).toThrow('demo lokal')
+  })
   it('seeds exact multi-year completion ratios and canonical wallet ownership', () => {
     const workspace = seedFinanceWorkspace()
     const summary = [2024, 2025, 2026].map((year) => {
@@ -142,6 +165,19 @@ describe('demo finance workspace', () => {
     expect(() => deleteProject(workspace, linked.id)).toThrow('masih memiliki transaksi')
   })
 
+  it('keeps historical transactions valid after cancellation while blocking new entries', () => {
+    const workspace = seedFinanceWorkspace()
+    const project = workspace.projects.find((item) => item.status === 'active' && workspace.transactions.some((row) => row.project_id === item.id))!
+    const cancelled = updateProject(workspace, project.id, { ...project, status: 'cancelled', completed_on: null })
+
+    expect(isFinanceWorkspace(cancelled)).toBe(true)
+    expect(cancelled.transactions.some((row) => row.project_id === project.id)).toBe(true)
+    expect(() => createTransaction(cancelled, {
+      date: '2026-12-01', direction: 'expense', amount: 500_000, scope: 'project', wallet: project.wallet,
+      company: project.company, project_id: project.id, office_category: null, notes: 'Tidak boleh ditambah',
+    })).toThrow('Dibatalkan')
+  })
+
   it('keeps integer totals deterministic', () => {
     const workspace = seedFinanceWorkspace()
     const project = workspace.projects.find((item) => item.status === 'completed')!
@@ -202,19 +238,11 @@ describe('demo finance workspace', () => {
     expect(next.audit[0]).toMatchObject({ action: 'create', entity: 'project' })
   })
 
-  it('resets demo data without deleting the append-only audit history', () => {
-    const changed = createProject(seedFinanceWorkspace(), newProject({ name: 'Sebelum Reset' }))
-    const reset = resetFinanceWorkspace(changed)
-    expect(reset.projects).toHaveLength(seedFinanceWorkspace().projects.length)
-    expect(reset.audit).toHaveLength(2)
-    expect(reset.audit.map((event) => event.action)).toEqual(['create', 'reset'])
-  })
-
   it('keeps audit events beyond the former 500-event limit', () => {
-    const workspace = { ...seedFinanceWorkspace(), audit: Array.from({ length: 500 }, (_, index) => ({ id: `event-${index}`, action: 'update' as const, entity: 'workspace' as const, entity_id: 'demo', at: new Date(2026, 0, 1, 0, 0, index).toISOString(), summary: `Event ${index}` })) }
-    const next = resetFinanceWorkspace(workspace)
+    const workspace = { ...seedFinanceWorkspace(), audit: Array.from({ length: 500 }, (_, index) => ({ id: `event-${index}`, action: 'update' as const, entity: 'workspace' as const, entity_id: 'workspace', at: new Date(2026, 0, 1, 0, 0, index).toISOString(), summary: `Event ${index}` })) }
+    const next = createProject(workspace, newProject({ name: 'Audit ke-501' }))
     expect(next.audit).toHaveLength(501)
     expect(next.audit[0].id).toBe('event-0')
-    expect(next.audit.at(-1)?.action).toBe('reset')
+    expect(next.audit.at(-1)?.action).toBe('create')
   })
 })

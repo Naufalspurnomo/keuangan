@@ -2,8 +2,21 @@ import { describe, expect, it } from 'vitest'
 
 import { buildReportModel, cashTrend, chartProjects, chartTransactions, chartWallets, dateLabel, defaultReportFilters, walletBalances } from './financeView'
 import { seedFinanceWorkspace, workspaceTotals } from './financeWorkspace'
+import { buildCanonicalReportDataset } from './canonicalReports'
 
 describe('finance report model', () => {
+  it('reconciles income fees as expenses across dashboard, wallets, trends and reports', () => {
+    const seeded = seedFinanceWorkspace()
+    const row = seeded.transactions.find((item) => item.direction === 'income' && item.project_id)!
+    const workspace = { ...seeded, transactions: [{ ...row, amount: 10_000_000, admin_fee: 1_000_000 }], debts: [] }
+    const model = buildReportModel(workspace, defaultReportFilters(workspace))
+    expect(workspaceTotals(workspace)).toMatchObject({ income: 10_000_000, expense: 1_000_000, net: 9_000_000 })
+    expect(walletBalances(workspace).find((item) => item.wallet === row.wallet)).toMatchObject({ income: 10_000_000, expense: 1_000_000, balance: 9_000_000 })
+    expect(model.totals).toMatchObject({ income: 10_000_000, expense: 1_000_000, net: 9_000_000 })
+    expect(cashTrend(workspace).at(-1)?.balance).toBe(9_000_000)
+    expect(chartTransactions(workspace)[0].admin_fee).toBe(1_000_000)
+    expect(buildCanonicalReportDataset(workspace, model, 'cashflow').totals.map((item) => item[1])).toEqual(expect.arrayContaining(['Rp\u00a010.000.000', 'Rp\u00a01.000.000', 'Rp\u00a09.000.000']))
+  })
   it('renders empty or missing optional report dates without crashing', () => {
     expect(dateLabel('')).toBe('Belum dipilih')
     expect(dateLabel(null)).toBe('Belum dipilih')

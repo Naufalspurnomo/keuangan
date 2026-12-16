@@ -81,6 +81,17 @@ const document = {
 const meta = { capabilities: { reads_enabled: true, project_document_writes_enabled: true, transaction_correction_reversal: false } }
 
 describe('project/document API', () => {
+  it('loads and saves shared simulation targets with an optimistic version', async () => {
+    const targets = { A: { Bahan: '20' }, B: { Gaji: '10' }, C: {} }
+    const request = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => json({ api_version: 'dashboard.v1', data: { project_id: project.id, targets, lock_version: init?.method === 'POST' ? 2 : 1 }, meta }))
+    const api = createProjectDocumentApi({ request, keyFactory: () => 'ideal-targets-idempotency-1' })
+    expect((await api.getIdealTargets(project.id)).targets).toEqual(targets)
+    const command = api.saveIdealTargets(project.id, targets, 1)
+    expect((await command.submit(session)).lock_version).toBe(2)
+    expect(request.mock.calls[0][0]).toContain('action=ideal_targets')
+    expect(request.mock.calls[1][1]?.headers).toMatchObject({ 'If-Match': '"1"', 'X-CSRF-Token': session.csrfToken })
+    expect(JSON.parse(String(request.mock.calls[1][1]?.body))).toMatchObject({ action: 'save_ideal_targets', project_id: project.id, expected_version: 1, targets })
+  })
   it('reads and submits a source-bound expense review with owner write headers', async () => {
     const result = { source_key: 'ledger:1', classification: 'project_cost', amount: 1000, date: '2026-11-01', description: 'Cat', category: null }
     const request = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => json({ api_version: 'dashboard.v1', data: init?.method === 'POST' ? result : { items: [result] }, meta }))

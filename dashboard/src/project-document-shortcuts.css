@@ -1,0 +1,26 @@
+.project-payment-next { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-muted); }
+.project-payment-next > div:first-child { display: grid; gap: 5px; min-width: 0; }
+.project-payment-next strong { color: var(--text); font-size: 14px; }
+.project-payment-next span { color: var(--text-secondary); font-size: 13px; line-height: 1.45; }
+.project-payment-next > div:last-child { display: flex; align-items: center; gap: 8px; flex: none; }
+.project-payment-next .icon-button { min-width: 44px; min-height: 44px; }
+.invoice-payment-list article { flex-wrap: wrap; }
+.invoice-payment-list article > div:first-child { flex: 1 1 200px; min-width: 0; }
+.invoice-payment-list .invoice-shortcut-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.invoice-shortcut-actions button { min-height: 40px; }
+.receipt-more-sources { justify-self: start; }
+.receipt-extra-toggle { justify-self: start; }
+@media (max-width: 760px) {
+  .project-payment-next { align-items: stretch; flex-direction: column; }
+  .project-payment-next > div:last-child { justify-content: space-between; }
+  .invoice-payment-list article > div:first-child { flex: 0 1 auto; }
+  .invoice-shortcut-actions button { min-height: 44px; }
+  .document-composer .document-save-bar:has([data-document-action='issue']) > div:last-child { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .document-composer .document-save-bar [data-document-action='issue'] { grid-column: 1 / -1; }
+}
+.project-documents-workspace .quotation-panel:not(.quotation-panel-editor) > header { display: flex; flex-direction: column; gap: 14px; }
+.project-documents-workspace .quotation-panel:not(.quotation-panel-editor) > header > div:last-child { width: 100%; }
+.invoice-link-payment { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; width: 100%; }
+.invoice-link-payment label { display: grid; gap: 6px; flex: 1 1 220px; min-width: 0; color: var(--text-secondary); font-size: 13px; }
+.invoice-link-payment select { min-width: 0; width: 100%; min-height: 44px; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px; background: var(--surface); color: var(--text); }
+.invoice-link-payment select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

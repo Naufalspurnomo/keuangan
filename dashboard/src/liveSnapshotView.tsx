@@ -102,7 +102,7 @@ export function useLiveSnapshot({ endpoint, loader = loadLiveSnapshot, pollInter
     const sequence = ++requestSequence.current
     activeController.current = controller
     setState((current) => current.data
-      ? { status: 'ready', data: current.data, error: null, refreshing: true }
+      ? { status: 'ready', data: current.data, error: current.error, refreshing: true }
       : { status: 'loading', data: null, error: null, refreshing: false })
     const request = loader({ endpoint, signal: controller.signal })
       .then((data) => {
@@ -204,7 +204,7 @@ export function LiveSnapshotBanner({ endpoint, loader = loadLiveSnapshot }: Live
       <section className="live-snapshot live-snapshot--error" role="alert">
         <div>
           <strong>Data belum tersedia</strong>
-          <p>{state.error.message} Data demo tidak ditampilkan sebagai pengganti.</p>
+          <p>{state.error.message}</p>
         </div>
         <button type="button" onClick={() => void state.reload().catch(() => undefined)} aria-label="Coba lagi data">
           Coba lagi

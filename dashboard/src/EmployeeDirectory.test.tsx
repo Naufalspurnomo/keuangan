@@ -1,0 +1,41 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import EmployeeDirectory from './EmployeeDirectory'
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+const row = { id: 'test-id', name: 'Operator Uji', code: 'HW101', active: true, revision: '0' }
+const directory = { version: 'presensi.employees.v1', employees: [row], csrf: 'test-form' }
+const response = (data: object, ok = true) => ({ ok, json: async () => data })
+
+it('opens attendance history using the stable employee identity', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(directory)))
+  const open = vi.fn()
+  render(<EmployeeDirectory onShowHistory={open} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Lihat riwayat Operator Uji' }))
+  expect(open).toHaveBeenCalledWith('test-id', 'Operator Uji')
+})
+
+it('waits for the server before changing access and shows a conflict without dropping the row', async () => {
+  const request = vi.fn().mockResolvedValueOnce(response(directory))
+    .mockResolvedValueOnce(response({ error: { message: 'Akun sudah berubah.' } }, false))
+  vi.stubGlobal('fetch', request)
+  render(<EmployeeDirectory />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Nonaktifkan Operator Uji' }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByText('Nonaktifkan'))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Akun sudah berubah.')
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ action: 'disable', id: 'test-id', revision: '0' })
+  expect(request.mock.calls[1][1].headers['X-CSRF-Token']).toBe('test-form')
+  fireEvent.click(screen.getByText('Batal'))
+  expect(screen.getByText('HW101')).toBeInTheDocument()
+})
+
+it('shows retry after a failed read and never creates a local fallback', async () => {
+  const request = vi.fn().mockRejectedValueOnce(new TypeError()).mockResolvedValueOnce(response(directory))
+  vi.stubGlobal('fetch', request)
+  render(<EmployeeDirectory />)
+  await screen.findByRole('alert')
+  expect(screen.getByText('Tambah karyawan')).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Muat ulang daftar karyawan' }))
+  expect(await screen.findByText('HW101')).toBeInTheDocument()
+})
