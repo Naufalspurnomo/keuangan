@@ -126,9 +126,9 @@ class RumahwebAdminProjectDocumentProxyTests(unittest.TestCase):
         try:
             for _ in range(50):
                 try:
-                    requests.get(base, timeout=0.25)
-                    break
-                except requests.RequestException:
+                    with socket.create_connection(("127.0.0.1", port), timeout=0.25):
+                        break
+                except OSError:
                     time.sleep(0.05)
             else:
                 self.fail("PHP server did not become ready")
@@ -149,7 +149,7 @@ class RumahwebAdminProjectDocumentProxyTests(unittest.TestCase):
             [
                 "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
                 "-keyout", str(key), "-out", str(cert), "-days", "1",
-                "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+                "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
             ],
             check=True,
             stdout=subprocess.DEVNULL,
@@ -164,7 +164,7 @@ class RumahwebAdminProjectDocumentProxyTests(unittest.TestCase):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            root = f"https://localhost:{server.server_port}/api/dashboard/v1"
+            root = f"https://127.0.0.1:{server.server_port}/api/dashboard/v1"
             yield root, cert, server
         finally:
             server.shutdown()
