@@ -451,7 +451,7 @@
   .content :is(.business-report-head,.holla-report-head,.unit-focus-head) h2 { font-size: 21px; line-height: 1.3; letter-spacing: -.02em; }
   .content .business-report .unit-navigator { gap: 16px; }
   .business-report .unit-group .unit-options { flex-wrap: wrap; gap: 6px; overflow: visible; }
-  .business-report .unit-group .unit-option { flex: none; min-height: 44px; border-radius: var(--control-radius); }
+  .business-report .unit-group .unit-option { flex: none; min-height: 45px; border-radius: var(--control-radius); }
   .content .project-lane-navigation button { width: 44px; height: 44px; }
   /* Older timeline palettes force different text colours for each project. */
   html[data-theme] .content .vertical-project-bar.is-active-project {
@@ -1064,7 +1064,7 @@
   .content .project-transaction-detail { gap: 16px; }
   .project-transaction-detail .project-detail-head { padding: 0 0 16px; align-items: end; }
   .project-transaction-detail .project-detail-identity { display: grid; grid-template-columns: minmax(0,1fr); align-items: start; gap: 8px; }
-  .content .project-detail-back { min-height: 44px; width: fit-content; justify-self: start; padding-inline: 0; font-weight: 600; color: var(--accent); }
+  .content .project-detail-back { min-height: 45px; width: fit-content; justify-self: start; padding-inline: 0; font-weight: 600; color: var(--accent); }
   .content .project-status-control { margin: 0; padding: 0 0 16px; background: transparent; border: 0; border-bottom: 1px solid var(--border); box-shadow: none; }
   .content .project-status-control p { font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
   .content .project-status-control button { min-height: 44px; }

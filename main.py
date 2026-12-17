@@ -505,7 +505,7 @@ def health_check():
     """Report core readiness and sanitized WhatsApp provider health."""
     try:
         from services.financial_export_runtime import financial_export_health
-        from services.financial_sheets_recap_runtime import financial_sheets_recap_health
+        from services.financial_sheets_recap_runtime import finance_sheets_recap_health
 
         inbox = inbox_health()
         durable = bool(inbox.get('durable'))
@@ -608,7 +608,7 @@ def health_check():
             'project_document_readiness': project_document_readiness,
             'inbox_review_readiness': review_readiness,
             'financial_export': financial_export_health(),
-            'financial_sheets_recap': financial_sheets_recap_health(),
+            'financial_sheets_recap': finance_sheets_recap_health(),
             'security': {
                 'ready': security_ready,
                 'required': security_required,
