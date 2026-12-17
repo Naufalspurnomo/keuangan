@@ -452,7 +452,7 @@
   .content .business-report .unit-navigator { gap: 16px; }
   .business-report .unit-group .unit-options { flex-wrap: wrap; gap: 6px; overflow: visible; }
   .business-report .unit-group .unit-option { flex: none; min-height: 45px; border-radius: var(--control-radius); }
-  .content .project-lane-navigation button { width: 44px; height: 44px; }
+  .content .project-lane-navigation button { width: 46px; height: 46px; }
   /* Older timeline palettes force different text colours for each project. */
   html[data-theme] .content .vertical-project-bar.is-active-project {
     background: var(--accent);
@@ -969,7 +969,7 @@
   }
   .content :is(.project-market-toolbar,.project-market-global-toolbar,.project-ledger-pagination) button {
     min-width: 44px;
-    min-height: 44px;
+    min-height: 46px;
     padding-inline: 10px;
     border-radius: var(--control-radius);
     font-size: 12px;

@@ -774,7 +774,7 @@
   .project-market-company-tabs { display: none; }
   .project-market-controls { grid-template-columns: 1fr; align-items: stretch; gap: 10px; margin-top: 12px; }
   .market-company-select { display: grid; gap: 5px; color: var(--text-secondary); font-size: 12px; }
-  .market-company-select select { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; }
+  .market-company-select select { width: 100%; min-height: 46px; padding: 0 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; }
   .project-market-overview { padding-top: 18px; }
   .project-market-overview > header { display: grid; gap: 4px; }
   .project-market-overview > div { grid-template-columns: 1fr; border-top: 1px solid var(--border); }
@@ -784,8 +784,8 @@
   .project-market-overview-count b { font-size: 32px; }
   .project-market-overview-oldest { margin-top: 0; }
   .project-market-controls > p { display: grid; gap: 3px; }
-  .project-market-global-toolbar { display: grid; grid-template-columns: 44px 44px 1fr 1fr; }
-  .project-market-global-toolbar button { min-width: 44px; min-height: 44px; }
+  .project-market-global-toolbar { display: grid; grid-template-columns: 46px 46px 1fr 1fr; }
+  .project-market-global-toolbar button { min-width: 46px; min-height: 46px; }
   .project-market-axis { grid-template-rows: 58px 86px 520px; }
   .project-market-axis > strong { padding-inline: 8px; }
   .project-market-axis-heading { padding: 0 8px 10px; }

@@ -480,7 +480,7 @@ html[data-theme='dark'] .vertical-project-bar.blue * { color: #0c2028 !important
   .search-field,
   .type-select,
   .secondary-button { min-height: 44px; height: 44px; }
-  .project-lane-navigation button,
+  .project-lane-navigation button { width: 46px; height: 46px; }
   .active-age-section > footer nav button { width: 44px; height: 44px; }
   .project-filter-rail button { min-height: 44px; }
   .ops-ledger article > button { min-height: 44px; text-align: left; }
