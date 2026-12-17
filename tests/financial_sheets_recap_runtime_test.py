@@ -7,6 +7,7 @@ from services.financial_sheets_recap_runtime import (
     FinanceRecapError,
     FinancialSheetsRecapWorker,
     GoogleFinanceRecapWorkbook,
+    _recap_enabled,
     ensure_financial_sheets_recap_schema,
     verify_financial_recap_drive_file,
 )
@@ -68,6 +69,20 @@ def minimal_snapshot():
         "scope": "project", "input_source": "dashboard",
     }
     return {"transactions": [transaction], "wallets": []}, [project], [], []
+
+
+def test_recap_requires_explicit_enable_even_when_all_destination_config_exists(monkeypatch):
+    monkeypatch.delenv("FINANCIAL_RECAP_ENABLED", raising=False)
+    for name in (
+        "KOYEB_SERVICE_ID", "STATE_DATABASE_URL", "GOOGLE_CREDENTIALS",
+        "FINANCIAL_RECAP_SHEETS_ID", "FINANCIAL_RECAP_SHEETS_TITLE",
+        "FINANCIAL_RECAP_OWNER_EMAIL",
+    ):
+        monkeypatch.setenv(name, "configured-but-not-authorized")
+
+    assert _recap_enabled() is False
+    monkeypatch.setenv("FINANCIAL_RECAP_ENABLED", "true")
+    assert _recap_enabled() is True
 
 
 def test_worker_replays_changed_outbox_and_marks_sheet_synced_after_readback():

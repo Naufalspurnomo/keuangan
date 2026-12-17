@@ -77,15 +77,7 @@ def _env_bool(name: str, *, default: bool) -> bool:
 
 
 def _recap_enabled() -> bool:
-    configured = bool(
-        str(os.getenv("KOYEB_SERVICE_ID") or "").strip()
-        and str(os.getenv("STATE_DATABASE_URL") or os.getenv("DATABASE_URL") or "").strip()
-        and str(os.getenv("GOOGLE_CREDENTIALS") or "").strip()
-        and str(os.getenv("FINANCIAL_RECAP_SHEETS_ID") or "").strip()
-        and str(os.getenv("FINANCIAL_RECAP_SHEETS_TITLE") or "").strip()
-        and str(os.getenv("FINANCIAL_RECAP_OWNER_EMAIL") or "").strip()
-    )
-    return _env_bool("FINANCIAL_RECAP_ENABLED", default=configured)
+    return _env_bool("FINANCIAL_RECAP_ENABLED", default=False)
 
 
 class PostgresFinanceRecapStore:
