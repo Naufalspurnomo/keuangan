@@ -251,7 +251,7 @@ def verify_financial_recap_drive_file(
         f"https://www.googleapis.com/drive/v3/files/{quote(workbook_id, safe='')}",
         params={
             "supportsAllDrives": "true",
-            "fields": "id,name,mimeType,trashed,owners(emailAddress)",
+            "fields": "id,name,mimeType,trashed,owners(emailAddress),capabilities(canEdit),permissions(type)",
         },
     ).json()
     owners = metadata.get("owners")
@@ -265,6 +265,11 @@ def verify_financial_recap_drive_file(
             or metadata.get("trashed") is not False
             or observed_owners != {expected_owner}):
         raise FinanceRecapError("Google Drive file does not match the configured recap identity")
+    permissions = metadata.get("permissions")
+    if (not isinstance(permissions, list) or not permissions
+            or not all(isinstance(item, Mapping) and item.get("type") in {"user", "group"} for item in permissions)
+            or (metadata.get("capabilities") or {}).get("canEdit") is not True):
+        raise FinanceRecapError("recap workbook must be restricted and editable by the service account")
 
 
 class GoogleFinanceRecapWorkbook:
@@ -326,23 +331,26 @@ class GoogleFinanceRecapWorkbook:
                 if observed and (observed[0] != list(headers) or any(any(cell for cell in row) for row in observed[1:])):
                     raise FinanceRecapError("target workbook already contains unrecognized data")
         elif any(
-            title in existing and existing[title].get_all_values()
-            and existing[title].get_all_values()[0] != list(headers)
+            title in existing and (rows := existing[title].get_all_values())
+            and rows[0] != list(headers)
             for title, headers in FINANCE_TABS.items()
         ):
             raise FinanceRecapError("managed recap workbook tabs do not match the expected layout")
 
-        if "Sheet1" in existing and not existing["Sheet1"].get_all_values():
-            self.spreadsheet.del_worksheet(existing["Sheet1"])
-            existing.pop("Sheet1", None)
+        # A new spreadsheet must retain at least one visible tab. Reuse the
+        # verified empty default tab instead of deleting the only worksheet.
+        if "Sheet1" in existing and not managed and "Holla" not in existing:
+            default = existing.pop("Sheet1")
+            default.update_title("Holla")
+            existing["Holla"] = default
         for title, headers in FINANCE_TABS.items():
             worksheet = existing.get(title)
             if worksheet is None:
-                worksheet = self.spreadsheet.add_worksheet(title=title, rows=100, cols=max(20, len(headers)))
+                worksheet = self.spreadsheet.add_worksheet(title=title, rows=100, cols=max(26, len(headers)))
             self.worksheets[title] = worksheet
 
         if managed:
-            self._ensure_protection(initialize_layout=False)
+            self._ensure_protection(initialize_layout=marker.get("status") == "initializing")
             return
         self.spreadsheet.values_batch_clear(body={"ranges": ["'" + title.replace("'", "''") + "'!A:Z" for title in titles]})
         self.spreadsheet.values_batch_update(body={
@@ -364,7 +372,7 @@ class GoogleFinanceRecapWorkbook:
 
     def _ensure_protection(self, *, initialize_layout: bool) -> None:
         metadata = self.spreadsheet.fetch_sheet_metadata(params={
-            "fields": "sheets(properties(sheetId,title,gridProperties(frozenRowCount,hidden)),protectedRanges(protectedRangeId,description,range,warningOnly),basicFilter)"
+            "fields": "sheets(properties(sheetId,title,hidden,gridProperties(frozenRowCount)),protectedRanges(protectedRangeId,description,range,warningOnly),basicFilter)"
         })
         requests = []
         if initialize_layout:
@@ -485,7 +493,8 @@ class GoogleFinanceRecapWorkbook:
         for title, values in prepared.items():
             width = len(FINANCE_TABS[title])
             sheet = self.worksheets[title]
-            needed_rows = max(100, len(values))
+            # Keep one valid row for clearing stale cells after the snapshot.
+            needed_rows = max(100, len(values) + 1)
             if needed_rows > sheet.row_count:
                 sheet.add_rows(needed_rows - sheet.row_count)
             if width > sheet.col_count:

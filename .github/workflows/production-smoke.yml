@@ -17,7 +17,7 @@ env:
   BACKEND_ORIGIN: https://renewed-loreen-hollawalls-8d8f6f5c.koyeb.app
   SITE_ORIGIN: https://hollawall.com
   INCIDENT_TITLE: "[production-smoke] Hollawall production acceptance failed"
-  WHATSAPP_PROVIDER_EXPECTED_OFF: "1"
+  WHATSAPP_PROVIDER_EXPECTED_OFF: "0"
 
 jobs:
   smoke:
