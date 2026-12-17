@@ -97,6 +97,37 @@ class WuzapiWebhookTests(unittest.TestCase):
         self.assertEqual(response.get_json()["status"], "processed")
         self.assertEqual(processed[0][0], "628987654321")
 
+    def test_non_message_events_are_ignored_before_allowlist_or_reply(self):
+        app = Flask(__name__)
+        for event_type in ("ChatPresence", "UndecryptableMessage"):
+            payload = {
+                "type": event_type,
+                "event": {
+                    "Info": {
+                        "Type": "text",
+                        "ID": f"ignored-{event_type}",
+                        "Chat": "628000000000@s.whatsapp.net",
+                        "Sender": "628000000000@s.whatsapp.net",
+                        "IsFromMe": False,
+                    },
+                },
+            }
+
+            with self.subTest(event_type=event_type), app.test_request_context(
+                "/webhook", method="POST", data={"jsonData": json.dumps(payload)}
+            ), patch("handlers.wuzapi_webhook.is_sender_allowed") as allowlist, \
+                 patch("handlers.wuzapi_webhook.send_wuzapi_reply") as reply:
+                response, status_code = handle_wuzapi_webhook(
+                    flask_request=request,
+                    process_message=lambda *_args: self.fail("non-message event was processed"),
+                    max_webhook_bytes=1024 * 1024,
+                )
+
+            self.assertEqual(status_code, 200)
+            self.assertEqual(response.get_json()["status"], "ignored_event")
+            allowlist.assert_not_called()
+            reply.assert_not_called()
+
     def test_unauthorized_identity_fails_closed_before_deduplication(self):
         app = Flask(__name__)
         payload = {
