@@ -229,7 +229,8 @@ def test_recap_drive_target_must_be_a_live_sheet_owned_by_the_configured_account
             return {
                 "id": "recap-id", "name": "Finance Recap",
                 "mimeType": "application/vnd.google-apps.spreadsheet",
-                "trashed": False,
+                "trashed": False, "permissions": [{"type": "user"}],
+                "capabilities": {"canEdit": True},
                 "owners": [{"emailAddress": "finance-owner@example.test"}],
             }
 
@@ -266,3 +267,73 @@ def test_recap_drive_target_must_be_a_live_sheet_owned_by_the_configured_account
         assert "configured recap identity" in str(exc)
     else:
         raise AssertionError("recap must refuse to write to a workbook with the wrong owner")
+
+    for permissions, can_edit in [
+        ([{"type": "user"}, {"type": "anyone"}], True),
+        ([{"type": "domain"}], True),
+        (None, True),
+        ([{"type": "user"}], False),
+    ]:
+        class UnsafeResponse(Response):
+            def json(self):
+                return {**super().json(), "permissions": permissions, "capabilities": {"canEdit": can_edit}}
+
+        client.request = lambda *_args, **_kwargs: UnsafeResponse()
+        try:
+            verify_financial_recap_drive_file(
+                client, workbook_id="recap-id", expected_title="Finance Recap",
+                expected_owner_email="finance-owner@example.test",
+            )
+        except FinanceRecapError as exc:
+            assert "restricted and editable" in str(exc)
+        else:
+            raise AssertionError("a public or unverified recap must never receive finance data")
+
+
+def test_new_workbook_reuses_the_only_empty_sheet_and_validates_metadata_fields():
+    class Tab:
+        def __init__(self, title, key):
+            self.title, self.id = title, key
+
+        def get_all_values(self):
+            return []
+
+        def update_title(self, title):
+            self.title = title
+
+    class Book:
+        id = "recap-id"
+        title = "Finance Recap"
+
+        def __init__(self):
+            self.tabs = [Tab("Sheet1", 0)]
+
+        def worksheets(self):
+            return self.tabs
+
+        def add_worksheet(self, title, rows, cols):
+            assert cols >= 26
+            self.tabs.append(Tab(title, len(self.tabs)))
+            return self.tabs[-1]
+
+        def values_batch_clear(self, body):
+            assert len(body["ranges"]) == len(FINANCE_TABS)
+
+        def values_batch_update(self, body):
+            assert body["valueInputOption"] == "RAW"
+
+        def fetch_sheet_metadata(self, params):
+            assert "title,hidden,gridProperties(frozenRowCount)" in params["fields"]
+            return {"sheets": [{"properties": {"sheetId": tab.id, "title": tab.title}} for tab in self.tabs]}
+
+        def batch_update(self, body):
+            assert any("addProtectedRange" in req for req in body["requests"])
+
+    book = Book()
+    recap = GoogleFinanceRecapWorkbook(
+        book, workbook_id=book.id, expected_title=book.title,
+        service_account_email="service@example.test",
+    )
+    recap.ensure_layout()
+    assert [tab.title for tab in book.tabs] == list(FINANCE_TABS)
+    assert book.tabs[0].id == 0
