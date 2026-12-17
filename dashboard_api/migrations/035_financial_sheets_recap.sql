@@ -38,8 +38,10 @@ DECLARE
     source_kind TEXT;
 BEGIN
     IF TG_TABLE_NAME = 'projects' THEN
-        row_id := NEW.id::text;
-        row_version := NEW.lock_version::text;
+        row_id := COALESCE(NEW.id, OLD.id)::text;
+        row_version := CASE WHEN TG_OP = 'DELETE'
+            THEN 'deleted:' || OLD.lock_version::text
+            ELSE NEW.lock_version::text END;
         source_kind := 'project';
     ELSE
         row_id := NEW.id::text;
@@ -49,7 +51,7 @@ BEGIN
 
     INSERT INTO financial_sheets_projection_outbox(source_type, source_id, source_version)
     VALUES (source_kind, row_id, row_version);
-    RETURN NEW;
+    RETURN COALESCE(NEW, OLD);
 END;
 $$ LANGUAGE plpgsql;
 
@@ -74,6 +76,11 @@ FOR EACH ROW WHEN (
     OR OLD.lock_version IS DISTINCT FROM NEW.lock_version
 )
 EXECUTE FUNCTION enqueue_financial_sheets_projection_change();
+
+DROP TRIGGER IF EXISTS trg_projects_sheets_projection_delete ON projects;
+CREATE TRIGGER trg_projects_sheets_projection_delete
+AFTER DELETE ON projects
+FOR EACH ROW EXECUTE FUNCTION enqueue_financial_sheets_projection_change();
 
 DROP TRIGGER IF EXISTS trg_financial_export_sheets_projection_insert ON financial_export_outbox;
 CREATE TRIGGER trg_financial_export_sheets_projection_insert

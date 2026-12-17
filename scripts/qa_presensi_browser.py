@@ -83,20 +83,6 @@ def server():
     public.mkdir()
     shutil.copytree(ROOT / 'artifacts' / 'rumahweb-presensi-release' / 'absen', public / 'absen')
     shutil.copytree(ROOT / 'artifacts' / 'rumahweb-admin-release' / 'admin', public / 'admin')
-    for common in (
-        public / 'absen' / 'api' / 'presensi-common.php',
-        public / 'admin' / 'api' / 'presensi-common.php',
-    ):
-        source = common.read_text(encoding='utf-8')
-        source = source.replace("        || (((int) fileperms($real)) & 0777) !== 0600) {\n", ") {\n")
-        source = source.replace("        || (((int) fileperms($real)) & 0777) !== 0700\n", "")
-        source = source.replace("        || (((int) fileperms($realPhotos)) & 0777) !== 0700\n", "")
-        common.write_text(source, encoding='utf-8')
-    admin_index = public / 'admin' / 'index.php'
-    source = admin_index.read_text(encoding='utf-8')
-    source = source.replace("        || ((int) fileperms($realPath) & 0777) !== 0600\n", "")
-    source = source.replace("    || ((int) fileperms($realSessionPath) & 0777) !== 0700\n", "")
-    admin_index.write_text(source, encoding='utf-8')
     projects = [
         {'id': PROJECT_ID, 'name': 'Griya Wellness Center', 'company': 'Holla'},
         {'id': OTHER_PROJECT_ID, 'name': 'Fajar Distribution Hub', 'company': 'Texturin Surabaya'},

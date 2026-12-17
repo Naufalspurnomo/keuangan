@@ -777,18 +777,28 @@ function presensi_login_attempts(array $paths, array $keys, bool $success): int
             if (!is_array($row) || (int) ($row['updated_at'] ?? 0) < $now - PRESENSI_LOGIN_LOCK_SECONDS * 2) unset($rows[$rowKey]);
         }
         $retryAfter = 0;
-        foreach ($keys as $key => $failureLimit) {
-            $row = is_array($rows[$key] ?? null) ? $rows[$key] : ['failures' => [], 'locked_until' => 0];
-            $failures = array_values(array_filter((array) ($row['failures'] ?? []), static fn($at): bool => is_int($at) && $at >= $now - PRESENSI_LOGIN_WINDOW));
-            $lockedUntil = (int) ($row['locked_until'] ?? 0);
-            if ($success) {
-                unset($rows[$key]);
-            } elseif ($lockedUntil <= $now) {
-                $failures[] = $now;
-                if (count($failures) >= (int) $failureLimit) $lockedUntil = $now + PRESENSI_LOGIN_LOCK_SECONDS;
-                $rows[$key] = ['failures' => array_slice($failures, -(int) $failureLimit), 'locked_until' => $lockedUntil, 'updated_at' => $now];
+        if ($success) {
+            // Name-only access has no secret to brute-force. A valid directory
+            // match clears only its targeted-name bucket; unrelated failures from
+            // the same source remain and only the source-wide lock can delay it.
+            $sourceKey = array_key_first($keys);
+            if (is_string($sourceKey)) {
+                $retryAfter = max(0, (int) ($rows[$sourceKey]['locked_until'] ?? 0) - $now);
             }
-            $retryAfter = max($retryAfter, $lockedUntil - $now);
+            $credentialKey = array_key_last($keys);
+            if (is_string($credentialKey) && $credentialKey !== $sourceKey) unset($rows[$credentialKey]);
+        } else {
+            foreach ($keys as $key => $failureLimit) {
+                $row = is_array($rows[$key] ?? null) ? $rows[$key] : ['failures' => [], 'locked_until' => 0];
+                $failures = array_values(array_filter((array) ($row['failures'] ?? []), static fn($at): bool => is_int($at) && $at >= $now - PRESENSI_LOGIN_WINDOW));
+                $lockedUntil = (int) ($row['locked_until'] ?? 0);
+                if ($lockedUntil <= $now) {
+                    $failures[] = $now;
+                    if (count($failures) >= (int) $failureLimit) $lockedUntil = $now + PRESENSI_LOGIN_LOCK_SECONDS;
+                    $rows[$key] = ['failures' => array_slice($failures, -(int) $failureLimit), 'locked_until' => $lockedUntil, 'updated_at' => $now];
+                }
+                $retryAfter = max($retryAfter, $lockedUntil - $now);
+            }
         }
         if (count($rows) > PRESENSI_LOGIN_MAX_BUCKETS) {
             uasort($rows, static fn(array $a, array $b): int => (int) ($b['updated_at'] ?? 0) <=> (int) ($a['updated_at'] ?? 0));
@@ -811,24 +821,6 @@ function presensi_login_attempts(array $paths, array $keys, bool $success): int
         }
         chmod($paths['login_attempts'], 0600);
         return max(0, $retryAfter);
-    } finally {
-        flock($handle, LOCK_UN);
-        fclose($handle);
-    }
-}
-
-function presensi_login_locked(array $paths, array $keys): int
-{
-    $handle = fopen($paths['login_lock'], 'c+');
-    if ($handle === false || !flock($handle, LOCK_SH)) {
-        if (is_resource($handle)) fclose($handle);
-        presensi_error(503, 'authentication_unavailable', 'Masuk belum dapat diproses.');
-    }
-    try {
-        $rows = presensi_read_login_rows($paths);
-        $until = 0;
-        foreach (array_keys($keys) as $key) $until = max($until, (int) ($rows[$key]['locked_until'] ?? 0));
-        return max(0, $until - time());
     } finally {
         flock($handle, LOCK_UN);
         fclose($handle);

@@ -93,15 +93,12 @@ def test_office_and_group_rows_are_kept_in_separate_tabs_and_debt_uses_wallet_id
     }
     data = snapshot([office, group])
     data["wallets"].append({"wallet_id": "wallet-2", "name": "TX SBY(216)"})
-    tables = build_finance_recap_tables(
-        data, project_records=[], debt_records=[debt],
-        export_events=[{"id": "export-1", "aggregate_type": "debt", "aggregate_id": "debt-1", "aggregate_version": 2, "export_key": "debt:debt-1:v2", "payload": {"status": "open"}}],
-    )
+    tables = build_finance_recap_tables(data, project_records=[], debt_records=[debt])
     assert tables["Operasional Kantor"][0][5] == 25_000
     assert tables["Lainnya"][0][2] == "Mural Kantor"
     assert len(tables["Hutang"]) == 1
     assert tables["Hutang"][0][3:8] == ["CV HB(101)", "TX SBY(216)", 300_000, 100_000, 200_000]
-    assert len(tables["_CANONICAL_FINANCE_EXPORT"]) == 1
+    assert "_CANONICAL_FINANCE_EXPORT" not in tables
 
 
 def test_sheet_table_manifest_hash_is_order_stable_and_headers_are_defined():

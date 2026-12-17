@@ -7,7 +7,7 @@ import os
 import threading
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -208,37 +208,6 @@ class PostgresFinanceRecapStore:
         finally:
             connection.close()
 
-    def export_events(self) -> list[dict[str, Any]]:
-        connection = self._connect()
-        try:
-            connection.autocommit = True
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    SELECT id, aggregate_type, aggregate_id, aggregate_version,
-                           export_key, payload, payload_sha256, created_at
-                    FROM financial_export_outbox
-                    ORDER BY export_ordinal, id
-                    """
-                )
-                rows = cursor.fetchall()
-            result = []
-            for row in rows:
-                payload = row[5]
-                if isinstance(payload, str):
-                    payload = json.loads(payload)
-                result.append({
-                    "id": str(row[0]), "aggregate_type": str(row[1]),
-                    "aggregate_id": str(row[2]), "aggregate_version": int(row[3]),
-                    "export_key": str(row[4]), "payload": dict(payload),
-                    "payload_sha256": str(row[6]),
-                    "created_at": row[7].isoformat() if hasattr(row[7], "isoformat") else str(row[7]),
-                })
-            return result
-        finally:
-            connection.close()
-
-
 def ensure_financial_sheets_recap_schema(
     dsn: str, *, connection_factory: Callable[..., Any] | None = None,
 ) -> None:
@@ -282,7 +251,6 @@ def verify_financial_recap_drive_file(
         f"https://www.googleapis.com/drive/v3/files/{quote(workbook_id, safe='')}",
         params={
             "supportsAllDrives": "true",
-            "includeItemsFromAllDrives": "true",
             "fields": "id,name,mimeType,trashed,owners(emailAddress)",
         },
     ).json()
@@ -358,8 +326,8 @@ class GoogleFinanceRecapWorkbook:
                 if observed and (observed[0] != list(headers) or any(any(cell for cell in row) for row in observed[1:])):
                     raise FinanceRecapError("target workbook already contains unrecognized data")
         elif any(
-            title not in existing or not existing[title].get_all_values()
-            or existing[title].get_all_values()[0] != list(headers)
+            title in existing and existing[title].get_all_values()
+            and existing[title].get_all_values()[0] != list(headers)
             for title, headers in FINANCE_TABS.items()
         ):
             raise FinanceRecapError("managed recap workbook tabs do not match the expected layout")
@@ -414,7 +382,6 @@ class GoogleFinanceRecapWorkbook:
             "Lainnya": {0: 110, 1: 180, 2: 230, 3: 270, 4: 165, 9: 155, 10: 115, 11: 205, 12: 75},
             "Daftar Project": {0: 205, 1: 280, 2: 155, 3: 230, 4: 130, 7: 155, 8: 145},
             "Hutang": {0: 205, 3: 190, 4: 190, 8: 130, 9: 205, 10: 250, 11: 75},
-            "_CANONICAL_FINANCE_EXPORT": {0: 145, 1: 205, 3: 205, 4: 250, 5: 185, 6: 260, 7: 420},
             "_SINKRONISASI": {0: 180, 1: 420},
         }
         amount_columns = {
@@ -509,7 +476,9 @@ class GoogleFinanceRecapWorkbook:
                 for row in values
             ]
 
-        self.spreadsheet.values_batch_clear(body={"ranges": [f"{self._quoted_tab(title)}!A:Z" for title in FINANCE_TABS]})
+        # Overwrite the new snapshot before removing stale tail cells. A failed
+        # batch therefore leaves the previous workbook readable and the next
+        # cycle can self-heal instead of starting from an empty destination.
         batches: list[list[dict[str, Any]]] = []
         current: list[dict[str, Any]] = []
         current_size = 0
@@ -548,11 +517,14 @@ class GoogleFinanceRecapWorkbook:
             actual = response.get("values", [])
             if not _rows_equivalent(expected, actual):
                 raise FinanceRecapError(f"Google Sheets readback differs in tab {title}")
+        self.spreadsheet.values_batch_clear(body={"ranges": [
+            f"{self._quoted_tab(title)}!A{len(values) + 1}:Z"
+            for title, values in prepared.items()
+        ]})
 
     def write_sync_status(self, status_rows: list[list[Any]]) -> None:
         self.ensure_layout()
         expected = [[self._cell(cell) for cell in row] for row in status_rows]
-        self.spreadsheet.values_batch_clear(body={"ranges": ["'_SINKRONISASI'!A:Z"]})
         self.spreadsheet.values_batch_update(body={
             "valueInputOption": "RAW",
             "data": [{"range": "'_SINKRONISASI'!A1:B" + str(len(expected)), "values": expected}],
@@ -563,6 +535,9 @@ class GoogleFinanceRecapWorkbook:
         ).get("valueRanges", [])
         if len(observed) != 1 or not _rows_equivalent(expected, observed[0].get("values", [])):
             raise FinanceRecapError("Google Sheets sync status readback differs")
+        self.spreadsheet.values_batch_clear(body={"ranges": [
+            "'_SINKRONISASI'!A" + str(len(expected) + 1) + ":Z"
+        ]})
 
     @classmethod
     def _sheet_cell(cls, title: str, column: int, value: Any) -> Any:
@@ -601,7 +576,7 @@ def _rows_equivalent(expected: list[list[Any]], actual: list[list[Any]]) -> bool
 
 
 class FinancialSheetsRecapWorker:
-    def __init__(self, *, dsn: str, workbook_id: str, expected_title: str, store: PostgresFinanceRecapStore | None = None, workbook: GoogleFinanceRecapWorkbook | None = None, snapshot_loader: Callable[[], tuple[Mapping[str, Any], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]] | None = None) -> None:
+    def __init__(self, *, dsn: str, workbook_id: str, expected_title: str, store: PostgresFinanceRecapStore | None = None, workbook: GoogleFinanceRecapWorkbook | None = None, snapshot_loader: Callable[[], tuple[Mapping[str, Any], list[dict[str, Any]], list[dict[str, Any]]]] | None = None) -> None:
         self.workbook_id = workbook_id
         self.expected_title = expected_title
         self.destination_key = "hollawall-finance-recap:" + workbook_id
@@ -640,10 +615,10 @@ class FinancialSheetsRecapWorker:
                 if checkpoint and checkpoint["status"] == "synced" and checkpoint["last_outbox_id"] == target_outbox_id:
                     return {"status": "idle", "outbox_id": target_outbox_id, "snapshot_sha256": checkpoint["snapshot_sha256"]}
                 self.store.set_checkpoint(status="syncing")
-                snapshot, project_records, debt_records, export_events = self._snapshot_loader()
+                snapshot, project_records, debt_records = self._snapshot_loader()
                 tables = build_finance_recap_tables(
                     snapshot, project_records=project_records,
-                    debt_records=debt_records, export_events=export_events,
+                    debt_records=debt_records,
                 )
                 snapshot_hash = finance_recap_snapshot_hash(tables)
                 if self.store.current_outbox_id() != target_outbox_id and attempt < 2:
@@ -680,7 +655,7 @@ class FinancialSheetsRecapWorker:
             raise FinanceRecapError("finance data changed during three consecutive snapshot reads")
 
 
-def _load_canonical_snapshot(dsn: str) -> tuple[Mapping[str, Any], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+def _load_canonical_snapshot(dsn: str) -> tuple[Mapping[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     transactions = CanonicalFinanceService(PostgresFinancialTransactionRepository(dsn))
     debts_service = InterwalletDebtService(PostgresInterwalletDebtRepository(dsn))
     projects_repository = ProjectDocumentRepository(dsn)
@@ -688,51 +663,20 @@ def _load_canonical_snapshot(dsn: str) -> tuple[Mapping[str, Any], list[dict[str
 
     from concurrent.futures import ThreadPoolExecutor
 
-    with ThreadPoolExecutor(max_workers=5) as executor:
+    with ThreadPoolExecutor(max_workers=4) as executor:
         transactions_future = executor.submit(transactions.list_effective_transactions)
         projects_future = executor.submit(projects_repository.list_projects)
         debts_future = executor.submit(debts_service.list_debts)
         registry_future = executor.submit(dashboard_source.registry)
-        export_future = executor.submit(_read_export_events, dsn)
         current_transactions = transactions_future.result()
         projects = projects_future.result()
         debts = debts_future.result()
         registry = registry_future.result()
-        export_events = export_future.result()
     snapshot = build_canonical_dashboard_snapshot(
         transaction_chains=[[record] for record in current_transactions],
         projects=projects, debts=debts, registry=registry,
     )
-    return snapshot, projects, debts, export_events
-
-
-def _read_export_events(dsn: str) -> list[dict[str, Any]]:
-    import psycopg
-
-    with psycopg.connect(dsn) as connection:
-        with connection.cursor() as cursor:
-            cursor.execute(
-                """
-                SELECT id, aggregate_type, aggregate_id, aggregate_version,
-                       export_key, payload, payload_sha256, created_at
-                FROM financial_export_outbox
-                ORDER BY export_ordinal, id
-                """
-            )
-            rows = cursor.fetchall()
-    result = []
-    for row in rows:
-        payload = row[5]
-        if isinstance(payload, str):
-            payload = json.loads(payload)
-        result.append({
-            "id": str(row[0]), "aggregate_type": str(row[1]),
-            "aggregate_id": str(row[2]), "aggregate_version": int(row[3]),
-            "export_key": str(row[4]), "payload": dict(payload),
-            "payload_sha256": str(row[6]),
-            "created_at": row[7].isoformat() if hasattr(row[7], "isoformat") else str(row[7]),
-        })
-    return result
+    return snapshot, projects, debts
 
 
 def build_financial_recap_worker() -> FinancialSheetsRecapWorker:

@@ -55,7 +55,7 @@
 .project-presensi-qr-dialog > header .eyebrow { margin: 0 0 5px; }
 .project-presensi-qr-content { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 20px; padding: 22px; }
 .project-presensi-qr-image { display: grid; place-items: center; min-width: 0; padding: 10px; background: #fff; }
-.project-presensi-qr-image canvas { display: block; width: min(100%, 240px); height: auto; image-rendering: pixelated; }
+.project-presensi-qr-image canvas { display: block; width: min(100%, 240px); height: auto; }
 .project-presensi-qr-copy { min-width: 0; display: grid; gap: 8px; }
 .project-presensi-qr-copy strong { color: var(--text); font-size: 15px; }
 .project-presensi-qr-copy p { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.55; }

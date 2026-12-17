@@ -68,7 +68,7 @@ def minimal_snapshot():
         "amount": 1_000_000, "admin_fee": 0, "project_id": "p-1",
         "scope": "project", "input_source": "dashboard",
     }
-    return {"transactions": [transaction], "wallets": []}, [project], [], []
+    return {"transactions": [transaction], "wallets": []}, [project], []
 
 
 def test_recap_requires_explicit_enable_even_when_all_destination_config_exists(monkeypatch):

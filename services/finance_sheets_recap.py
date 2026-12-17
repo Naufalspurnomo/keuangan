@@ -21,7 +21,6 @@ FINANCE_TABS = {
     "Lainnya": ("Tanggal", "Lingkup", "Project", "Keterangan", "Kategori", "Nilai transaksi", "Pemasukan", "Pengeluaran", "Biaya admin", "Dompet", "Sumber", "ID Transaksi", "Versi"),
     "Daftar Project": ("ID Project", "Nama Project", "Perusahaan", "Klien", "Status", "Tanggal mulai", "Tanggal selesai", "Dompet", "Jumlah transaksi", "Pemasukan", "Pengeluaran", "Arus kas", "Bagian investor 5% dari pemasukan"),
     "Hutang": ("ID Hutang", "Tanggal", "Jatuh tempo", "Pemberi", "Penerima", "Pokok", "Dibayar", "Sisa", "Status", "ID Project", "Nama Project", "Versi"),
-    "_CANONICAL_FINANCE_EXPORT": ("Jenis data", "ID kanonis", "Versi", "ID ekspor", "Kunci ekspor", "Dibuat pada", "Hash payload sumber", "Payload JSON"),
     "_SINKRONISASI": ("Kunci", "Nilai"),
 }
 
@@ -49,21 +48,6 @@ def _json(value: Any) -> str:
 
 def _sha256(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
-
-
-def _redact_export_payload(value: Any) -> Any:
-    private_keys = {"email", "sender_id", "recorded_by", "purchased_by", "phone", "phone_number"}
-    if isinstance(value, Mapping):
-        result = {}
-        for key, item in value.items():
-            normalized = str(key).casefold()
-            if normalized in private_keys or (normalized == "id" and "actor" in value):
-                continue
-            result[str(key)] = _redact_export_payload(item)
-        return result
-    if isinstance(value, (list, tuple)):
-        return [_redact_export_payload(item) for item in value]
-    return value
 
 
 def _company_key(value: Any) -> str:
@@ -125,12 +109,12 @@ def build_finance_recap_tables(
     *,
     project_records: Sequence[Mapping[str, Any]],
     debt_records: Sequence[Mapping[str, Any]],
-    export_events: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, list[list[Any]]]:
-    """Build all visible tabs from the same current canonical projection.
+    """Build the current business recap from the canonical projection.
 
     Corrections and reversals follow the dashboard's effective-record model.
-    The technical export tab keeps the immutable event chain for audit history.
+    Immutable export history remains in PostgreSQL and is intentionally not
+    copied into the human-facing workbook.
     """
     transactions = snapshot.get("transactions")
     if not isinstance(transactions, Sequence) or isinstance(transactions, (str, bytes)):
@@ -220,19 +204,6 @@ def build_finance_recap_tables(
         ])
     rows["Hutang"].sort(key=lambda row: (str(row[1]), str(row[0])), reverse=True)
 
-    technical: list[list[Any]] = []
-    for event in export_events:
-        event_type = str(event.get("aggregate_type") or "")
-        aggregate_id = str(event.get("aggregate_id") or "")
-        event_version = int(event.get("aggregate_version") or 0)
-        payload = _redact_export_payload(event.get("payload") or {})
-        encoded = _json(payload)
-        technical.append([
-            event_type, aggregate_id, event_version, str(event.get("id") or ""),
-            str(event.get("export_key") or ""), str(event.get("created_at") or ""),
-            str(event.get("payload_sha256") or _sha256(encoded)), encoded,
-        ])
-    rows["_CANONICAL_FINANCE_EXPORT"] = technical
     rows["_SINKRONISASI"] = [["status", "siap"]]
 
     for tab in ("Holla", "Hojja", "TX Bali", "TX Surabaya", "Operasional Kantor", "Lainnya"):

@@ -29,7 +29,7 @@ export default function ProjectPresensiQrDialog({ projectName, projectId, onClos
   return <div className="modal-backdrop" role="presentation"><section ref={dialog.dialogRef} onKeyDown={dialog.onKeyDown} className="modal-card project-presensi-qr-dialog" role="dialog" aria-modal="true" aria-labelledby="project-presensi-qr-title" tabIndex={-1}>
     <header><div><p className="eyebrow">Presensi lapangan</p><h2 id="project-presensi-qr-title">QR Presensi Project</h2></div><button type="button" className="icon-button" aria-label="Tutup QR Presensi" autoFocus onClick={onClose}><X size={19} /></button></header>
     <div className="project-presensi-qr-content">
-      <div className="project-presensi-qr-image"><QRCodeCanvas ref={qrRef} value={attendanceUrl.toString()} size={1024} level="Q" includeMargin title={`QR presensi ${projectName}`} /></div>
+      <div className="project-presensi-qr-image"><QRCodeCanvas ref={qrRef} value={attendanceUrl.toString()} size={1024} level="Q" marginSize={4} role="img" aria-label={`QR presensi ${projectName}`} /></div>
       <div className="project-presensi-qr-copy"><strong>{projectName}</strong><p>Pegawai scan QR ini untuk memilih Project. Login, selfie, dan lokasi tetap diperlukan.</p><code>{attendanceUrl.toString()}</code></div>
     </div>
     <footer className="project-presensi-qr-actions"><button type="button" className="secondary-button" onClick={downloadQr}><Download size={15} /> Unduh QR</button><button type="button" className="primary-button" onClick={onClose}>Selesai</button></footer>

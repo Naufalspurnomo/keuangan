@@ -17,11 +17,6 @@ if ($name === '' || strlen($name) > 100 || preg_match('/\p{C}/u', $name)) {
 $config = presensi_config();
 $paths = presensi_store_paths();
 $keys = presensi_login_keys($name);
-$retryAfter = presensi_login_locked($paths, $keys);
-if ($retryAfter > 0) {
-    header('Retry-After: ' . $retryAfter);
-    presensi_error(429, 'authentication_failed', 'Nama pegawai tidak valid. Periksa nama dengan admin. Coba lagi nanti.');
-}
 
 $authenticated = null;
 [$directory] = presensi_directory($paths, $config['employees']);
@@ -29,12 +24,11 @@ foreach ($directory as $employee) {
     $candidateName = presensi_normalize_employee_name((string) $employee['name']);
     if (hash_equals($candidateName, $normalizedName)) $authenticated = $employee;
 }
-if ($authenticated === null || !$authenticated['active']) {
-    $retryAfter = presensi_login_attempts($paths, $keys, false);
+$retryAfter = presensi_login_attempts($paths, $keys, $authenticated !== null && $authenticated['active']);
+if ($authenticated === null || !$authenticated['active'] || $retryAfter > 0) {
     if ($retryAfter > 0) header('Retry-After: ' . $retryAfter);
     presensi_error($retryAfter > 0 ? 429 : 401, 'authentication_failed', 'Nama pegawai tidak valid. Periksa nama dengan admin.' . ($retryAfter > 0 ? ' Coba lagi nanti.' : ''));
 }
-presensi_login_attempts($paths, $keys, true);
 if (!session_regenerate_id(true)) {
     presensi_error(503, 'authentication_unavailable', 'Masuk belum dapat diproses.');
 }
