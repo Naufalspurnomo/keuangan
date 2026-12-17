@@ -18,21 +18,6 @@ from services.durable_inbox import InboxUnavailable, capture_event, mark_event, 
 from wuzapi_helper import download_wuzapi_image, send_wuzapi_reply
 
 
-IGNORED_EVENT_TYPES = {
-    'Connected',
-    'ReadReceipt',
-    'Receipt',
-    'Typing',
-    'TypingStarted',
-    'TypingStopped',
-    'Presence',
-    'PresenceUpdate',
-    'ChatState',
-    'Composing',
-    'Paused',
-}
-
-
 def _identity_number(value: object) -> str:
     jid = str(value or '')
     if '@' not in jid or jid.endswith('@g.us'):
@@ -168,7 +153,10 @@ def handle_wuzapi_webhook(
             return jsonify({'status': 'ignored_malformed_info'}), 200
         event_type = event_data.get('type', '')
 
-        if not event_type or event_type in IGNORED_EVENT_TYPES:
+        # The finance bot consumes inbound WhatsApp messages only. Ignore every
+        # provider/session/presence event before identity and allowlist checks so
+        # noisy subscriptions (including All) can never trigger denial replies.
+        if event_type != 'Message':
             return jsonify({'status': 'ignored_event'}), 200
 
         if info.get('IsFromMe', False):
