@@ -105,7 +105,9 @@ def test_worker_replays_changed_outbox_and_marks_sheet_synced_after_readback():
     assert first["project_count"] == 1
     assert first["transaction_count"] == 1
     assert second["status"] == "idle"
-    assert len(loads) == 1
+    # The worker reads the canonical snapshot even when the durable outbox
+    # watermark is unchanged, so a missed trigger cannot hide a new row.
+    assert len(loads) == 2
     assert workbook.status_writes == 1
     assert workbook.status_rows[-3:] == [
         ["status", "synced"], ["last_outbox_id", 7],

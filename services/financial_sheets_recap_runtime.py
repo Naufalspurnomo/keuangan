@@ -621,15 +621,29 @@ class FinancialSheetsRecapWorker:
                 raise FinanceRecapError("recap checkpoint is bound to a different workbook")
             for attempt in range(3):
                 target_outbox_id = self.store.current_outbox_id()
-                if checkpoint and checkpoint["status"] == "synced" and checkpoint["last_outbox_id"] == target_outbox_id:
-                    return {"status": "idle", "outbox_id": target_outbox_id, "snapshot_sha256": checkpoint["snapshot_sha256"]}
-                self.store.set_checkpoint(status="syncing")
+                # The outbox is an efficiency signal, not the source of truth.
+                # A legacy/misconfigured trigger, an imported row, or a repaired
+                # canonical record can change the snapshot without advancing the
+                # projection outbox. Build the hash before declaring the workbook
+                # idle so every canonical transaction/project change converges.
                 snapshot, project_records, debt_records = self._snapshot_loader()
                 tables = build_finance_recap_tables(
                     snapshot, project_records=project_records,
                     debt_records=debt_records,
                 )
                 snapshot_hash = finance_recap_snapshot_hash(tables)
+                if (
+                    checkpoint
+                    and checkpoint["status"] == "synced"
+                    and checkpoint["last_outbox_id"] == target_outbox_id
+                    and checkpoint["snapshot_sha256"] == snapshot_hash
+                ):
+                    return {
+                        "status": "idle",
+                        "outbox_id": target_outbox_id,
+                        "snapshot_sha256": snapshot_hash,
+                    }
+                self.store.set_checkpoint(status="syncing")
                 if self.store.current_outbox_id() != target_outbox_id and attempt < 2:
                     continue
                 table_counts = {
