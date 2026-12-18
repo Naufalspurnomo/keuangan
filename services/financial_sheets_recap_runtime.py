@@ -760,7 +760,12 @@ def run_financial_sheets_recap_service(*, stop_event: threading.Event | None = N
             checkpoint = worker.store.checkpoint()
             latest = worker.store.current_outbox_id()
             ready = bool(checkpoint and checkpoint["status"] == "synced" and checkpoint["last_outbox_id"] == latest)
-            _set_state(ready=ready, last_result=result, last_error=None)
+            _set_state(
+                ready=ready,
+                last_result=result,
+                last_error=None,
+                last_error_code=None,
+            )
             if result.get("status") != "idle":
                 secure_log("INFO", f"Finance Sheets recap sync: {result}")
             wait_seconds = 2 if result.get("status") == "pending" else interval
