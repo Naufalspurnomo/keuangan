@@ -492,8 +492,8 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
       if (!canCreateTransactions || !onCreateLiveTransaction) throw new Error('Pencatatan transaksi belum tersedia.')
       return onCreateLiveTransaction(input).then((result) => {
         notify(result.authority === 'postgresql'
-          ? `Transaksi tercatat dengan ID ${result.transactionId}. Data sedang diperbarui.`
-          : `Transaksi tercatat di ${result.sheetName}, baris ${result.sheetRow}. Tampilan sedang diperbarui.`, 'info')
+          ? `Tersimpan di PostgreSQL · ID ${result.transactionId}. Sheet sedang disinkronkan.`
+          : `Tersimpan di ${result.sheetName}, baris ${result.sheetRow}. Tampilan sedang diperbarui.`, 'info')
         if (result.readback) {
           void result.readback.catch(() => notify('Transaksi sudah tercatat, tetapi data terbaru belum dapat dimuat. Muat ulang halaman; jangan kirim transaksi yang sama lagi.', 'error', { persistent: true, source: 'transaction-readback' }))
         }
