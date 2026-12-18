@@ -618,6 +618,17 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
     const project = finance.workspace.projects.find((item) => item.name === name)
     if (project) openProject(project)
   }
+  const refreshAfterProjectMutation = async () => {
+    if (!onRefreshSnapshot) return true
+    try {
+      await onRefreshSnapshot()
+      return true
+    } catch {
+      notify('Project tersimpan, tetapi ringkasan Dashboard belum dapat diperbarui. Muat ulang sebelum mengambil keputusan.', 'warning', { persistent: true, source: 'project-snapshot-readback' })
+      return false
+    }
+  }
+
   const saveProductionProject = async (draft: ProjectDraft) => {
     if (!projectApi) return
     setProjectBusy(true)
@@ -636,6 +647,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
         pendingProjectSave.current.savedId = saved.id
       }
       const current = await projectApi.getProject(pendingProjectSave.current.savedId)
+      await refreshAfterProjectMutation()
       pendingProjectSave.current = null
       projectLoadSequence.current += 1
       activeProjectLoad.current = null
@@ -659,6 +671,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
     try {
       const saved = await projectApi.setProjectStatus(project.id, status, project.lock_version).submit(projectSession)
       const current = await projectApi.getProject(saved.id)
+      await refreshAfterProjectMutation()
       projectLoadSequence.current += 1
       activeProjectLoad.current = null
       setProjectDataLoading(false)
@@ -685,6 +698,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
         setProjectBusy(true)
         try {
           await projectApi.deleteProject(project.id, 'hapus').submit(projectSession)
+          await refreshAfterProjectMutation()
           setProductionProjects((projects) => projects.filter((item) => item.id !== project.id))
           await loadProductionProjects(true)
           pushRoute('projects')
