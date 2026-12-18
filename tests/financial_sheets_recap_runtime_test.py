@@ -7,6 +7,7 @@ from services.financial_sheets_recap_runtime import (
     FinanceRecapError,
     FinancialSheetsRecapWorker,
     GoogleFinanceRecapWorkbook,
+    _error_code,
     _recap_enabled,
     ensure_financial_sheets_recap_schema,
     verify_financial_recap_drive_file,
@@ -69,6 +70,12 @@ def minimal_snapshot():
         "scope": "project", "input_source": "dashboard",
     }
     return {"transactions": [transaction], "wallets": []}, [project], []
+
+
+def test_error_code_redacts_provider_details_but_classifies_operator_action():
+    assert _error_code(FinanceRecapError("Google Drive file does not match the configured recap identity")) == "destination_identity"
+    assert _error_code(FinanceRecapError("recap workbook must be restricted and editable by the service account")) == "destination_permission"
+    assert _error_code(FinanceRecapError("Google Sheets readback differs in tab Holla")) == "google_readback"
 
 
 def test_recap_requires_explicit_enable_even_when_all_destination_config_exists(monkeypatch):

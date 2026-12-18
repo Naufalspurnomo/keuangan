@@ -43,7 +43,29 @@ _state: dict[str, Any] = {
     "configured": False,
     "last_result": None,
     "last_error": None,
+    "last_error_code": None,
 }
+
+
+def _error_code(exc: BaseException) -> str:
+    """Expose a non-secret operator diagnostic without leaking exception text."""
+    message = str(exc).casefold()
+    known = (
+        ("configured recap identity", "destination_identity"),
+        ("restricted and editable", "destination_permission"),
+        ("service-account identity", "service_account_identity"),
+        ("workbook id does not match", "workbook_identity"),
+        ("workbook title does not match", "workbook_identity"),
+        ("unexpected tab", "workbook_layout"),
+        ("expected layout", "workbook_layout"),
+        ("readback", "google_readback"),
+        ("canonical", "canonical_snapshot"),
+        ("checkpoint", "checkpoint"),
+    )
+    for needle, code in known:
+        if needle in message:
+            return code
+    return type(exc).__name__
 
 
 def _set_state(**values: Any) -> None:
@@ -743,7 +765,8 @@ def run_financial_sheets_recap_service(*, stop_event: threading.Event | None = N
                 secure_log("INFO", f"Finance Sheets recap sync: {result}")
             wait_seconds = 2 if result.get("status") == "pending" else interval
         except Exception as exc:
-            _set_state(ready=False, last_error=type(exc).__name__)
+            code = _error_code(exc)
+            _set_state(ready=False, last_error=type(exc).__name__, last_error_code=code)
             secure_log("ERROR", f"Finance Sheets recap worker failed: {type(exc).__name__}: {exc}")
             wait_seconds = retry
         event.wait(wait_seconds)
