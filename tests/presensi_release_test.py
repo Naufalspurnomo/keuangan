@@ -6,7 +6,7 @@ from tests.release_test_support import build_release
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ABSEN = ROOT / "artifacts" / "rumahweb-presensi-release" / "absen"
+ABSEN = ROOT / "artifacts" / "rumahweb-presensi-release" / "presensi"
 ADMIN = ROOT / "artifacts" / "rumahweb-admin-release" / "admin"
 
 
@@ -39,8 +39,10 @@ class PresensiReleaseTests(unittest.TestCase):
         self.assertIn('id="session-loader"', page)
         self.assertIn('id="session-loader-title">Memulihkan sesi', page)
         self.assertIn('id="login-card" class="login-card" aria-labelledby="login-title" hidden', page)
-        self.assertIn("/absen/api/session.php", script)
-        self.assertIn("/absen/api/destinations.php", script)
+        self.assertIn("/presensi/api/session.php", script)
+        self.assertIn("/presensi/api/destinations.php", script)
+        common = (ROOT / "deploy" / "rumahweb-presensi" / "api" / "presensi-common.php").read_text(encoding="utf-8")
+        self.assertIn("const PRESENSI_PUBLIC_PATH = '/presensi/';", common)
 
     def test_employee_session_remembers_a_device_with_bounded_expiry(self) -> None:
         common = (ROOT / "deploy" / "rumahweb-presensi" / "api" / "presensi-common.php").read_text(encoding="utf-8")

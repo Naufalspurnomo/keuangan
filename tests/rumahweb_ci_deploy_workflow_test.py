@@ -39,7 +39,8 @@ def test_rumahweb_deploy_uses_scoped_secrets_and_atomic_readback():
     assert "rumahweb-finance-config.json" in text
     assert "deploy_rumahweb_presensi_atomic.py" in text
     assert "--admin-remote public_html/admin" in text
-    assert "--absen-remote public_html/absen" in text
+    assert "--presensi-remote public_html/presensi" in text
+    assert "--legacy-remote public_html/absen" in text
     assert "--admin-only" in text
     assert "deploy_scope" in text
     assert "release-manifest.json?sha=${RELEASE_SHA}" in text

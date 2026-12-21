@@ -66,10 +66,10 @@
   let selectedCompanyKey = ''
 
   const COMPANY_GROUPS = [
-    { key: 'holla', label: 'Holla', detail: 'Hollawall', logo: '/absen/brand/hollawall-logo.png' },
-    { key: 'hojja', label: 'Hojja', detail: 'Hojja', logo: '/absen/brand/hojja-logo.png' },
-    { key: 'texturin-bali', label: 'Texturin', detail: 'Bali', logo: '/absen/brand/texturin-logo.png' },
-    { key: 'texturin-surabaya', label: 'Texturin', detail: 'Surabaya', logo: '/absen/brand/texturin-logo.png' },
+    { key: 'holla', label: 'Holla', detail: 'Hollawall', logo: '/presensi/brand/hollawall-logo.png' },
+    { key: 'hojja', label: 'Hojja', detail: 'Hojja', logo: '/presensi/brand/hojja-logo.png' },
+    { key: 'texturin-bali', label: 'Texturin', detail: 'Bali', logo: '/presensi/brand/texturin-logo.png' },
+    { key: 'texturin-surabaya', label: 'Texturin', detail: 'Surabaya', logo: '/presensi/brand/texturin-logo.png' },
   ]
 
   function newSubmissionId() {
@@ -325,7 +325,7 @@
     show(notice, 'Memuat lokasi kerja dan status presensi…', 'info')
     updateCameraAvailability(); updateSubmit()
     try {
-      const payload = await requestJson('/absen/api/destinations.php', { timeoutMs: 10_000 })
+      const payload = await requestJson('/presensi/api/destinations.php', { timeoutMs: 10_000 })
       const destinations = Array.isArray(payload.destinations)
         ? payload.destinations
         : (payload.projects || []).map((row) => ({ ...row, type: 'project' }))
@@ -344,7 +344,7 @@
   async function restoreSession() {
     showSessionLoader()
     try {
-      const payload = await requestJson('/absen/api/session.php', { timeoutMs: 8_000 })
+      const payload = await requestJson('/presensi/api/session.php', { timeoutMs: 8_000 })
       csrf = payload.csrf
       if (!payload.authenticated) { showLogin(); return }
       authenticated = true
@@ -367,7 +367,7 @@
     loginButton.querySelector('span').textContent = 'Masuk…'
     const body = new URLSearchParams({ csrf, name: $('employee-name').value.trim() })
     try {
-      await requestJson('/absen/api/login.php', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body, timeoutMs: 8_000 })
+      await requestJson('/presensi/api/login.php', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body, timeoutMs: 8_000 })
       await restoreSession()
     } catch (error) { show(loginNotice, error instanceof Error ? error.message : 'Nama pegawai tidak valid. Periksa nama dengan admin.') }
     finally { busy = false; loginButton.disabled = false; loginButton.querySelector('span').textContent = 'Masuk'; updateCameraAvailability(); updateSubmit(); flushQueuedStatusRefresh() }
@@ -378,7 +378,7 @@
     const body = new URLSearchParams({ csrf })
     show(notice, 'Mengakhiri sesi…', 'info')
     try {
-      await requestJson('/absen/api/logout.php', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body, timeoutMs: 8_000 })
+      await requestJson('/presensi/api/logout.php', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body, timeoutMs: 8_000 })
       csrf = ''; captureToken = ''
       await restoreSession()
     } catch (error) {
@@ -390,7 +390,7 @@
   }
   async function fetchStatus(exactSubmissionId = null, exactAction = '', destinationType = '', destinationId = '') {
     const query = exactSubmissionId ? `?submission_id=${encodeURIComponent(exactSubmissionId)}&submission_action=${encodeURIComponent(exactAction)}&submission_destination_type=${encodeURIComponent(destinationType)}&submission_destination_id=${encodeURIComponent(destinationId)}` : ''
-    return requestJson(`/absen/api/status.php${query}`)
+    return requestJson(`/presensi/api/status.php${query}`)
   }
   async function loadStatus(preserveNotice = false, background = false) {
     if (!authenticated) return
@@ -568,7 +568,7 @@
     body.set('csrf', csrf); body.set('capture_token', captureToken); body.set('submission_id', submitted.submissionId); body.set('destination_type', submitted.destinationType); body.set('destination_id', submitted.destinationId); body.set('action', submitted.action)
     body.set('latitude', String(position.latitude)); body.set('longitude', String(position.longitude)); body.set('accuracy_m', String(position.accuracy)); body.set('location_observed_at_ms', String(locationObservedAtMs)); body.set('selfie_observed_at_ms', String(selfieObservedAtMs)); body.set('selfie', selfieBlob, 'selfie.jpg')
     try {
-      const payload = await requestJson('/absen/api/submit.php', { method: 'POST', body })
+      const payload = await requestJson('/presensi/api/submit.php', { method: 'POST', body })
       csrf = payload.csrf; captureToken = payload.capture_token; submissionId = null
       show(notice, `Berhasil ${payload.record.action === 'check_in' ? 'Check-in' : 'Check-out'} di ${payload.record.destination_name || payload.record.project_name}.`, 'success'); await loadStatus(true)
     } catch (error) {

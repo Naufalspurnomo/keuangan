@@ -9,7 +9,12 @@ from uuid import UUID
 
 from flask import jsonify, request
 
-from presensi_delivery_worker import ConfigurationError, PresensiDeliveryWorker, WorkerConfig
+from presensi_delivery_worker import (
+    MAX_ITEMS_PER_RUN,
+    ConfigurationError,
+    PresensiDeliveryWorker,
+    WorkerConfig,
+)
 
 
 def _authenticated() -> bool:
@@ -64,7 +69,7 @@ def register_presensi_delivery_endpoint(
         if request.content_length not in (None, 0):
             return jsonify({"error": {"code": "payload_not_allowed"}}), 413
         try:
-            summary = PresensiDeliveryWorker(WorkerConfig.from_env()).run(max_items=1)
+            summary = PresensiDeliveryWorker(WorkerConfig.from_env()).run(max_items=MAX_ITEMS_PER_RUN)
         except ConfigurationError:
             return jsonify({"error": {"code": "delivery_unavailable"}}), 503
         status = 502 if summary["fatal_error"] else 200

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-const PRESENSI_PUBLIC_PATH = '/absen/';
+const PRESENSI_PUBLIC_PATH = '/presensi/';
 const PRESENSI_ADMIN_PATH = '/admin/';
 // Keep the upload allowance for older cached clients; only bounded JPEGs are persisted.
 const PRESENSI_MAX_SELFIE_UPLOAD_BYTES = 3_145_728;

@@ -49,9 +49,11 @@ def test_presensi_builder_requires_and_consumes_provenance(tmp_path: Path) -> No
         provenance_path=write_provenance(tmp_path),
         artifact_revision=SHA,
     )
-    assert_release_manifest(output / "absen", "rumahweb-presensi")
-    sums = (output / "absen" / "SHA256SUMS").read_text(encoding="utf-8")
-    assert "release-manifest.json" not in sums
+    assert_release_manifest(output / "presensi", "rumahweb-presensi")
+    assert (output / "absen" / "presensi" / "index.php").is_file()
+    assert (output / "legacy" / ".htaccess").is_file()
+    assert not (output / "absen" / "release-manifest.json").exists()
+    assert not (output / "absen" / "SHA256SUMS").exists()
 
 
 def test_admin_builder_consumes_provenance_without_running_node(tmp_path: Path) -> None:

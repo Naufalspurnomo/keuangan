@@ -14,16 +14,16 @@ header('Cache-Control: no-store');
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#163746" />
-  <link rel="icon" href="/absen/brand/hollawall-logo.png" />
+  <link rel="icon" href="/presensi/brand/hollawall-logo.png" />
   <title>Presensi Hollawall</title>
-  <link rel="stylesheet" href="/absen/assets/presensi.css?v=20261221-session-restore" />
-  <script src="/absen/assets/presensi.js?v=20261221-session-restore" defer></script>
+  <link rel="stylesheet" href="/presensi/assets/presensi.css?v=20261221-session-restore" />
+  <script src="/presensi/assets/presensi.js?v=20261221-session-restore" defer></script>
 </head>
 <body>
   <header class="site-head">
     <div class="site-head-inner">
-      <a class="brand-lockup" href="/absen/" aria-label="Presensi Hollawall">
-      <img src="/absen/brand/hollawall-logo.png" alt="" />
+      <a class="brand-lockup" href="/presensi/" aria-label="Presensi Hollawall">
+      <img src="/presensi/brand/hollawall-logo.png" alt="" />
         <span class="brand-copy"><strong>Presensi lapangan</strong><small>Hollawall Group</small></span>
       </a>
       <span class="site-head-note">Bukti aktivitas kerja</span>

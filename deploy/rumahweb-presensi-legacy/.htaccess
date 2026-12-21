@@ -1,0 +1,11 @@
+Options -Indexes
+DirectoryIndex index.php
+RewriteEngine On
+
+RewriteRule ^presensi/?$ /presensi/ [R=301,L,NE]
+RewriteRule ^presensi/(.*)$ /presensi/$1 [R=301,L,NE]
+RewriteRule ^api/(.*)$ /presensi/api/$1 [R=301,L,NE]
+RewriteRule ^assets/(.*)$ /presensi/assets/$1 [R=301,L,NE]
+RewriteRule ^fonts/(.*)$ /presensi/fonts/$1 [R=301,L,NE]
+RewriteRule ^brand/(.*)$ /presensi/brand/$1 [R=301,L,NE]
+RewriteRule ^$ /presensi/ [R=301,L,NE]

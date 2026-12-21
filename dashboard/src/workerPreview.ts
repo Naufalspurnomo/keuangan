@@ -30,25 +30,25 @@ if (import.meta.env.DEV) {
   // The worker is loaded below only after the offline adapter is installed.
   window.fetch = async (input, options) => {
     const path = String(input).split('?')[0]
-    if (path === '/absen/api/session.php') {
+    if (path === '/presensi/api/session.php') {
       return reply({ ...session, version: 'presensi.session.v1', authenticated: logged,
         employee: logged ? { name: 'Tim Demo' } : null })
     }
-    if (path === '/absen/api/destinations.php') {
+    if (path === '/presensi/api/destinations.php') {
       const places = destinations()
       refreshPending = false
       return reply({ version: 'presensi.destinations.v1', destinations: places, projects: places.slice(1) })
     }
-    if (path === '/absen/api/login.php' || path === '/absen/api/logout.php') {
+    if (path === '/presensi/api/login.php' || path === '/presensi/api/logout.php') {
       logged = path.endsWith('/login.php')
       return reply(session)
     }
-    if (path === '/absen/api/status.php') {
+    if (path === '/presensi/api/status.php') {
       if (refreshPending && !active) refreshProjects(false)
       return reply({ version: 'presensi.status.v1', next_action: active ? 'check_out' : 'check_in',
         active_destination: active, active_project: active?.type === 'project' ? active : null })
     }
-    if (path === '/absen/api/submit.php' && options?.body instanceof FormData) {
+    if (path === '/presensi/api/submit.php' && options?.body instanceof FormData) {
       const body = options.body
       const action = body.get('action')
       const destination = active ?? destinations().find(item => item.id === body.get('destination_id') && item.type === body.get('destination_type'))
@@ -85,6 +85,6 @@ if (import.meta.env.DEV) {
     else refreshProjects(true)
   })
   const worker = document.createElement('script')
-  worker.src = '/absen/assets/presensi.js'
+  worker.src = '/presensi/assets/presensi.js'
   document.head.append(worker)
 }

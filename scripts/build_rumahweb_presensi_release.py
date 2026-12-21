@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the path-isolated Hollawall /absen release with immutable provenance."""
+"""Build the path-isolated Hollawall /presensi release with immutable provenance."""
 
 from __future__ import annotations
 
@@ -26,9 +26,9 @@ BRAND_LOGOS = {
 def build_release(*, output: Path, provenance_path: Path, artifact_revision: str) -> Path:
     if output.exists():
         release_manifest.remove_generated_tree(output)
-    absen = output / "absen"
-    shutil.copytree(TEMPLATE, absen)
-    brand = absen / "brand"
+    presensi = output / "presensi"
+    shutil.copytree(TEMPLATE, presensi)
+    brand = presensi / "brand"
     brand.mkdir()
     for filename, source in BRAND_LOGOS.items():
         shutil.copy2(source, brand / filename)
@@ -46,21 +46,33 @@ def build_release(*, output: Path, provenance_path: Path, artifact_revision: str
         "assets/presensi.js",
         "assets/presensi.css",
     }
-    missing = sorted(path for path in required if not (absen / path).is_file())
+    missing = sorted(path for path in required if not (presensi / path).is_file())
     if missing:
         raise RuntimeError(f"required presensi release files missing: {missing}")
     forbidden = {"events.json", "rate-limits.json", ".hollawall-presensi.php"}
-    for path in absen.rglob("*"):
+    for path in presensi.rglob("*"):
         if path.name in forbidden:
             raise RuntimeError(f"runtime data leaked into release: {path}")
+    provenance = release_manifest.load_provenance(provenance_path)
     manifest = release_manifest.build_manifest(
         component="rumahweb-presensi",
-        payload_root=absen,
-        provenance=release_manifest.load_provenance(provenance_path),
+        payload_root=presensi,
+        provenance=provenance,
         artifact_revision=artifact_revision,
     )
-    release_manifest.write_manifest(absen / "release-manifest.json", manifest)
-    release_manifest.write_sha256sums(absen / "SHA256SUMS", manifest)
+    release_manifest.write_manifest(presensi / "release-manifest.json", manifest)
+    release_manifest.write_sha256sums(presensi / "SHA256SUMS", manifest)
+
+    # Keep the historical artifact name for existing QA readers; deployment uses
+    # the canonical /presensi tree and the separate redirect release.
+    legacy_name = output / "absen"
+    shutil.copytree(presensi, legacy_name)
+    # Historical QA/integration consumers may still read the old artifact tree,
+    # but the redirect path must not advertise a second active release identity.
+    (legacy_name / "release-manifest.json").unlink(missing_ok=True)
+    (legacy_name / "SHA256SUMS").unlink(missing_ok=True)
+    legacy = output / "legacy"
+    shutil.copytree(ROOT / "deploy" / "rumahweb-presensi-legacy", legacy)
     return output
 
 

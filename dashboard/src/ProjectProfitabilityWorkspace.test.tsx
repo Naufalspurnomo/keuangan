@@ -86,7 +86,7 @@ describe('ProjectProfitabilityWorkspace', () => {
     expect(screen.getByText('Potongan investor').parentElement).toHaveTextContent(/20\.000/)
     fireEvent.click(screen.getByRole('button', { name: 'Arus Kas' }))
     expect(screen.getByText(/Media OCR · vision/)).toBeTruthy()
-    expect(screen.getByText('File privat · review manual')).toBeTruthy()
+    expect(screen.getByText('Foto privat · satu foto per transaksi')).toBeTruthy()
     const monthly = screen.getByRole('table', { name: 'Data tren bulanan' })
     expect(monthly).toHaveTextContent('Nov 26')
     expect(monthly).toHaveTextContent(/400\.000/)
@@ -112,12 +112,12 @@ describe('ProjectProfitabilityWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Arus Kas' }))
 
     const file = new File([new Uint8Array([137, 80, 78, 71])], 'bukti.png', { type: 'image/png' })
-    fireEvent.change(await screen.findByLabelText('Unggah bukti DP'), { target: { files: [file] } })
+    fireEvent.change((await screen.findAllByLabelText('Tambah foto bukti transaksi'))[0], { target: { files: [file] } })
 
     await waitFor(() => expect(evidence.upload).toHaveBeenCalledWith(project.id, 'income', file, session))
-    expect(await screen.findByText(/Menunggu review/)).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Setujui' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Tolak' })).toBeTruthy()
+    expect(await screen.findByText('Foto privat · satu foto per transaksi')).toBeTruthy()
+    expect(screen.getByText('Ganti foto')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Hapus foto' })).toBeTruthy()
   })
 
   it('does not invent contract remainder when authoritative summary is unavailable', async () => {

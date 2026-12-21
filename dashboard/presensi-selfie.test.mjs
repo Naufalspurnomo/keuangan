@@ -17,7 +17,7 @@ describe('attendance selfie upload', () => {
 
   it('waits for a confirmed action after a failed check-out status lookup', async () => {
     dom = new JSDOM('<!doctype html><body>' + body + '</body>', {
-      url: 'http://localhost/absen/presensi/', runScripts: 'outside-only',
+      url: 'http://localhost/presensi/', runScripts: 'outside-only',
     })
     const { window } = dom
     const { document } = window
@@ -44,7 +44,7 @@ describe('attendance selfie upload', () => {
 
   async function start(action, sizes, portrait = false) {
     dom = new JSDOM('<!doctype html><body>' + body + '</body>', {
-      url: 'http://localhost/absen/presensi/',
+      url: 'http://localhost/presensi/',
       runScripts: 'outside-only',
     })
     const { window } = dom

@@ -11,7 +11,7 @@ export default function ProjectPresensiQrDialog({ projectName, projectId, onClos
 }) {
   const qrRef = useRef<HTMLCanvasElement>(null)
   const dialog = useModalDialog(onClose)
-  const attendanceUrl = new URL('/absen/presensi/', window.location.origin)
+  const attendanceUrl = new URL('/presensi/', window.location.origin)
   attendanceUrl.searchParams.set('project_id', projectId)
 
   const downloadQr = () => {

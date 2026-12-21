@@ -95,7 +95,8 @@ def server():
         ], cwd=ROOT, check=True)
         public = tmp / 'public_html'
         public.mkdir()
-        shutil.copytree(presensi_release / 'absen', public / 'absen')
+        shutil.copytree(presensi_release / 'presensi', public / 'presensi')
+        shutil.copytree(presensi_release / 'legacy', public / 'absen')
         shutil.copytree(admin_release / 'admin', public / 'admin')
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -130,7 +131,7 @@ def server():
     try:
         for _ in range(50):
             try:
-                requests.get(base + '/absen/api/bootstrap.php', timeout=.25)
+                requests.get(base + '/presensi/api/bootstrap.php', timeout=.25)
                 break
             except requests.RequestException:
                 time.sleep(.1)
@@ -219,7 +220,7 @@ def run() -> None:
         camera_denied = browser.new_context(viewport={'width': 320, 'height': 720}, geolocation={'latitude': LAT, 'longitude': LON, 'accuracy': 12}, permissions=['geolocation'])
         camera_denied.add_init_script("navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('denied', 'NotAllowedError'))")
         camera_page = camera_denied.new_page()
-        camera_page.goto(base + '/absen/presensi/', wait_until='networkidle')
+        camera_page.goto(base + '/presensi/', wait_until='networkidle')
         login_employee(camera_page)
         assert camera_page.locator('#open-camera').is_disabled()
         expect(camera_page.locator('#action-badge')).not_to_contain_text('MENYIAPKAN FORM', timeout=10000)
@@ -237,7 +238,7 @@ def run() -> None:
         location_denied = browser.new_context(viewport={'width': 390, 'height': 844}, permissions=['camera'])
         location_denied.add_init_script("Object.defineProperty(navigator, 'geolocation', { value: { getCurrentPosition: (_ok, fail) => fail({ code: 1, message: 'denied' }) } })")
         location_page = location_denied.new_page()
-        location_page.goto(base + '/absen/presensi/', wait_until='networkidle')
+        location_page.goto(base + '/presensi/', wait_until='networkidle')
         login_employee(location_page)
         select_project(location_page, PROJECT_ID)
         location_page.get_by_role('button', name='Buka kamera').click()
@@ -259,13 +260,13 @@ def run() -> None:
         intentional_session_fault = {'active': False}
         page.on('console', lambda msg: None if (intentional_submit_drop['active'] or intentional_session_fault['active']) and msg.type == 'error' else errors.append(f'console:{msg.type}:{msg.text}') if msg.type == 'error' else None)
         page.on('pageerror', lambda exc: errors.append(f'page:{exc}'))
-        page.on('requestfailed', lambda req: None if (intentional_submit_drop['active'] and req.url.endswith('/absen/api/submit.php')) or (intentional_session_fault['active'] and req.failure == 'net::ERR_ABORTED') else errors.append(f'request:{req.url}:{req.failure}'))
-        page.goto(base + f'/absen/presensi/?project_id={PROJECT_ID}', wait_until='networkidle')
+        page.on('requestfailed', lambda req: None if (intentional_submit_drop['active'] and req.url.endswith('/presensi/api/submit.php')) or (intentional_session_fault['active'] and req.failure == 'net::ERR_ABORTED') else errors.append(f'request:{req.url}:{req.failure}'))
+        page.goto(base + f'/presensi/?project_id={PROJECT_ID}', wait_until='networkidle')
         login_employee(page)
         assert page.locator('#presensi-card').is_visible()
 
         intentional_session_fault['active'] = True
-        page.route('**/absen/api/destinations.php', lambda route: route.fulfill(
+        page.route('**/presensi/api/destinations.php', lambda route: route.fulfill(
             status=503,
             content_type='application/json',
             body=json.dumps({'error': {'code': 'project_catalog_unavailable', 'message': 'Daftar Project aktif belum tersedia. Coba lagi.'}}),
@@ -277,7 +278,7 @@ def run() -> None:
         page.locator('#notice').get_by_role('button', name='Coba lagi').click()
         expect(page.locator('#action-badge')).to_have_text('CHECK-IN', timeout=10000)
 
-        page.route('**/absen/api/session.php', lambda route: route.fulfill(
+        page.route('**/presensi/api/session.php', lambda route: route.fulfill(
             status=503,
             content_type='application/json',
             body=json.dumps({'error': {'code': 'session_unavailable', 'message': 'Sesi presensi belum tersedia.'}}),
@@ -289,7 +290,7 @@ def run() -> None:
         expect(page.locator('#presensi-card')).to_be_visible(timeout=10000)
         expect(page.locator('#employee-greeting')).to_contain_text(EMPLOYEE_NAME)
 
-        page.route('**/absen/api/session.php', lambda route: route.fulfill(
+        page.route('**/presensi/api/session.php', lambda route: route.fulfill(
             status=200,
             content_type='application/json',
             body=json.dumps({'version': 'presensi.session.v1', 'authenticated': False, 'employee': None, 'csrf': 'expired-session-csrf'}),
@@ -350,7 +351,7 @@ def run() -> None:
                 body=json.dumps({'error': {'code': 'synthetic_gateway_failure', 'message': 'Synthetic lost success response.'}}),
             )
         intentional_submit_drop['active'] = True
-        page.route('**/absen/api/submit.php', drop_committed_response, times=1)
+        page.route('**/presensi/api/submit.php', drop_committed_response, times=1)
         page.get_by_role('button', name='Kirim Check-in').click()
         expect(page.locator('#action')).to_have_value('check_out', timeout=20000)
         expect(page.locator('#project')).to_have_value(PROJECT_ID)
@@ -441,7 +442,7 @@ def run() -> None:
         qr_canvas = qr_dialog.locator('canvas')
         assert qr_canvas.evaluate('(canvas) => canvas.width === 1024 && canvas.height === 1024')
         assert qr_canvas.evaluate('(canvas) => canvas.toDataURL("image/png").startsWith("data:image/png;base64,")')
-        assert '/absen/presensi/?project_id=' + PROJECT_ID in qr_dialog.inner_text()
+        assert '/presensi/?project_id=' + PROJECT_ID in qr_dialog.inner_text()
         with admin.expect_download() as download_info:
             qr_dialog.get_by_role('button', name='Unduh QR').click()
         assert download_info.value.suggested_filename.endswith('.png')

@@ -24,7 +24,7 @@ from tests.release_test_support import build_release
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ABSEN_RELEASE = ROOT / "artifacts" / "rumahweb-presensi-release" / "absen"
+ABSEN_RELEASE = ROOT / "artifacts" / "rumahweb-presensi-release" / "presensi"
 ADMIN_RELEASE = ROOT / "artifacts" / "rumahweb-admin-release" / "admin"
 PROJECT_A = "11111111-1111-4111-8111-111111111111"
 PROJECT_B = "22222222-2222-4222-8222-222222222222"
@@ -100,13 +100,13 @@ class PresensiIntegrationTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory(prefix="hollawall-presensi-test-")
         self.account_root = Path(self._tmp.name)
         self.web_root = self.account_root / "public_html"
-        shutil.copytree(ABSEN_RELEASE, self.web_root / "absen")
+        shutil.copytree(ABSEN_RELEASE, self.web_root / "presensi")
         shutil.copytree(ADMIN_RELEASE, self.web_root / "admin")
         if os.name == "nt":
             # Windows PHP reports files/directories as 0666/0777 and cannot model these POSIX mode checks.
             # Keep release artifacts unchanged; relax only filesystem mode checks in the disposable test copy.
             for common in (
-                self.web_root / "absen" / "api" / "presensi-common.php",
+                self.web_root / "presensi" / "api" / "presensi-common.php",
                 self.web_root / "admin" / "api" / "presensi-common.php",
             ):
                 source = common.read_text(encoding="utf-8")
@@ -201,7 +201,7 @@ class PresensiIntegrationTests(unittest.TestCase):
                 if process.poll() is not None:
                     self.fail(f"PHP test server exited before readiness (code {process.returncode})")
                 try:
-                    requests.get(origin + "/absen/presensi/", timeout=0.25)
+                    requests.get(origin + "/presensi/", timeout=0.25)
                     break
                 except requests.RequestException:
                     time.sleep(0.05)
@@ -224,7 +224,7 @@ class PresensiIntegrationTests(unittest.TestCase):
         return match.group(1)
 
     def public_bootstrap(self, origin: str, *, name: str = "Pegawai 1", expected_employee_id: str = "pegawai-1"):
-        response = requests.get(origin + "/absen/api/bootstrap.php", timeout=5)
+        response = requests.get(origin + "/presensi/api/bootstrap.php", timeout=5)
         self.assertEqual(response.status_code, 200, response.text)
         anonymous = response.json()
         self.assertFalse(anonymous["authenticated"])
@@ -233,7 +233,7 @@ class PresensiIntegrationTests(unittest.TestCase):
         session_id = response.cookies.get("hollawall_presensi")
         self.assertTrue(session_id)
         login = requests.post(
-            origin + "/absen/api/login.php",
+            origin + "/presensi/api/login.php",
             headers={"Cookie": f"hollawall_presensi={session_id}", "Origin": origin, "Sec-Fetch-Site": "same-origin"},
             data={"csrf": anonymous["csrf"], "name": name},
             allow_redirects=False,
@@ -242,7 +242,7 @@ class PresensiIntegrationTests(unittest.TestCase):
         self.assertEqual(login.status_code, 200, login.text)
         session_id = login.cookies.get("hollawall_presensi") or session_id
         cookie = {"Cookie": f"hollawall_presensi={session_id}"}
-        response = requests.get(origin + "/absen/api/bootstrap.php", headers=cookie, timeout=25)
+        response = requests.get(origin + "/presensi/api/bootstrap.php", headers=cookie, timeout=25)
         self.assertEqual(response.status_code, 200, response.text)
         payload = response.json()
         self.assertTrue(payload["authenticated"])
@@ -254,7 +254,7 @@ class PresensiIntegrationTests(unittest.TestCase):
         observed_at_ms = observed_at_ms or int(time.time() * 1000)
         submission_id = submission_id or f"sub-{secrets.token_hex(16)}"
         response = requests.post(
-            origin + "/absen/api/submit.php",
+            origin + "/presensi/api/submit.php",
             headers={**cookie, "Origin": origin_header or origin, "Sec-Fetch-Site": "same-origin"},
             data={"csrf": csrf, "capture_token": capture_token or self.capture_token, "submission_id": submission_id, "employee_id": "pegawai-1", "project_id": project_id, "destination_type": destination_type or "", "destination_id": destination_id or "", "action": action, "latitude": latitude, "longitude": longitude, "accuracy_m": accuracy, "location_observed_at_ms": observed_at_ms, "selfie_observed_at_ms": observed_at_ms},
             files={"selfie": ("selfie.png", selfie or self.selfie, "image/png")},
@@ -293,7 +293,7 @@ class PresensiIntegrationTests(unittest.TestCase):
             row = change(dict(**stale, action="disable"))[-1]
             self.assertFalse(row["active"])
             change(dict(**stale, action="disable"), 409)
-            status_url = origin + "/absen/api/status.php"
+            status_url = origin + "/presensi/api/status.php"
             self.assertEqual(requests.get(status_url, headers=cookie, timeout=5).status_code, 401)
             row = change(dict(id=row["id"], revision=row["revision"], action="enable"))[-1]
             self.assertTrue(row["active"])
@@ -317,7 +317,7 @@ class PresensiIntegrationTests(unittest.TestCase):
             row = result["employees"][0]
             response = requests.post(url, headers=headers, json=dict(action="disable", id=row["id"], revision=row["revision"]), timeout=5)
             self.assertEqual(response.status_code, 200)
-            self.assertFalse(requests.get(origin + "/absen/api/bootstrap.php", headers=worker, timeout=5).json()["authenticated"])
+            self.assertFalse(requests.get(origin + "/presensi/api/bootstrap.php", headers=worker, timeout=5).json()["authenticated"])
             self.public_bootstrap(origin, name="Pegawai 2", expected_employee_id="pegawai-2")
             store = self.account_root / ".hollawall-presensi" / "employees.json"
             store.write_text("{")
@@ -384,7 +384,7 @@ class PresensiIntegrationTests(unittest.TestCase):
             self.assertEqual(check_in.status_code, 201, check_in.text)
             self.assertEqual(check_in.json()["record"]["destination_name"], "Kantor")
 
-            status = requests.get(origin + "/absen/api/status.php", headers=worker_cookie, timeout=5).json()
+            status = requests.get(origin + "/presensi/api/status.php", headers=worker_cookie, timeout=5).json()
             self.assertEqual(status["next_action"], "check_out")
             self.assertEqual(status["active_destination"]["type"], "office")
 
@@ -464,12 +464,12 @@ class PresensiIntegrationTests(unittest.TestCase):
             self.assertTrue(bootstrap["authenticated"])
             self.catalog_delay_seconds = 5.5
             started = time.monotonic()
-            restored = requests.get(origin + "/absen/api/session.php", headers=cookie, timeout=2)
+            restored = requests.get(origin + "/presensi/api/session.php", headers=cookie, timeout=2)
             elapsed = time.monotonic() - started
             self.assertEqual(restored.status_code, 200, restored.text)
             self.assertTrue(restored.json()["authenticated"])
             self.assertLess(elapsed, 1.0)
-            destinations = requests.get(origin + "/absen/api/destinations.php", headers=cookie, timeout=10)
+            destinations = requests.get(origin + "/presensi/api/destinations.php", headers=cookie, timeout=10)
             self.assertEqual(destinations.status_code, 200, destinations.text)
             self.assertEqual(len(destinations.json()["projects"]), 2)
 
@@ -483,8 +483,8 @@ class PresensiIntegrationTests(unittest.TestCase):
         with self.server() as origin:
             _bootstrap, cookie = self.public_bootstrap(origin)
             initial_requests = self.catalog_request_count
-            first = requests.get(origin + "/absen/api/destinations.php", headers=cookie, timeout=5)
-            second = requests.get(origin + "/absen/api/destinations.php", headers=cookie, timeout=5)
+            first = requests.get(origin + "/presensi/api/destinations.php", headers=cookie, timeout=5)
+            second = requests.get(origin + "/presensi/api/destinations.php", headers=cookie, timeout=5)
             self.assertEqual(first.status_code, 200, first.text)
             self.assertEqual(second.status_code, 200, second.text)
             self.assertEqual(self.catalog_request_count, initial_requests + 1)
@@ -499,7 +499,7 @@ class PresensiIntegrationTests(unittest.TestCase):
 
             # A project removed after the UI cache is created must still be rejected at submit time.
             self.active_projects = [row for row in self.active_projects if row["id"] != PROJECT_A]
-            session = requests.get(origin + "/absen/api/session.php", headers=cookie, timeout=5).json()
+            session = requests.get(origin + "/presensi/api/session.php", headers=cookie, timeout=5).json()
             denied = self.submit(
                 origin, cookie, session["csrf"], capture_token=session["capture_token"],
                 action="check_in", project_id=PROJECT_A,
@@ -521,11 +521,11 @@ class PresensiIntegrationTests(unittest.TestCase):
 
     def test_employee_cookie_persists_for_ninety_days_with_secure_flags(self) -> None:
         with self.server() as origin:
-            response = requests.get(origin + "/absen/api/bootstrap.php", timeout=5)
+            response = requests.get(origin + "/presensi/api/bootstrap.php", timeout=5)
             self.assertEqual(response.status_code, 200, response.text)
             cookie = response.headers.get("Set-Cookie", "")
             self.assertIn("hollawall_presensi=", cookie)
-            self.assertIn("path=/absen/", cookie.lower())
+            self.assertIn("path=/presensi/", cookie.lower())
             self.assertIn("secure", cookie.lower())
             self.assertIn("httponly", cookie.lower())
             self.assertIn("samesite=lax", cookie.lower())
@@ -665,7 +665,7 @@ class PresensiIntegrationTests(unittest.TestCase):
             self.assertEqual(check_in_b_while_a_open.status_code, 409, check_in_b_while_a_open.text)
             self.assertEqual(check_in_b_while_a_open.json()["error"]["code"], "already_checked_in")
 
-            state = requests.get(origin + "/absen/api/status.php", headers=cookie, timeout=5)
+            state = requests.get(origin + "/presensi/api/status.php", headers=cookie, timeout=5)
             self.assertEqual(state.status_code, 200, state.text)
             self.assertEqual(state.json()["next_action"], "check_out")
             self.assertEqual(state.json()["active_project"]["id"], PROJECT_A)
@@ -710,7 +710,7 @@ class PresensiIntegrationTests(unittest.TestCase):
             events_path.write_text(json.dumps(events, indent=2) + "\n", encoding="utf-8")
             events_path.chmod(0o600)
 
-            status = requests.get(origin + "/absen/api/status.php", headers=cookie, timeout=5)
+            status = requests.get(origin + "/presensi/api/status.php", headers=cookie, timeout=5)
             self.assertEqual(status.status_code, 200, status.text)
             self.assertEqual(status.json()["next_action"], "check_out")
             self.assertEqual(status.json()["active_project"]["id"], PROJECT_A)
@@ -752,7 +752,7 @@ class PresensiIntegrationTests(unittest.TestCase):
             self.assertEqual(len(rejected), 1, [response.text for response in responses])
             self.assertEqual(rejected[0].json()["error"]["code"], "already_checked_in")
 
-            state = requests.get(origin + "/absen/api/status.php", headers=first_cookie, timeout=5)
+            state = requests.get(origin + "/presensi/api/status.php", headers=first_cookie, timeout=5)
             self.assertEqual(state.status_code, 200, state.text)
             self.assertEqual(state.json()["next_action"], "check_out")
             self.assertEqual(state.json()["active_project"]["name"], accepted[0].json()["record"]["project_name"])
@@ -775,7 +775,7 @@ class PresensiIntegrationTests(unittest.TestCase):
             self.assertEqual(records.json()["records"][0]["employee_name"], "Pegawai 2")
 
             claim = requests.post(
-                origin + "/absen/api/outbox-claim.php",
+                origin + "/presensi/api/outbox-claim.php",
                 headers={"X-Presensi-Secret": OUTBOX_SECRET},
                 timeout=5,
             )
@@ -793,7 +793,7 @@ class PresensiIntegrationTests(unittest.TestCase):
             self.assertEqual(checked_in.status_code, 201, checked_in.text)
 
             self.active_projects = [row for row in self.active_projects if row["id"] != PROJECT_A]
-            status = requests.get(origin + "/absen/api/status.php?employee_id=pegawai-1", headers=cookie, timeout=5)
+            status = requests.get(origin + "/presensi/api/status.php?employee_id=pegawai-1", headers=cookie, timeout=5)
             self.assertEqual(status.status_code, 200, status.text)
             self.assertEqual(status.json()["active_project"]["id"], "11111111-1111-4111-8111-111111111111")
 
@@ -842,12 +842,12 @@ class PresensiIntegrationTests(unittest.TestCase):
             self.assertEqual(conflict.json()["error"]["code"], "already_checked_in")
 
             own_status = requests.get(
-                origin + f"/absen/api/status.php?employee_id=pegawai-1&submission_id={own_submission}&submission_action=check_in&submission_project=11111111-1111-4111-8111-111111111111",
+                origin + f"/presensi/api/status.php?employee_id=pegawai-1&submission_id={own_submission}&submission_action=check_in&submission_project=11111111-1111-4111-8111-111111111111",
                 headers=cookie,
                 timeout=5,
             )
             other_status = requests.get(
-                origin + f"/absen/api/status.php?employee_id=pegawai-1&submission_id={other_submission}&submission_action=check_in&submission_project=11111111-1111-4111-8111-111111111111",
+                origin + f"/presensi/api/status.php?employee_id=pegawai-1&submission_id={other_submission}&submission_action=check_in&submission_project=11111111-1111-4111-8111-111111111111",
                 headers=cookie,
                 timeout=5,
             )
@@ -871,7 +871,7 @@ class PresensiIntegrationTests(unittest.TestCase):
             self.assertEqual(replay.status_code, 409, replay.text)
             self.assertEqual(replay.json()["error"]["code"], "submission_replayed")
             stolen_status = requests.get(
-                origin + f"/absen/api/status.php?employee_id=pegawai-1&submission_id={other_submission}&submission_action=check_in&submission_project=11111111-1111-4111-8111-111111111111",
+                origin + f"/presensi/api/status.php?employee_id=pegawai-1&submission_id={other_submission}&submission_action=check_in&submission_project=11111111-1111-4111-8111-111111111111",
                 headers=other_cookie,
                 timeout=5,
             )
@@ -906,7 +906,7 @@ class PresensiIntegrationTests(unittest.TestCase):
     def test_auto_started_session_cannot_bypass_admin_and_public_session_remains_continuous(self) -> None:
         with self.server(auto_start=True) as origin:
             payload, cookie = self.public_bootstrap(origin)
-            status = requests.get(origin + "/absen/api/status.php?employee_id=pegawai-1", headers=cookie, timeout=5)
+            status = requests.get(origin + "/presensi/api/status.php?employee_id=pegawai-1", headers=cookie, timeout=5)
             self.assertEqual(status.status_code, 200, status.text)
             submitted = self.submit(
                 origin,
@@ -922,7 +922,7 @@ class PresensiIntegrationTests(unittest.TestCase):
 
     def test_rotating_codes_hit_source_wide_login_limit_and_storage_stays_bounded(self) -> None:
         with self.server() as origin:
-            response = requests.get(origin + "/absen/api/bootstrap.php", timeout=5)
+            response = requests.get(origin + "/presensi/api/bootstrap.php", timeout=5)
             self.assertEqual(response.status_code, 200, response.text)
             csrf = response.json()["csrf"]
             session_id = response.cookies.get("hollawall_presensi")
@@ -934,7 +934,7 @@ class PresensiIntegrationTests(unittest.TestCase):
             statuses = []
             for index in range(30):
                 login = requests.post(
-                    origin + "/absen/api/login.php",
+                    origin + "/presensi/api/login.php",
                     headers=headers,
                     data={"csrf": csrf, "name": f"Nama Tidak Terdaftar {index:03d}"},
                     timeout=5,
@@ -969,7 +969,7 @@ class PresensiIntegrationTests(unittest.TestCase):
         events_path.chmod(0o600)
         with self.server() as origin:
             response = requests.post(
-                origin + "/absen/api/outbox-claim.php",
+                origin + "/presensi/api/outbox-claim.php",
                 headers={"X-Presensi-Secret": "synthetic-outbox-secret-at-least-32-chars"},
                 timeout=5,
             )
@@ -1024,7 +1024,7 @@ class PresensiIntegrationTests(unittest.TestCase):
         events_path.chmod(0o600)
         with self.server() as origin:
             response = requests.post(
-                origin + "/absen/api/outbox-claim.php",
+                origin + "/presensi/api/outbox-claim.php",
                 headers={"X-Presensi-Secret": OUTBOX_SECRET},
                 timeout=5,
             )
@@ -1081,12 +1081,12 @@ class PresensiIntegrationTests(unittest.TestCase):
 
     def test_partial_login_attempt_write_does_not_leave_a_temporary_file(self) -> None:
         with self.server(fault="login_partial_write") as origin:
-            anonymous_response = requests.get(origin + "/absen/api/bootstrap.php", timeout=5)
+            anonymous_response = requests.get(origin + "/presensi/api/bootstrap.php", timeout=5)
             anonymous = anonymous_response.json()
             session_id = anonymous_response.cookies.get("hollawall_presensi")
             self.assertTrue(session_id)
             failed = requests.post(
-                origin + "/absen/api/login.php",
+                origin + "/presensi/api/login.php",
                 headers={"Cookie": f"hollawall_presensi={session_id}", "Origin": origin, "Sec-Fetch-Site": "same-origin"},
                 data={"csrf": anonymous["csrf"], "name": "Pegawai 1"},
                 allow_redirects=False,
@@ -1108,7 +1108,7 @@ class PresensiIntegrationTests(unittest.TestCase):
             orphan.chmod(0o600)
 
             env = {**os.environ, "HOLLAWALL_PRESENSI_CONFIG": str(self.presensi_config)}
-            command = ["php", str(self.web_root / "absen" / "bin" / "purge.php")]
+            command = ["php", str(self.web_root / "presensi" / "bin" / "purge.php")]
             purged = subprocess.run(command, env=env, capture_output=True, text=True, check=True)
             result = json.loads(purged.stdout)
             self.assertEqual(result["removed_orphan_photos"], 1)
@@ -1138,7 +1138,7 @@ class PresensiIntegrationTests(unittest.TestCase):
             events_path.write_text(json.dumps(events, indent=2) + "\n", encoding="utf-8")
             events_path.chmod(0o600)
             env = {**os.environ, "HOLLAWALL_PRESENSI_CONFIG": str(self.presensi_config)}
-            command = ["php", str(self.web_root / "absen" / "bin" / "purge.php")]
+            command = ["php", str(self.web_root / "presensi" / "bin" / "purge.php")]
             pending = subprocess.run(command, env=env, capture_output=True, text=True, check=True)
             self.assertEqual(json.loads(pending.stdout)["removed_photos"], 0)
             for event in events[:2]:
@@ -1180,7 +1180,7 @@ class PresensiIntegrationTests(unittest.TestCase):
         for path in photos.iterdir():
             path.chmod(0o600)
         env = {**os.environ, "HOLLAWALL_PRESENSI_CONFIG": str(self.presensi_config)}
-        command = ["php", str(self.web_root / "absen" / "bin" / "purge.php")]
+        command = ["php", str(self.web_root / "presensi" / "bin" / "purge.php")]
         first = subprocess.run(command, env=env, capture_output=True, text=True, check=True)
         self.assertEqual(json.loads(first.stdout)["removed_photos"], 2)
         saved = json.loads(events_path.read_text(encoding="utf-8"))
@@ -1201,7 +1201,7 @@ class PresensiIntegrationTests(unittest.TestCase):
         blocked = photos / "evt-444444444444444444444444.jpg.purge-cccccccccccc"
         blocked.mkdir()
         env = {**os.environ, "HOLLAWALL_PRESENSI_CONFIG": str(self.presensi_config)}
-        command = ["php", str(self.web_root / "absen" / "bin" / "purge.php")]
+        command = ["php", str(self.web_root / "presensi" / "bin" / "purge.php")]
         result = subprocess.run(command, env=env, capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("purge failed", result.stderr.lower())
@@ -1210,7 +1210,7 @@ class PresensiIntegrationTests(unittest.TestCase):
         self.presensi_config.write_text(config, encoding="utf-8")
         self.presensi_config.chmod(0o600)
         with self.server() as origin:
-            response = requests.get(origin + "/absen/api/bootstrap.php", timeout=5)
+            response = requests.get(origin + "/presensi/api/bootstrap.php", timeout=5)
             self.assertEqual(response.status_code, 503, response.text)
             self.assertEqual(response.json()["error"]["code"], "configuration_invalid")
 
@@ -1219,7 +1219,7 @@ class PresensiIntegrationTests(unittest.TestCase):
             self.skipTest("Windows PHP does not expose POSIX file modes or unprivileged symlink creation.")
         self.presensi_config.chmod(0o644)
         with self.server() as origin:
-            wrong_mode = requests.get(origin + "/absen/api/bootstrap.php", timeout=5)
+            wrong_mode = requests.get(origin + "/presensi/api/bootstrap.php", timeout=5)
             self.assertEqual(wrong_mode.status_code, 503, wrong_mode.text)
             self.assertEqual(wrong_mode.json()["error"]["code"], "configuration_unavailable")
         self.presensi_config.chmod(0o600)
@@ -1227,7 +1227,7 @@ class PresensiIntegrationTests(unittest.TestCase):
         self.presensi_config.rename(real_config)
         self.presensi_config.symlink_to(real_config)
         with self.server() as origin:
-            symlinked = requests.get(origin + "/absen/api/bootstrap.php", timeout=5)
+            symlinked = requests.get(origin + "/presensi/api/bootstrap.php", timeout=5)
             self.assertEqual(symlinked.status_code, 503, symlinked.text)
             self.assertEqual(symlinked.json()["error"]["code"], "configuration_insecure")
 

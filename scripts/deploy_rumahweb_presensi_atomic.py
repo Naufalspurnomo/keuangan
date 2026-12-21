@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Coupled FTPS deployment for Hollawall /admin and /absen releases.
+"""Coupled FTPS deployment for Hollawall /admin, /presensi, and legacy redirect releases.
 
-Both releases are uploaded and byte-verified before either live path changes.
+All releases are uploaded and byte-verified before either live path changes.
 Activation uses directory renames. Any activation/readback failure restores both
 previous live paths in reverse order and preserves activated failed bytes.
 Credentials are accepted only through environment variables and never logged.
@@ -304,10 +304,12 @@ def deploy_pair(
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--admin-release", required=True, type=Path)
-    parser.add_argument("--absen-release", required=True, type=Path)
+    parser.add_argument("--presensi-release", "--absen-release", dest="presensi_release", required=True, type=Path)
+    parser.add_argument("--legacy-release", type=Path)
     parser.add_argument("--tag", required=True)
     parser.add_argument("--admin-remote", default="public_html/admin")
-    parser.add_argument("--absen-remote", default="public_html/absen")
+    parser.add_argument("--presensi-remote", "--absen-remote", dest="presensi_remote", default="public_html/presensi")
+    parser.add_argument("--legacy-remote", default="public_html/absen")
     parser.add_argument(
         "--admin-only",
         action="store_true",
@@ -330,7 +332,9 @@ def main() -> int:
 
     specs = [ReleaseSpec("admin", args.admin_release, args.admin_remote)]
     if not args.admin_only:
-        specs.append(ReleaseSpec("absen", args.absen_release, args.absen_remote))
+        specs.append(ReleaseSpec("presensi", args.presensi_release, args.presensi_remote))
+        if args.legacy_release is not None:
+            specs.append(ReleaseSpec("legacy", args.legacy_release, args.legacy_remote))
     ftp = connect(cast(str, host), cast(str, user), cast(str, password), args.port)
     try:
         if args.probe_only:

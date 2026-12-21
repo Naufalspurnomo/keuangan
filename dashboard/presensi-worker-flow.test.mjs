@@ -61,7 +61,7 @@ describe('worker attendance page state sync', () => {
 
   function startPage(fetchMock) {
     dom = new JSDOM(`<!doctype html><html lang="id"><body>${body}</body></html>`, {
-      url: 'http://localhost/absen/presensi/',
+      url: 'http://localhost/presensi/',
       runScripts: 'outside-only',
     })
     Object.defineProperty(dom.window.document, 'hidden', { configurable: true, value: false })

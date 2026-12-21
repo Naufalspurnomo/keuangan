@@ -20,7 +20,7 @@ type PeriodFilter = 'today' | 'all' | 'range'
 
 const PAGE_SIZE = 50
 
-export default function PresensiWorkspace({ localProjects }: { localProjects?: readonly LocalDestination[] }) {
+export default function PresensiWorkspace({ localProjects, csrfToken = '' }: { localProjects?: readonly LocalDestination[]; csrfToken?: string }) {
   const [employees, setEmployees] = useState(() => window.location.hash === '#presensi?view=karyawan')
   const [historyTarget, setHistoryTarget] = useState<{ id: string; name: string } | null>(null)
   if (import.meta.env.DEV && !localProjects) return <AttendanceFeed />
@@ -33,7 +33,7 @@ export default function PresensiWorkspace({ localProjects }: { localProjects?: r
       <button aria-pressed={!employees} onClick={() => selectView(false)}>Presensi harian</button>
       <button aria-pressed={employees} onClick={() => selectView(true)}>Karyawan</button>
     </nav>
-    <div hidden={employees}><AttendanceFeed localProjects={localProjects} historyTarget={historyTarget} /></div>
+    <div hidden={employees}><AttendanceFeed localProjects={localProjects} historyTarget={historyTarget} csrfToken={csrfToken} /></div>
     {employees && (import.meta.env.DEV && localProjects ? <EmployeePreview /> : <EmployeeDirectory onShowHistory={(id, name) => {
       setHistoryTarget({ id, name })
       selectView(false)
@@ -41,7 +41,7 @@ export default function PresensiWorkspace({ localProjects }: { localProjects?: r
   </>
 }
 
-function AttendanceFeed({ localProjects, historyTarget }: { localProjects?: readonly LocalDestination[]; historyTarget?: { id: string; name: string } | null }) {
+function AttendanceFeed({ localProjects, historyTarget, csrfToken = '' }: { localProjects?: readonly LocalDestination[]; historyTarget?: { id: string; name: string } | null; csrfToken?: string }) {
   const [destination, setDestination] = useState<DestinationFilter>('all')
   const [period, setPeriod] = useState<PeriodFilter>('today')
   const [fromDate, setFromDate] = useState('')
@@ -62,6 +62,8 @@ function AttendanceFeed({ localProjects, historyTarget }: { localProjects?: read
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState(false)
   const [view, setView] = useState('all')
+  const [deleteBusy, setDeleteBusy] = useState('')
+  const [deleteError, setDeleteError] = useState('')
   const panel = useRef<HTMLElement>(null)
   const controllerRef = useRef<AbortController | null>(null)
 
@@ -156,6 +158,24 @@ function AttendanceFeed({ localProjects, historyTarget }: { localProjects?: read
     }
   }, [destination, period, settledSearch, localProjects, fromDate, toDate, employeeFilter, destinationFilter])
 
+  const deletePresensi = useCallback(async (record: PresensiRecord) => {
+    if (!csrfToken || !window.confirm(`Hapus sesi presensi ${record.employee_name} secara permanen?`)) return
+    setDeleteBusy(record.id)
+    setDeleteError('')
+    try {
+      const response = await fetch('/admin/api/presensi-delete.php', {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+        body: JSON.stringify({ pair_id: record.id }),
+      })
+      const payload = await response.json() as { pair_id?: string; error?: { message?: string } }
+      if (!response.ok || payload.pair_id !== record.id) throw new Error(payload.error?.message || 'Sesi belum dapat dihapus.')
+      await loadRecords()
+    } catch (reason) {
+      setDeleteError(reason instanceof Error ? reason.message : 'Sesi belum dapat dihapus.')
+    } finally { setDeleteBusy('') }
+  }, [csrfToken, loadRecords])
+
   useEffect(() => {
     void loadRecords()
     return () => controllerRef.current?.abort()
@@ -225,6 +245,7 @@ function AttendanceFeed({ localProjects, historyTarget }: { localProjects?: read
       <span>Periksa koneksi dan akses admin, lalu coba lagi.</span>
       <button type="button" className="secondary-button" onClick={retry} disabled={loading}>Coba lagi</button>
     </div>}
+    {deleteError && <p className="form-error" role="alert">{deleteError}</p>}
     {!loading && !error && <section className="attendance-totals" aria-label="Ringkasan presensi">
       <article><small>Total presensi</small><strong>{summary.total}</strong></article>
       <article><small>Sedang bekerja</small><strong className="positive">{summary.active}</strong></article>
@@ -268,7 +289,7 @@ function AttendanceFeed({ localProjects, historyTarget }: { localProjects?: read
     />
     {loading && !records.length ? <div className="project-detail-empty" role="status" aria-live="polite"><strong>Memuat data presensi…</strong><span>Mengambil bukti terbaru dari server.</span></div>
       : records.length ? <>
-        <PresensiRecords records={records} total={summary.total} view={view} setView={setView} />
+        <PresensiRecords records={records} total={summary.total} view={view} setView={setView} onDelete={csrfToken ? (record) => { if (deleteBusy !== record.id) void deletePresensi(record) } : undefined} />
         {nextOffset !== null && <div className="presensi-load-more"><button type="button" className="secondary-button" onClick={() => { void loadRecords(nextOffset, true) }} disabled={loadingMore}>{loadingMore ? 'Memuat…' : `Muat berikutnya · ${Math.max(0, summary.total - records.length)} tersisa`}</button></div>}
       </>
       : !error && <div className="project-detail-empty"><strong>{search.trim() ? 'Tidak ada presensi yang cocok dengan pencarian.' : 'Belum ada presensi untuk filter ini.'}</strong><span>{search.trim() ? 'Coba nama pegawai atau tujuan lain.' : 'Ubah periode atau tujuan untuk melihat riwayat lainnya.'}</span>{search.trim() && <button type="button" className="secondary-button" onClick={() => setSearch('')}>Hapus pencarian</button>}</div>}

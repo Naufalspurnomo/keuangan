@@ -226,7 +226,7 @@ export default function ProjectPresensiPanel({ project, local = false }: { proje
         : period === 'today'
           ? <div className="project-detail-empty"><strong>Belum ada presensi hari ini untuk {project.name}</strong><span>Riwayat Project tetap tersedia untuk diperiksa.</span><button type="button" className="secondary-button" onClick={() => setPeriod('all')}>Lihat semua riwayat</button></div>
           : <div className="project-detail-empty"><strong>Tidak ada presensi pada rentang ini.</strong><span>Ubah tanggal atau tampilkan semua riwayat.</span><button type="button" className="secondary-button" onClick={() => setPeriod('all')}>Lihat semua riwayat</button></div>
-      : <div className="project-detail-empty"><strong>Belum ada presensi untuk {project.name}</strong><span>Check-in pegawai akan muncul di sini.</span><a className="secondary-button" href="/absen/presensi/" target="_blank" rel="noreferrer">Buka halaman presensi pegawai</a></div>}
+      : <div className="project-detail-empty"><strong>Belum ada presensi untuk {project.name}</strong><span>Check-in pegawai akan muncul di sini.</span><a className="secondary-button" href="/presensi/" target="_blank" rel="noreferrer">Buka halaman presensi pegawai</a></div>}
   </div>
 }
 
@@ -248,11 +248,12 @@ function reviewReason(record: PresensiRecord, failed: ReadonlySet<string>) {
   return ''
 }
 
-export function PresensiRecords({ records, total = records.length, view, setView }: {
+export function PresensiRecords({ records, total = records.length, view, setView, onDelete }: {
   records: PresensiRecord[]
   total?: number
   view: string
   setView: (key: string) => void
+  onDelete?: (record: PresensiRecord) => void
 }) {
   const [failedPhotos, setFailedPhotos] = useState<Set<string>>(() => new Set())
   const visible = records.filter(record => view === 'all' || (view === 'review' ? reviewReason(record, failedPhotos) : record.status === view))
@@ -292,6 +293,7 @@ export function PresensiRecords({ records, total = records.length, view, setView
           <span className="book-status">{record.status === 'active' ? 'Belum pulang' : 'Selesai'}{issue && <small>{issue}</small>}</span>
           <span className="book-toggle"><span>Lihat</span><span>Tutup</span><ChevronDown size={15} aria-hidden="true" /></span>
         </summary>
+        {onDelete && <div className="book-session-actions"><button type="button" className="danger-button" onClick={() => onDelete(record)}>Hapus sesi tes</button></div>}
         <div className="book-context">{durationLabel(record.duration_minutes)} · WIB</div>
         <div className="presensi-evidence-grid">
           <EvidenceCard label="Check-in" employee={record.employee_name} evidence={record.check_in} />

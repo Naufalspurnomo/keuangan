@@ -76,9 +76,9 @@ def test_trigger_rejects_request_body(monkeypatch):
     assert response.status_code == 413
 
 
-def test_trigger_runs_exactly_one_item(monkeypatch):
+def test_trigger_drains_a_bounded_queue_to_prevent_one_step_lag(monkeypatch):
     monkeypatch.setenv("PRESENSI_OUTBOX_SHARED_SECRET", SECRET)
-    summary = {"fatal_error": "", "claimed": 1, "sent": 1}
+    summary = {"fatal_error": "", "claimed": 2, "sent": 2}
     with patch("presensi_delivery_api.WorkerConfig.from_env", return_value=object()), patch(
         "presensi_delivery_api.PresensiDeliveryWorker"
     ) as worker:
@@ -87,7 +87,7 @@ def test_trigger_runs_exactly_one_item(monkeypatch):
             "/internal/presensi/deliver", headers={"X-Presensi-Secret": SECRET}
         )
     assert response.status_code == 200
-    worker.return_value.run.assert_called_once_with(max_items=1)
+    worker.return_value.run.assert_called_once_with(max_items=20)
     assert response.get_json()["summary"] == summary
 
 

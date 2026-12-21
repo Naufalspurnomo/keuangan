@@ -77,7 +77,7 @@ jobs:
           DEPLOY_SCOPE: ${{ inputs.deploy_scope || 'pair' }}
         run: |
           set -euo pipefail
-          paths=(admin absen)
+          paths=(admin presensi)
           if [ "$DEPLOY_SCOPE" = admin ]; then paths=(admin); fi
           current=true
           for path in "${paths[@]}"; do
@@ -181,9 +181,11 @@ jobs:
           set -euo pipefail
           deploy_args=(
             --admin-release artifacts/rumahweb-admin-release/admin
-            --absen-release artifacts/rumahweb-presensi-release/absen
+            --presensi-release artifacts/rumahweb-presensi-release/presensi
+            --legacy-release artifacts/rumahweb-presensi-release/legacy
             --admin-remote public_html/admin
-            --absen-remote public_html/absen
+            --presensi-remote public_html/presensi
+            --legacy-remote public_html/absen
             --tag "${RELEASE_SHA:0:12}"
             --evidence /tmp/rumahweb-deploy.json
           )
@@ -193,7 +195,7 @@ jobs:
           import json, os
           evidence = json.load(open('/tmp/rumahweb-deploy.json'))
           assert evidence['success'] is True, evidence
-          releases = ('admin',) if os.environ.get('DEPLOY_SCOPE') == 'admin' else ('admin', 'absen')
+          releases = ('admin',) if os.environ.get('DEPLOY_SCOPE') == 'admin' else ('admin', 'presensi', 'legacy')
           for release in releases:
               item = evidence['releases'][release]
               assert item['staged_readback']['ok'] is True, item
@@ -286,7 +288,7 @@ jobs:
           DEPLOY_SCOPE: ${{ inputs.deploy_scope || 'pair' }}
         run: |
           set -euo pipefail
-          paths=(admin absen)
+          paths=(admin presensi)
           if [ "$DEPLOY_SCOPE" = admin ]; then paths=(admin); fi
           for path in "${paths[@]}"; do
             for attempt in {1..18}; do
@@ -327,6 +329,6 @@ jobs:
             /tmp/rumahweb-deploy.json
             /tmp/rumahweb-finance-config.json
             /tmp/admin-release.json
-            /tmp/absen-release.json
+            /tmp/presensi-release.json
           if-no-files-found: warn
           retention-days: 30

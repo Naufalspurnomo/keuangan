@@ -38,7 +38,7 @@ jobs:
             --attempts 5 \
             --delay-seconds 3
           python scripts/check_public_surface.py \
-            --url "$SITE_ORIGIN/absen/presensi/" \
+            --url "$SITE_ORIGIN/presensi/" \
             --marker 'Hollawall|Presensi' \
             --output /tmp/presensi.html \
             --attempts 5 \

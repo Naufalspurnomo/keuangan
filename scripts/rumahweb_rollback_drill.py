@@ -68,7 +68,7 @@ def main() -> int:
     timestamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     before_public = {
         "admin": public_digest("https://hollawall.com/admin/release-manifest.json"),
-        "absen": public_digest("https://hollawall.com/absen/release-manifest.json"),
+        "presensi": public_digest("https://hollawall.com/presensi/release-manifest.json"),
     }
     result: dict[str, Any] = {
         "isolated_root": root,
@@ -117,7 +117,7 @@ def main() -> int:
         )
         after_public = {
             "admin": public_digest("https://hollawall.com/admin/release-manifest.json"),
-            "absen": public_digest("https://hollawall.com/absen/release-manifest.json"),
+            "presensi": public_digest("https://hollawall.com/presensi/release-manifest.json"),
         }
         result["production_unchanged"] = before_public == after_public
     finally:

@@ -790,7 +790,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
     ? <OverviewWorkspace onProject={openProjectDetail} workspace={finance.workspace} readOnly={readOnly} onOpenProjects={() => navigate('projects')} onAddProject={!readOnly ? () => setModal({ kind: 'project' }) : projectCapabilities.projectWrites ? () => setProjectModal('create') : undefined} onOpenOffice={() => navigate('office')} onOpenReviews={inboxReviewApi ? () => navigate('inbox-reviews') : undefined} />
     : active === 'cashflow' ? <CashflowWorkspacePage workspace={finance.workspace} onOpenProject={openProjectByName} />
       : active === 'wallets' ? <WalletWorkspacePage workspace={finance.workspace} onOpenProject={openProjectByName} />
-        : active === 'presensi' ? <PresensiWorkspace localProjects={readOnly ? undefined : finance.workspace.projects} />
+        : active === 'presensi' ? <PresensiWorkspace localProjects={readOnly ? undefined : finance.workspace.projects} csrfToken={liveWriteSession?.csrfToken ?? ''} />
         : active === 'projects' && productionProject && projectApi ? <ProjectDetailWorkspace
             project={productionProject}
             localReferralName={productionProject.referral_name}
