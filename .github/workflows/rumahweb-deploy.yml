@@ -70,16 +70,60 @@ jobs:
           fi
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
 
+      - name: Detect exact release already live
+        id: live_state
+        env:
+          RELEASE_SHA: ${{ steps.revision.outputs.sha }}
+          DEPLOY_SCOPE: ${{ inputs.deploy_scope || 'pair' }}
+        run: |
+          set -euo pipefail
+          paths=(admin absen)
+          if [ "$DEPLOY_SCOPE" = admin ]; then paths=(admin); fi
+          current=true
+          for path in "${paths[@]}"; do
+            output="/tmp/${path}-current-release.json"
+            if ! curl --fail --silent --show-error --location --max-time 30 \
+              --proto '=https' --tlsv1.2 \
+              -H 'Cache-Control: no-cache' \
+              "https://hollawall.com/${path}/release-manifest.json?sha=${RELEASE_SHA}&idempotency=1" \
+              -o "$output"; then
+              current=false
+              continue
+            fi
+            if ! python3 - "$RELEASE_SHA" "$output" <<'PY'
+          import json, pathlib, sys
+          expected, path = sys.argv[1:]
+          try:
+              payload = json.loads(pathlib.Path(path).read_text())
+          except Exception:
+              raise SystemExit(1)
+          observed = payload.get('artifact_revision') or payload.get('implementation_head_sha') or payload.get('release_sha')
+          raise SystemExit(0 if observed == expected else 1)
+          PY
+            then
+              current=false
+            fi
+          done
+          printf 'current=%s\n' "$current" >> "$GITHUB_OUTPUT"
+          printf 'exact_release_already_live=%s\n' "$current"
+
+      - name: Reuse exact release already live
+        if: ${{ steps.live_state.outputs.current == 'true' }}
+        run: printf 'deployment_mutation=skipped_exact_release_already_live\n'
+
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        if: ${{ steps.live_state.outputs.current != 'true' }}
         with:
           python-version: "3.11"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: ${{ steps.live_state.outputs.current != 'true' }}
         with:
           node-version: "22.22.2"
           cache: npm
           cache-dependency-path: dashboard/package-lock.json
 
       - name: Build immutable release pair
+        if: ${{ steps.live_state.outputs.current != 'true' }}
         env:
           RELEASE_SHA: ${{ steps.revision.outputs.sha }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -126,7 +170,7 @@ jobs:
             --artifact-revision "$RELEASE_SHA"
 
       - name: Require compatible backend before publishing frontend
-        if: ${{ success() }}
+        if: ${{ steps.live_state.outputs.current != 'true' }}
         env:
           RELEASE_SHA: ${{ steps.revision.outputs.sha }}
           RW_FTP_HOST: ${{ secrets.RUMAHWEB_FTP_HOST }}
@@ -140,6 +184,7 @@ jobs:
           python scripts/configure_rumahweb_admin_finance.py --preflight-only
 
       - name: Atomically deploy verified release pair
+        if: ${{ steps.live_state.outputs.current != 'true' }}
         env:
           RW_FTP_HOST: ${{ secrets.RUMAHWEB_FTP_HOST }}
           RW_FTP_USER: ${{ secrets.RUMAHWEB_FTP_USER }}
@@ -170,7 +215,7 @@ jobs:
           PY
 
       - name: Synchronize private finance routing
-        if: ${{ success() }}
+        if: ${{ steps.live_state.outputs.current != 'true' }}
         env:
           RELEASE_SHA: ${{ steps.revision.outputs.sha }}
           RW_FTP_HOST: ${{ secrets.RUMAHWEB_FTP_HOST }}

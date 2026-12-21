@@ -53,6 +53,19 @@ def test_rumahweb_deploy_uses_scoped_secrets_and_atomic_readback():
     assert "OTP" not in text
 
 
+def test_rumahweb_deploy_is_idempotent_when_exact_pair_is_already_live():
+    text = WORKFLOW.read_text(encoding="utf-8")
+
+    assert "Detect exact release already live" in text
+    assert "id: live_state" in text
+    assert "current=true" in text
+    assert "steps.live_state.outputs.current != 'true'" in text
+    assert "steps.live_state.outputs.current == 'true'" in text
+    assert "release-manifest.json?sha=${RELEASE_SHA}" in text
+    assert "Verify live authenticated snapshot proxy" in text
+    assert "Verify public release identity" in text
+
+
 def test_deployer_supports_non_mutating_credential_probe():
     text = DEPLOYER.read_text(encoding="utf-8")
 
