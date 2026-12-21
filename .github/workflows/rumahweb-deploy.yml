@@ -82,7 +82,7 @@ jobs:
           current=true
           for path in "${paths[@]}"; do
             if ! python3 scripts/check_release_manifest.py \
-              --url "https://hollawall.com/${path}/release-manifest.json?sha=${RELEASE_SHA}&idempotency=1" \
+              --url "https://hollawall.com/${path}/release-manifest.json" \
               --expected-revision "$RELEASE_SHA" \
               --output "/tmp/${path}-current-release.json" \
               --attempts 5 \

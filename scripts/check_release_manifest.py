@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 
-from check_public_surface import cache_busted, fetch
+from check_public_surface import fetch
 
 REVISION_KEYS = ("artifact_revision", "implementation_head_sha", "release_sha")
 
@@ -32,7 +32,7 @@ def check(
         observed = ""
         error = ""
         try:
-            status, content_type, body = fetch(cache_busted(url, attempt), timeout_seconds)
+            status, content_type, body = fetch(url, timeout_seconds)
             payload = json.loads(body)
             if not isinstance(payload, dict):
                 raise ValueError("manifest root must be an object")

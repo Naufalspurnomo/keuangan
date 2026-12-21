@@ -61,7 +61,9 @@ def test_rumahweb_deploy_is_idempotent_when_exact_pair_is_already_live():
     assert "current=true" in text
     assert "steps.live_state.outputs.current != 'true'" in text
     assert "steps.live_state.outputs.current == 'true'" in text
-    assert "release-manifest.json?sha=${RELEASE_SHA}" in text
+    detector = text.split("- name: Detect exact release already live", 1)[1].split("- name: Reuse exact release already live", 1)[0]
+    assert 'https://hollawall.com/${path}/release-manifest.json"' in detector
+    assert "?sha=${RELEASE_SHA}" not in detector
     assert "Verify live authenticated snapshot proxy" in text
     assert "Verify public release identity" in text
 

@@ -110,6 +110,14 @@ def run_manifest_checker(responses: list[bytes], tmp_path: Path, expected: str) 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             nonlocal calls
+            if "_smoke=" in self.path:
+                body = b"<html>generic fallback</html>"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             body = responses[min(calls, len(responses) - 1)]
             calls += 1
             self.send_response(200)
