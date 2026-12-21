@@ -248,12 +248,13 @@ function reviewReason(record: PresensiRecord, failed: ReadonlySet<string>) {
   return ''
 }
 
-export function PresensiRecords({ records, total = records.length, view, setView, onDelete }: {
+export function PresensiRecords({ records, total = records.length, view, setView, onDelete, deleteBusyId = '' }: {
   records: PresensiRecord[]
   total?: number
   view: string
   setView: (key: string) => void
   onDelete?: (record: PresensiRecord) => void
+  deleteBusyId?: string
 }) {
   const [failedPhotos, setFailedPhotos] = useState<Set<string>>(() => new Set())
   const visible = records.filter(record => view === 'all' || (view === 'review' ? reviewReason(record, failedPhotos) : record.status === view))
@@ -293,7 +294,7 @@ export function PresensiRecords({ records, total = records.length, view, setView
           <span className="book-status">{record.status === 'active' ? 'Belum pulang' : 'Selesai'}{issue && <small>{issue}</small>}</span>
           <span className="book-toggle"><span>Lihat</span><span>Tutup</span><ChevronDown size={15} aria-hidden="true" /></span>
         </summary>
-        {onDelete && <div className="book-session-actions"><button type="button" className="danger-button" onClick={() => onDelete(record)}>Hapus sesi tes</button></div>}
+        {onDelete && <div className="book-session-actions"><button type="button" className="danger-button" onClick={() => onDelete(record)} disabled={deleteBusyId === record.id} aria-busy={deleteBusyId === record.id}>{deleteBusyId === record.id ? 'Menghapus…' : 'Hapus sesi'}</button></div>}
         <div className="book-context">{durationLabel(record.duration_minutes)} · WIB</div>
         <div className="presensi-evidence-grid">
           <EvidenceCard label="Check-in" employee={record.employee_name} evidence={record.check_in} />

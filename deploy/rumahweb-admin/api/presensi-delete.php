@@ -30,9 +30,12 @@ $lock = presensi_lock($paths);
 $deletedEvents = [];
 $deletedPhotos = [];
 $sentEvents = [];
+$error = null;
 try {
     $events = presensi_read_events($paths);
     $remaining = [];
+    $targetPhotos = [];
+    $targetPhotoPaths = [];
     foreach ($events as $event) {
         if (!is_array($event) || !hash_equals((string) ($event['pair_id'] ?? ''), $pairId)) {
             $remaining[] = $event;
@@ -47,20 +50,101 @@ try {
             $sentEvents[] = $eventId;
         }
         $photoName = (string) ($event['photo_name'] ?? '');
-        if (preg_match('/^evt-[a-f0-9]{24}\.(jpg|png|webp)$/D', $photoName)) {
-            $photoPath = $paths['photos'] . '/' . $photoName;
-            $realPhoto = realpath($photoPath);
-            if ($realPhoto !== false && dirname($realPhoto) === $paths['photos'] && is_file($realPhoto)) {
-                if (@unlink($realPhoto)) $deletedPhotos[] = $photoName;
+        if ($photoName === '') {
+            continue;
+        }
+        if (!preg_match('/^evt-[a-f0-9]{24}\.(jpg|png|webp)$/D', $photoName)) {
+            throw new PresensiStorageException(503, 'photo_delete_failed', 'Bukti presensi tidak dapat dihapus dengan aman.');
+        }
+        $photoPath = $paths['photos'] . '/' . $photoName;
+        $realPhoto = realpath($photoPath);
+        if ($realPhoto === false) {
+            continue;
+        }
+        if (dirname($realPhoto) !== $paths['photos'] || !is_file($realPhoto)) {
+            throw new PresensiStorageException(503, 'photo_delete_failed', 'Bukti presensi tidak dapat dihapus dengan aman.');
+        }
+        if (isset($targetPhotoPaths[$realPhoto])) {
+            throw new PresensiStorageException(503, 'photo_delete_failed', 'Bukti presensi tidak dapat dihapus dengan aman.');
+        }
+        $photoBytes = file_get_contents($realPhoto);
+        if ($photoBytes === false) {
+            throw new PresensiStorageException(503, 'photo_delete_failed', 'Bukti presensi tidak dapat dihapus dengan aman.');
+        }
+        $targetPhotoPaths[$realPhoto] = true;
+        $targetPhotos[] = ['path' => $realPhoto, 'name' => $photoName, 'bytes' => $photoBytes];
+    }
+
+    if (!$deletedEvents) {
+        $error = [404, 'presensi_not_found', 'Sesi presensi tidak ditemukan.'];
+    } else {
+        try {
+            // Remove photos first. If any removal fails, restore the earlier removals and keep events intact.
+            foreach ($targetPhotos as $photo) {
+                if (!@unlink($photo['path'])) {
+                    throw new PresensiStorageException(503, 'photo_delete_failed', 'Bukti presensi tidak dapat dihapus dengan aman.');
+                }
+                $deletedPhotos[] = $photo['name'];
+            }
+            presensi_write_events($paths, $remaining);
+            $readback = presensi_read_events($paths);
+            foreach ($readback as $event) {
+                if (is_array($event) && hash_equals((string) ($event['pair_id'] ?? ''), $pairId)) {
+                    throw new PresensiStorageException(503, 'delete_readback_failed', 'Penghapusan presensi belum dapat diverifikasi.');
+                }
+            }
+            foreach ($targetPhotos as $photo) {
+                if (is_file($photo['path'])) {
+                    throw new PresensiStorageException(503, 'photo_delete_failed', 'Bukti presensi belum terhapus.');
+                }
+            }
+        } catch (Throwable $failure) {
+            $rollbackErrors = [];
+            try {
+                presensi_write_events($paths, $events);
+            } catch (Throwable $rollbackFailure) {
+                $rollbackErrors[] = 'events';
+            }
+            foreach ($targetPhotos as $photo) {
+                if (is_file($photo['path'])) {
+                    continue;
+                }
+                $temporaryPhoto = $photo['path'] . '.restore-' . bin2hex(random_bytes(8));
+                try {
+                    $written = @file_put_contents($temporaryPhoto, $photo['bytes'], LOCK_EX);
+                    if (!is_int($written) || $written !== strlen($photo['bytes']) || !@rename($temporaryPhoto, $photo['path'])) {
+                        throw new RuntimeException('photo_restore_failed');
+                    }
+                    chmod($photo['path'], 0600);
+                    if (!is_file($photo['path']) || hash_file('sha256', $photo['path']) !== hash('sha256', $photo['bytes'])) {
+                        throw new RuntimeException('photo_restore_readback_failed');
+                    }
+                } catch (Throwable $rollbackFailure) {
+                    if (is_file($temporaryPhoto)) @unlink($temporaryPhoto);
+                    $rollbackErrors[] = 'photo';
+                }
+            }
+            if ($rollbackErrors) {
+                $error = [503, 'delete_rollback_failed', 'Penghapusan presensi gagal dan perlu pemeriksaan.'];
+            } elseif ($failure instanceof PresensiStorageException) {
+                $error = [$failure->httpStatus, $failure->publicCode, $failure->publicMessage];
+            } else {
+                $error = [503, 'delete_failed', 'Presensi belum dapat dihapus.'];
             }
         }
     }
-    if (!$deletedEvents) {
-        presensi_error(404, 'presensi_not_found', 'Sesi presensi tidak ditemukan.');
+} catch (Throwable $failure) {
+    if ($failure instanceof PresensiStorageException) {
+        $error = [$failure->httpStatus, $failure->publicCode, $failure->publicMessage];
+    } else {
+        $error = [503, 'delete_failed', 'Presensi belum dapat dihapus.'];
     }
-    presensi_write_events($paths, $remaining);
 } finally {
     presensi_unlock($lock);
+}
+
+if ($error !== null) {
+    presensi_error($error[0], $error[1], $error[2]);
 }
 
 presensi_json_response(200, [

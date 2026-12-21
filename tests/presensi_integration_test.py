@@ -442,6 +442,51 @@ class PresensiIntegrationTests(unittest.TestCase):
             self.assertEqual(len(project_feed.json()["records"]), 1)
             self.assertEqual(project_feed.json()["records"][0]["destination_type"], "project")
 
+            # Authoritative delete: one pair and its photos disappear; the other pair remains.
+            csrf_response = requests.get(origin + "/admin/api/presensi-employees.php", headers=admin_cookie, timeout=5)
+            self.assertEqual(csrf_response.status_code, 200, csrf_response.text)
+            csrf = csrf_response.json()["csrf"]
+            pair_to_delete = office_record["id"]
+            delete_headers = {**admin_cookie, "Origin": origin, "Sec-Fetch-Site": "same-origin", "X-CSRF-Token": csrf}
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                deletes = list(executor.map(
+                    lambda _: requests.post(
+                        origin + "/admin/api/presensi-delete.php",
+                        headers=delete_headers,
+                        json={"pair_id": pair_to_delete},
+                        timeout=10,
+                    ),
+                    range(2),
+                ))
+            statuses = sorted(response.status_code for response in deletes)
+            self.assertEqual(statuses, [200, 404])
+            successful_delete = next(response for response in deletes if response.status_code == 200)
+            self.assertEqual(successful_delete.json()["pair_id"], pair_to_delete)
+            self.assertGreaterEqual(len(successful_delete.json()["deleted_event_ids"]), 2)
+            self.assertGreaterEqual(len(successful_delete.json()["deleted_photo_names"]), 2)
+            self.assertEqual(successful_delete.json()["sent_event_ids"], [])
+            self.assertEqual(successful_delete.json()["delivery_cancelled"], 2)
+            wrong_id = requests.post(
+                origin + "/admin/api/presensi-delete.php",
+                headers=delete_headers,
+                json={"pair_id": "prs-ffffffffffffffffffffffff"},
+                timeout=5,
+            )
+            self.assertEqual(wrong_id.status_code, 404, wrong_id.text)
+            after_delete = requests.get(
+                origin + "/admin/api/presensi-all.php",
+                headers=admin_cookie,
+                params={"period": "all"},
+                timeout=5,
+            )
+            self.assertEqual(after_delete.status_code, 200, after_delete.text)
+            self.assertEqual(after_delete.json()["summary"]["total"], 1)
+            self.assertEqual(after_delete.json()["records"][0]["id"], project_feed.json()["records"][0]["id"])
+            events = json.loads((self.account_root / ".hollawall-presensi" / "events.json").read_text())
+            self.assertFalse(any(event.get("pair_id") == pair_to_delete for event in events))
+            for photo_name in successful_delete.json()["deleted_photo_names"]:
+                self.assertFalse((self.account_root / ".hollawall-presensi" / "photos" / photo_name).exists())
+
     def admin_login(self, origin: str) -> dict[str, str]:
         first = requests.get(origin + "/admin/", timeout=5)
         prelogin = first.cookies.get("hollawall_admin")

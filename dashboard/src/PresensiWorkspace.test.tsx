@@ -143,4 +143,44 @@ describe('global presensi workspace', () => {
       expect.objectContaining({ credentials: 'same-origin', cache: 'no-store' }),
     )
   })
+
+  it('deletes a session through the authoritative endpoint and disables the action while pending', async () => {
+    const deleteResponse = deferred<Response>()
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (String(url).includes('presensi-delete.php')) return deleteResponse.promise
+      return {
+        ok: true,
+        json: async () => ({
+          version: 'presensi.admin.feed.v1', records, summary: { total: 2, active: 1, completed: 1 },
+          pagination: { limit: 50, offset: 0, next_offset: null },
+        }),
+      }
+    })
+    render(<PresensiWorkspace csrfToken="csrf-token-123456789" />)
+    expect(await screen.findByText('Anton')).toBeTruthy()
+    const deleteButton = screen.getAllByRole('button', { name: 'Hapus sesi' })[0]
+
+    fireEvent.click(deleteButton)
+    expect(fetchMock).toHaveBeenCalledWith('/admin/api/presensi-delete.php', expect.objectContaining({
+      method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: expect.objectContaining({ 'X-CSRF-Token': 'csrf-token-123456789', 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ pair_id: 'prs-office' }),
+    }))
+    expect(screen.getByRole('button', { name: 'Menghapus…' })).toBeDisabled()
+
+    deleteResponse.resolve({ ok: true, json: async () => ({ pair_id: 'prs-office' }) } as Response)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Hapus sesi' })).toBeTruthy())
+    expect(vi.mocked(window.confirm)).toHaveBeenCalledWith('Hapus sesi presensi Anton secara permanen?')
+  })
 })
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise
+    reject = rejectPromise
+  })
+  return { promise, resolve, reject }
+}

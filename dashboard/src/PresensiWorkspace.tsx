@@ -23,7 +23,7 @@ const PAGE_SIZE = 50
 export default function PresensiWorkspace({ localProjects, csrfToken = '' }: { localProjects?: readonly LocalDestination[]; csrfToken?: string }) {
   const [employees, setEmployees] = useState(() => window.location.hash === '#presensi?view=karyawan')
   const [historyTarget, setHistoryTarget] = useState<{ id: string; name: string } | null>(null)
-  if (import.meta.env.DEV && !localProjects) return <AttendanceFeed />
+  if (import.meta.env.DEV && !localProjects) return <AttendanceFeed csrfToken={csrfToken} />
   const selectView = (showEmployees: boolean) => {
     setEmployees(showEmployees)
     window.history.replaceState(window.history.state, '', showEmployees ? '#presensi?view=karyawan' : '#presensi')
@@ -289,7 +289,7 @@ function AttendanceFeed({ localProjects, historyTarget, csrfToken = '' }: { loca
     />
     {loading && !records.length ? <div className="project-detail-empty" role="status" aria-live="polite"><strong>Memuat data presensi…</strong><span>Mengambil bukti terbaru dari server.</span></div>
       : records.length ? <>
-        <PresensiRecords records={records} total={summary.total} view={view} setView={setView} onDelete={csrfToken ? (record) => { if (deleteBusy !== record.id) void deletePresensi(record) } : undefined} />
+        <PresensiRecords records={records} total={summary.total} view={view} setView={setView} deleteBusyId={deleteBusy} onDelete={csrfToken ? (record) => { if (deleteBusy !== record.id) void deletePresensi(record) } : undefined} />
         {nextOffset !== null && <div className="presensi-load-more"><button type="button" className="secondary-button" onClick={() => { void loadRecords(nextOffset, true) }} disabled={loadingMore}>{loadingMore ? 'Memuat…' : `Muat berikutnya · ${Math.max(0, summary.total - records.length)} tersisa`}</button></div>}
       </>
       : !error && <div className="project-detail-empty"><strong>{search.trim() ? 'Tidak ada presensi yang cocok dengan pencarian.' : 'Belum ada presensi untuk filter ini.'}</strong><span>{search.trim() ? 'Coba nama pegawai atau tujuan lain.' : 'Ubah periode atau tujuan untuk melihat riwayat lainnya.'}</span>{search.trim() && <button type="button" className="secondary-button" onClick={() => setSearch('')}>Hapus pencarian</button>}</div>}
