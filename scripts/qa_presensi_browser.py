@@ -205,6 +205,7 @@ def run() -> None:
         camera_page.goto(base + '/absen/presensi/', wait_until='networkidle')
         login_employee(camera_page)
         assert camera_page.locator('#open-camera').is_disabled()
+        expect(camera_page.locator('#action-badge')).not_to_contain_text('MENYIAPKAN FORM', timeout=10000)
         assert camera_page.locator('#camera-requirements').inner_text() == 'Pilih tujuan kerja terlebih dahulu.'
         expect(camera_page.locator('.company-choice[data-company-key="hojja"]')).to_be_disabled()
         expect(camera_page.locator('#office-choice')).to_be_visible()

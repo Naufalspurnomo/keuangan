@@ -6,7 +6,7 @@ presensi_require_method('GET');
 presensi_public_session();
 presensi_public_employee();
 $config = presensi_config();
-$projects = presensi_active_projects($config);
+$projects = presensi_cached_active_projects($config);
 presensi_json_response(200, [
     'version' => 'presensi.destinations.v1',
     'projects' => $projects,

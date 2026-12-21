@@ -124,6 +124,7 @@ class PresensiIntegrationTests(unittest.TestCase):
             {"id": PROJECT_B, "name": "Fajar Distribution Hub", "company": "Texturin Surabaya"},
         ]
         self.catalog_delay_seconds = 0.0
+        self.catalog_request_count = 0
         owner = self
 
         class CatalogHandler(BaseHTTPRequestHandler):
@@ -132,6 +133,7 @@ class PresensiIntegrationTests(unittest.TestCase):
                     self.send_response(401)
                     self.end_headers()
                     return
+                owner.catalog_request_count += 1
                 if owner.catalog_delay_seconds:
                     time.sleep(owner.catalog_delay_seconds)
                 body = json.dumps({"version": "presensi.projects.v1", "projects": owner.active_projects}).encode()
@@ -476,6 +478,35 @@ class PresensiIntegrationTests(unittest.TestCase):
         with self.server() as origin:
             bootstrap, _cookie = self.public_bootstrap(origin)
             self.assertEqual(len(bootstrap["projects"]), 2)
+
+    def test_destination_catalog_reuses_private_cache_but_submit_revalidates_fresh(self) -> None:
+        with self.server() as origin:
+            _bootstrap, cookie = self.public_bootstrap(origin)
+            initial_requests = self.catalog_request_count
+            first = requests.get(origin + "/absen/api/destinations.php", headers=cookie, timeout=5)
+            second = requests.get(origin + "/absen/api/destinations.php", headers=cookie, timeout=5)
+            self.assertEqual(first.status_code, 200, first.text)
+            self.assertEqual(second.status_code, 200, second.text)
+            self.assertEqual(self.catalog_request_count, initial_requests + 1)
+            cache = self.account_root / ".hollawall-presensi" / "project-catalog.json"
+            lock = self.account_root / ".hollawall-presensi" / "project-catalog.lock"
+            self.assertTrue(cache.is_file())
+            self.assertTrue(lock.is_file())
+            if os.name != "nt":
+                self.assertEqual(cache.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(lock.stat().st_mode & 0o777, 0o600)
+            self.assertFalse((self.web_root / "project-catalog.json").exists())
+
+            # A project removed after the UI cache is created must still be rejected at submit time.
+            self.active_projects = [row for row in self.active_projects if row["id"] != PROJECT_A]
+            session = requests.get(origin + "/absen/api/session.php", headers=cookie, timeout=5).json()
+            denied = self.submit(
+                origin, cookie, session["csrf"], capture_token=session["capture_token"],
+                action="check_in", project_id=PROJECT_A,
+            )
+            self.assertEqual(denied.status_code, 422, denied.text)
+            self.assertEqual(denied.json()["error"]["code"], "project_invalid")
+            self.assertEqual(self.catalog_request_count, initial_requests + 2)
 
     def test_catalog_accepts_database_valid_multibyte_character_limits(self) -> None:
         self.active_projects = [{

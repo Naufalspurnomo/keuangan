@@ -23,6 +23,7 @@ const PRESENSI_LOGIN_MAX_BUCKETS = 256;
 const PRESENSI_LOGIN_MAX_FILE_BYTES = 131_072;
 const PRESENSI_OUTBOX_LEASE_SECONDS = 120;
 const PRESENSI_OUTBOX_MAX_ATTEMPTS = 5;
+const PRESENSI_PROJECT_CATALOG_CACHE_SECONDS = 300;
 
 final class PresensiStorageException extends RuntimeException
 {
@@ -319,6 +320,51 @@ function presensi_active_projects(array $config): array
     return $projects;
 }
 
+function presensi_cached_active_projects(array $config): array
+{
+    $paths = presensi_store_paths();
+    $cachePath = $paths['project_catalog_cache'];
+    $lock = @fopen($paths['project_catalog_lock'], 'c+');
+    if ($lock === false || !@flock($lock, LOCK_EX)) {
+        if (is_resource($lock)) fclose($lock);
+        // A cache problem must not make the attendance UI less available.
+        return presensi_active_projects($config);
+    }
+    @chmod($paths['project_catalog_lock'], 0600);
+    try {
+        clearstatcache(true, $cachePath);
+        if (is_file($cachePath) && !is_link($cachePath)) {
+            $mode = ((int) fileperms($cachePath)) & 0777;
+            $modified = filemtime($cachePath);
+            $size = filesize($cachePath);
+            if ($mode === 0600 && $modified !== false && time() - $modified <= PRESENSI_PROJECT_CATALOG_CACHE_SECONDS
+                && $size !== false && $size > 0 && $size <= 262144) {
+                $decoded = json_decode((string) @file_get_contents($cachePath), true);
+                if (is_array($decoded) && ($decoded['version'] ?? null) === 1 && is_array($decoded['projects'] ?? null)) {
+                    return $decoded['projects'];
+                }
+            }
+        }
+        $projects = presensi_active_projects($config);
+        $json = json_encode(['version' => 1, 'projects' => $projects], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        if (is_string($json)) {
+            $temporary = $paths['root'] . '/project-catalog.' . bin2hex(random_bytes(8)) . '.tmp';
+            try {
+                if (presensi_write_file_complete($temporary, $json . "\n", 'project_catalog_cache_partial_write')) {
+                    @chmod($temporary, 0600);
+                    if (@rename($temporary, $cachePath)) @chmod($cachePath, 0600);
+                }
+            } finally {
+                if (is_file($temporary)) @unlink($temporary);
+            }
+        }
+        return $projects;
+    } finally {
+        flock($lock, LOCK_UN);
+        fclose($lock);
+    }
+}
+
 function presensi_destinations_from_projects(array $projects): array
 {
     $destinations = [[
@@ -421,6 +467,8 @@ function presensi_store_paths(): array
         'lock' => $root . '/events.lock',
         'login_attempts' => $root . '/login-attempts.json',
         'login_lock' => $root . '/login-attempts.lock',
+        'project_catalog_cache' => $root . '/project-catalog.json',
+        'project_catalog_lock' => $root . '/project-catalog.lock',
     ];
 }
 
