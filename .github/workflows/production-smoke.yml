@@ -25,22 +25,24 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
+      - name: Check out smoke verifier
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
       - name: Check public surfaces
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --location --max-time 20 \
-            --proto '=https' --tlsv1.2 \
-            -o /tmp/dashboard.html \
-            -w 'dashboard_http=%{http_code}\n' \
-            "$SITE_ORIGIN/admin/"
-          grep -q 'Hollawall' /tmp/dashboard.html
-
-          curl --fail --silent --show-error --location --max-time 20 \
-            --proto '=https' --tlsv1.2 \
-            -o /tmp/presensi.html \
-            -w 'presensi_http=%{http_code}\n' \
-            "$SITE_ORIGIN/absen/presensi/"
-          grep -Eqi 'Hollawall|Presensi' /tmp/presensi.html
+          python scripts/check_public_surface.py \
+            --url "$SITE_ORIGIN/admin/" \
+            --marker 'Hollawall' \
+            --output /tmp/dashboard.html \
+            --attempts 5 \
+            --delay-seconds 3
+          python scripts/check_public_surface.py \
+            --url "$SITE_ORIGIN/absen/presensi/" \
+            --marker 'Hollawall|Presensi' \
+            --output /tmp/presensi.html \
+            --attempts 5 \
+            --delay-seconds 3
 
       - name: Check anonymous denial
         run: |

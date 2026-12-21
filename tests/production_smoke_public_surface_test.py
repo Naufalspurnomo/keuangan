@@ -1,0 +1,82 @@
+from __future__ import annotations
+
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "check_public_surface.py"
+WORKFLOW = ROOT / ".github" / "workflows" / "production-smoke.yml"
+
+
+def run_checker(responses: list[bytes], tmp_path: Path) -> subprocess.CompletedProcess[str]:
+    calls = 0
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            nonlocal calls
+            body = responses[min(calls, len(responses) - 1)]
+            calls += 1
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=UTF-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            del format, args
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--url",
+                f"http://127.0.0.1:{server.server_port}/admin/",
+                "--marker",
+                "Hollawall",
+                "--output",
+                str(tmp_path / "surface.html"),
+                "--attempts",
+                "3",
+                "--delay-seconds",
+                "0",
+            ],
+            cwd=ROOT,
+            text=True,
+            capture_output=True,
+        )
+        result.calls = calls  # type: ignore[attr-defined]
+        return result
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_public_surface_checker_recovers_from_transient_empty_200(tmp_path: Path) -> None:
+    result = run_checker([b"", b"", b"<html><title>Hollawall</title></html>"], tmp_path)
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert result.calls == 3  # type: ignore[attr-defined]
+    assert "attempt=3" in result.stdout
+    assert "marker=yes" in result.stdout
+
+
+def test_public_surface_checker_fails_closed_after_bounded_attempts(tmp_path: Path) -> None:
+    result = run_checker([b""], tmp_path)
+    assert result.returncode != 0
+    assert result.calls == 3  # type: ignore[attr-defined]
+    assert "marker=no" in result.stdout
+
+
+def test_production_smoke_uses_bounded_public_surface_checker() -> None:
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    assert "actions/checkout@11d5960a326750d5838078e36cf38b85af677262" in workflow
+    assert workflow.count("scripts/check_public_surface.py") == 2
+    assert "--attempts 5" in workflow
