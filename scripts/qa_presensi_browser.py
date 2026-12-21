@@ -238,12 +238,60 @@ def run() -> None:
         page = context.new_page()
         errors: list[str] = []
         intentional_submit_drop = {'active': False}
-        page.on('console', lambda msg: None if intentional_submit_drop['active'] and msg.type == 'error' else errors.append(f'console:{msg.type}:{msg.text}') if msg.type == 'error' else None)
+        intentional_session_fault = {'active': False}
+        page.on('console', lambda msg: None if (intentional_submit_drop['active'] or intentional_session_fault['active']) and msg.type == 'error' else errors.append(f'console:{msg.type}:{msg.text}') if msg.type == 'error' else None)
         page.on('pageerror', lambda exc: errors.append(f'page:{exc}'))
-        page.on('requestfailed', lambda req: None if intentional_submit_drop['active'] and req.url.endswith('/absen/api/submit.php') else errors.append(f'request:{req.url}:{req.failure}'))
+        page.on('requestfailed', lambda req: None if (intentional_submit_drop['active'] and req.url.endswith('/absen/api/submit.php')) or (intentional_session_fault['active'] and req.failure == 'net::ERR_ABORTED') else errors.append(f'request:{req.url}:{req.failure}'))
         page.goto(base + f'/absen/presensi/?project_id={PROJECT_ID}', wait_until='networkidle')
         login_employee(page)
         assert page.locator('#presensi-card').is_visible()
+
+        intentional_session_fault['active'] = True
+        page.route('**/absen/api/destinations.php', lambda route: route.fulfill(
+            status=503,
+            content_type='application/json',
+            body=json.dumps({'error': {'code': 'project_catalog_unavailable', 'message': 'Daftar Project aktif belum tersedia. Coba lagi.'}}),
+        ), times=1)
+        page.reload(wait_until='domcontentloaded')
+        expect(page.locator('#presensi-card')).to_be_visible(timeout=5000)
+        expect(page.locator('#employee-greeting')).to_contain_text(EMPLOYEE_NAME)
+        expect(page.locator('#notice')).to_contain_text('Daftar Project aktif belum tersedia', timeout=5000)
+        page.locator('#notice').get_by_role('button', name='Coba lagi').click()
+        expect(page.locator('#action-badge')).to_have_text('CHECK-IN', timeout=10000)
+
+        page.route('**/absen/api/session.php', lambda route: route.fulfill(
+            status=503,
+            content_type='application/json',
+            body=json.dumps({'error': {'code': 'session_unavailable', 'message': 'Sesi presensi belum tersedia.'}}),
+        ), times=1)
+        page.reload(wait_until='domcontentloaded')
+        expect(page.locator('#session-loader-title')).to_have_text('Sesi belum terhubung', timeout=5000)
+        expect(page.locator('#session-retry')).to_be_visible()
+        page.locator('#session-retry').click()
+        expect(page.locator('#presensi-card')).to_be_visible(timeout=10000)
+        expect(page.locator('#employee-greeting')).to_contain_text(EMPLOYEE_NAME)
+
+        page.route('**/absen/api/session.php', lambda route: route.fulfill(
+            status=200,
+            content_type='application/json',
+            body=json.dumps({'version': 'presensi.session.v1', 'authenticated': False, 'employee': None, 'csrf': 'expired-session-csrf'}),
+        ), times=1)
+        page.reload(wait_until='domcontentloaded')
+        expect(page.locator('#login-card')).to_be_visible(timeout=5000)
+        expect(page.locator('#session-loader')).to_be_hidden()
+        page.reload(wait_until='domcontentloaded')
+        expect(page.locator('#presensi-card')).to_be_visible(timeout=10000)
+        expect(page.locator('#employee-greeting')).to_contain_text(EMPLOYEE_NAME)
+        page.wait_for_load_state('networkidle')
+        intentional_session_fault['active'] = False
+        results['session_lifecycle'] = {
+            'initial_loader': 'PASS',
+            'valid_cookie_restore': 'PASS',
+            'catalog_failure_retry': 'PASS',
+            'session_failure_retry': 'PASS',
+            'expired_session_login': 'PASS',
+        }
+
         expect(page.locator('#action-badge')).to_have_text('CHECK-IN')
         expect(page.locator('#project')).to_have_value(PROJECT_ID)
         expect(page.locator('#selected-name')).to_contain_text('Griya Wellness Center')

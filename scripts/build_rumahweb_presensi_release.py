@@ -38,6 +38,8 @@ def build_release(*, output: Path, provenance_path: Path, artifact_revision: str
         "api/outbox-claim.php",
         "api/outbox-ack.php",
         "api/bootstrap.php",
+        "api/session.php",
+        "api/destinations.php",
         "api/status.php",
         "api/submit.php",
         "presensi/index.php",

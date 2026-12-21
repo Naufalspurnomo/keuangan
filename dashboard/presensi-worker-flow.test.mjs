@@ -12,18 +12,27 @@ if (!body) throw new Error('Presensi page body not found')
 const office = { type: 'office', id: 'office', name: 'Kantor', company: 'Hollawall' }
 const projectA = { type: 'project', id: 'project-a', name: 'Mural Holla Bandung', company: 'Holla' }
 const projectB = { type: 'project', id: 'project-b', name: 'Mural Sentosa Surabaya', company: 'Holla' }
-const bootstrap = {
-  version: 'presensi.bootstrap.v2',
+const session = {
+  version: 'presensi.session.v1',
   authenticated: true,
   employee: { id: 'anton', name: 'Anton' },
   csrf: 'csrf-test',
   capture_token: 'capture-test',
+}
+const destinations = {
+  version: 'presensi.destinations.v1',
   projects: [projectA, projectB],
   destinations: [office, projectA, projectB],
 }
 
 function response(payload, status = 200) {
   return { ok: status >= 200 && status < 300, status, json: async () => payload }
+}
+
+function lifecycleResponse(url) {
+  if (String(url).endsWith('/session.php')) return response(session)
+  if (String(url).endsWith('/destinations.php')) return response(destinations)
+  return null
 }
 
 function activeStatus(project = projectA) {
@@ -64,7 +73,8 @@ describe('worker attendance page state sync', () => {
   it('keeps project actions locked when the server cannot confirm the current state', async () => {
     let statusCalls = 0
     const fetchMock = vi.fn(async (url) => {
-      if (String(url).endsWith('/bootstrap.php')) return response(bootstrap)
+      const lifecycle = lifecycleResponse(url)
+      if (lifecycle) return lifecycle
       statusCalls += 1
       return statusCalls === 1
         ? response({ error: { message: 'Status presensi sementara tidak tersedia.' } }, 503)
@@ -86,7 +96,7 @@ describe('worker attendance page state sync', () => {
   })
 
   it('opens directly in check-out mode when the employee already has an active project', async () => {
-    const fetchMock = vi.fn(async (url) => String(url).endsWith('/bootstrap.php') ? response(bootstrap) : response(activeStatus()))
+    const fetchMock = vi.fn(async (url) => lifecycleResponse(url) || response(activeStatus()))
     const pageWindow = startPage(fetchMock)
 
     await waitFor(() => expect(pageWindow.document.getElementById('action-badge').textContent).toBe('CHECK-OUT'), { container: pageWindow.document.body })
@@ -99,9 +109,8 @@ describe('worker attendance page state sync', () => {
   })
 
   it('offers Kantor as an attendance destination without treating it as a finance project', async () => {
-    const fetchMock = vi.fn(async (url) => String(url).endsWith('/bootstrap.php')
-      ? response(bootstrap)
-      : response({ version: 'presensi.status.v1', next_action: 'check_in', active_project: null, active_destination: null }))
+    const fetchMock = vi.fn(async (url) => lifecycleResponse(url)
+      || response({ version: 'presensi.status.v1', next_action: 'check_in', active_project: null, active_destination: null }))
     const pageWindow = startPage(fetchMock)
     const destination = pageWindow.document.getElementById('project')
 
@@ -115,7 +124,8 @@ describe('worker attendance page state sync', () => {
 
   it.each([false, true])('enforces the selfie size limit (all profiles oversized: %s)', async (alwaysOversized) => {
     const fetchMock = vi.fn(async (url) => {
-      if (String(url).endsWith('/bootstrap.php')) return response(bootstrap)
+      const lifecycle = lifecycleResponse(url)
+      if (lifecycle) return lifecycle
       if (String(url).endsWith('/submit.php')) {
         return response({ version: 'presensi.submission.v1', csrf: 'csrf-next', capture_token: 'capture-next', record: { action: 'check_in', project_name: projectA.name } })
       }
@@ -191,7 +201,7 @@ describe('worker attendance page state sync', () => {
 
   it.each(refreshTriggers)('refreshes the authoritative project on %s', async (_label, trigger) => {
     let currentStatus = { version: 'presensi.status.v1', next_action: 'check_in', active_project: null }
-    const fetchMock = vi.fn(async (url) => String(url).endsWith('/bootstrap.php') ? response(bootstrap) : response(currentStatus))
+    const fetchMock = vi.fn(async (url) => lifecycleResponse(url) || response(currentStatus))
     const pageWindow = startPage(fetchMock)
     const project = pageWindow.document.getElementById('project')
     await waitFor(() => expect(pageWindow.document.getElementById('action').value).toBe('check_in'), { container: pageWindow.document.body })

@@ -456,6 +456,21 @@ class PresensiIntegrationTests(unittest.TestCase):
         self.assertTrue(authenticated)
         return {"Cookie": f"hollawall_admin={authenticated}"}
 
+    def test_session_restore_does_not_wait_for_project_catalog_cold_start(self) -> None:
+        with self.server() as origin:
+            bootstrap, cookie = self.public_bootstrap(origin)
+            self.assertTrue(bootstrap["authenticated"])
+            self.catalog_delay_seconds = 5.5
+            started = time.monotonic()
+            restored = requests.get(origin + "/absen/api/session.php", headers=cookie, timeout=2)
+            elapsed = time.monotonic() - started
+            self.assertEqual(restored.status_code, 200, restored.text)
+            self.assertTrue(restored.json()["authenticated"])
+            self.assertLess(elapsed, 1.0)
+            destinations = requests.get(origin + "/absen/api/destinations.php", headers=cookie, timeout=10)
+            self.assertEqual(destinations.status_code, 200, destinations.text)
+            self.assertEqual(len(destinations.json()["projects"]), 2)
+
     def test_catalog_tolerates_backend_cold_start_beyond_old_timeout(self) -> None:
         self.catalog_delay_seconds = 5.5
         with self.server() as origin:

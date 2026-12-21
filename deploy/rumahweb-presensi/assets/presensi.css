@@ -73,7 +73,16 @@ button:disabled { color: var(--text-secondary); background: #e6edef; cursor: not
 :focus-visible { outline: 3px solid var(--action-cyan); outline-offset: 3px; }
 input,select { display: block; width: 100%; min-width: 0; font-size: 16px; }
 label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; min-width: 0; }
-.login-card { max-width: 400px; margin: clamp(26px,9vh,100px) auto; }
+.session-loader,.login-card { max-width: 400px; margin: clamp(26px,9vh,100px) auto; }
+.session-loader { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 18px; min-height: 150px; padding: 24px; border: 1px solid var(--border-subtle); background: var(--surface); }
+.session-loader h1 { margin-top: 2px; font-size: 23px; }
+#session-loader-copy { margin-top: 8px; color: var(--text-secondary); }
+.session-spinner { width: 30px; height: 30px; border: 3px solid #d8e5e8; border-top-color: var(--action-cyan); border-radius: 50%; animation: session-spin .75s linear infinite; }
+.session-loader.has-error { grid-template-columns: 1fr; border-color: #efc6c2; }
+.session-loader.has-error .session-spinner { display: none; }
+.session-loader.has-error h1 { color: var(--negative); }
+@keyframes session-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .session-spinner { animation-duration: 1.6s; } }
 .login-copy { margin: 8px 0 24px; color: var(--text-secondary); }
 #login-form { display: grid; gap: 16px; }
 .eyebrow { color: var(--action-cyan); font-weight: 600; font-size: 14px; }

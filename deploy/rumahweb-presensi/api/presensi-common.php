@@ -319,7 +319,7 @@ function presensi_active_projects(array $config): array
     return $projects;
 }
 
-function presensi_destinations(array $config): array
+function presensi_destinations_from_projects(array $projects): array
 {
     $destinations = [[
         'type' => 'office',
@@ -327,7 +327,7 @@ function presensi_destinations(array $config): array
         'name' => 'Kantor',
         'company' => 'Hollawall',
     ]];
-    foreach (presensi_active_projects($config) as $project) {
+    foreach ($projects as $project) {
         $destinations[] = [
             'type' => 'project',
             'id' => $project['id'],
@@ -336,6 +336,11 @@ function presensi_destinations(array $config): array
         ];
     }
     return $destinations;
+}
+
+function presensi_destinations(array $config): array
+{
+    return presensi_destinations_from_projects(presensi_active_projects($config));
 }
 
 function presensi_trigger_delivery(array $config): void

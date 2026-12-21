@@ -13,8 +13,9 @@ $payload = [
     'csrf' => (string) $_SESSION['presensi_csrf'],
 ];
 if ($employee !== null) {
-    $payload['projects'] = presensi_active_projects($config);
-    $payload['destinations'] = presensi_destinations($config);
+    $projects = presensi_active_projects($config);
+    $payload['projects'] = $projects;
+    $payload['destinations'] = presensi_destinations_from_projects($projects);
     $payload['capture_token'] = presensi_issue_capture_token();
     $payload['capture_expires_in'] = 300;
 }

@@ -33,6 +33,15 @@ class PresensiReleaseTests(unittest.TestCase):
         self.assertIn("new URLSearchParams(window.location.search)", script)
         self.assertIn("Dipilih dari QR", script)
 
+    def test_employee_page_restores_session_before_showing_login(self) -> None:
+        page = (ABSEN / "presensi" / "index.php").read_text(encoding="utf-8")
+        script = (ABSEN / "assets" / "presensi.js").read_text(encoding="utf-8")
+        self.assertIn('id="session-loader"', page)
+        self.assertIn('id="session-loader-title">Memulihkan sesi', page)
+        self.assertIn('id="login-card" class="login-card" aria-labelledby="login-title" hidden', page)
+        self.assertIn("/absen/api/session.php", script)
+        self.assertIn("/absen/api/destinations.php", script)
+
     def test_employee_session_remembers_a_device_with_bounded_expiry(self) -> None:
         common = (ROOT / "deploy" / "rumahweb-presensi" / "api" / "presensi-common.php").read_text(encoding="utf-8")
         self.assertIn("const PRESENSI_SESSION_LIFETIME = 7_776_000;", common)
@@ -41,6 +50,8 @@ class PresensiReleaseTests(unittest.TestCase):
     def test_public_api_and_admin_api_share_private_store_contract(self) -> None:
         for path in (
             ABSEN / "api" / "bootstrap.php",
+            ABSEN / "api" / "session.php",
+            ABSEN / "api" / "destinations.php",
             ABSEN / "api" / "status.php",
             ABSEN / "api" / "submit.php",
             ABSEN / "api" / "presensi-common.php",

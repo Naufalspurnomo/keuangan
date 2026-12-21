@@ -30,11 +30,14 @@ if (import.meta.env.DEV) {
   // The worker is loaded below only after the offline adapter is installed.
   window.fetch = async (input, options) => {
     const path = String(input).split('?')[0]
-    if (path === '/absen/api/bootstrap.php') {
+    if (path === '/absen/api/session.php') {
+      return reply({ ...session, version: 'presensi.session.v1', authenticated: logged,
+        employee: logged ? { name: 'Tim Demo' } : null })
+    }
+    if (path === '/absen/api/destinations.php') {
       const places = destinations()
       refreshPending = false
-      return reply({ ...session, version: 'presensi.bootstrap.v2', authenticated: logged,
-        employee: { name: 'Tim Demo' }, destinations: places, projects: places.slice(1) })
+      return reply({ version: 'presensi.destinations.v1', destinations: places, projects: places.slice(1) })
     }
     if (path === '/absen/api/login.php' || path === '/absen/api/logout.php') {
       logged = path.endsWith('/login.php')

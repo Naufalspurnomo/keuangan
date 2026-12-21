@@ -7,7 +7,9 @@ import { waitFor } from '@testing-library/dom'
 const page = readFileSync(resolve('../deploy/rumahweb-presensi/presensi/index.php'), 'utf8')
 const script = readFileSync(resolve('../deploy/rumahweb-presensi/assets/presensi.js'), 'utf8')
 const body = page.match(/<body>([\s\S]*?)<\/body>/i)[1]
-const project = { id: 'project-a', name: 'Project A', company: 'Demo' }
+const project = { id: 'project-a', name: 'Project A', company: 'Demo', type: 'project' }
+const session = { version: 'presensi.session.v1', authenticated: true, employee: { name: 'Demo' }, csrf: 'csrf-test', capture_token: 'capture-test' }
+const destinations = { version: 'presensi.destinations.v1', projects: [project], destinations: [project] }
 
 describe('attendance selfie upload', () => {
   let dom
@@ -21,9 +23,8 @@ describe('attendance selfie upload', () => {
     const { document } = window
     let failed = false
     window.fetch = async url => {
-      if (url.endsWith('/bootstrap.php')) return { ok: true, json: async () => ({
-        authenticated: true, employee: { name: 'Demo' }, projects: [project],
-      }) }
+      if (url.endsWith('/session.php')) return { ok: true, status: 200, json: async () => session }
+      if (url.endsWith('/destinations.php')) return { ok: true, status: 200, json: async () => destinations }
       if (!failed) {
         failed = true
         return { ok: false, status: 503, json: async () => ({ error: { message: 'Status tidak tersedia' } }) }
@@ -54,9 +55,8 @@ describe('attendance selfie upload', () => {
     const submitted = []
     let active = action === 'check_out'
     window.fetch = async (url, options) => {
-      if (url.endsWith('/bootstrap.php')) {
-        return response({ authenticated: true, employee: { name: 'Demo' }, projects: active ? [] : [project] })
-      }
+      if (url.endsWith('/session.php')) return response(session)
+      if (url.endsWith('/destinations.php')) return response(active ? { ...destinations, projects: [], destinations: [] } : destinations)
       if (url.endsWith('/submit.php')) {
         submitted.push(options.body)
         active = !active

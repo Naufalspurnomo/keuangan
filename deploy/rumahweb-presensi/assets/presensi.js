@@ -2,6 +2,10 @@
   'use strict'
   const PRESENSI_CLIENT_MAX_SELFIE_BYTES = 250_000
   const $ = (id) => document.getElementById(id)
+  const sessionLoader = $('session-loader')
+  const sessionLoaderTitle = $('session-loader-title')
+  const sessionLoaderCopy = $('session-loader-copy')
+  const sessionRetry = $('session-retry')
   const loginCard = $('login-card')
   const loginForm = $('login-form')
   const loginNotice = $('login-notice')
@@ -85,8 +89,24 @@
   }
   function clear(element) { element.hidden = true; element.textContent = '' }
   function stopCamera() { if (stream) stream.getTracks().forEach((track) => track.stop()); stream = null; video.srcObject = null }
+  function showSessionLoader(title = 'Memulihkan sesi…', copy = 'Sebentar, menyiapkan presensi Anda.', retry = false) {
+    sessionLoaderTitle.textContent = title
+    sessionLoaderCopy.textContent = copy
+    sessionRetry.hidden = !retry
+    sessionLoader.hidden = false
+    sessionLoader.setAttribute('aria-busy', String(!retry))
+    sessionLoader.classList.toggle('has-error', retry)
+    loginCard.hidden = true
+    presensiCard.hidden = true
+  }
+  function hideSessionLoader() {
+    sessionLoader.hidden = true
+    sessionLoader.setAttribute('aria-busy', 'false')
+    sessionLoader.classList.remove('has-error')
+    sessionRetry.hidden = true
+  }
   function showLogin(message = '') {
-    authenticated = false; statusKnown = false; activeDestination = null; destinationPicker.hidden = true; stopCamera(); presensiCard.hidden = true; loginCard.hidden = false
+    authenticated = false; statusKnown = false; activeDestination = null; destinationPicker.hidden = true; stopCamera(); presensiCard.hidden = true; hideSessionLoader(); loginCard.hidden = false
     if (message) show(loginNotice, message); else clear(loginNotice)
     $('employee-name').value = ''
   }
@@ -130,7 +150,18 @@
     updateSubmit()
   }
   async function requestJson(url, options = {}) {
-    const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...options })
+    const { timeoutMs = 12_000, ...fetchOptions } = options
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => controller.abort(), timeoutMs)
+    let response
+    try {
+      response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...fetchOptions, signal: controller.signal })
+    } catch (error) {
+      if (error?.name === 'AbortError') throw new Error('Koneksi terlalu lambat. Coba lagi.')
+      throw new Error('Koneksi bermasalah. Periksa jaringan lalu coba lagi.')
+    } finally {
+      window.clearTimeout(timeout)
+    }
     let payload = null
     try { payload = await response.json() } catch { payload = null }
     if (!response.ok) {
@@ -283,37 +314,79 @@
     if (!hasDestinations) project.options[0].textContent = 'Tujuan presensi belum tersedia'
     renderDestinationPicker()
   }
-  async function loadBootstrap() {
-    const payload = await requestJson('/absen/api/bootstrap.php')
-    csrf = payload.csrf
-    if (!payload.authenticated) { showLogin(); return }
-    authenticated = true; statusKnown = false; captureToken = payload.capture_token
-    $('employee-greeting').textContent = `Halo, ${payload.employee.name}`
-    const destinations = Array.isArray(payload.destinations)
-      ? payload.destinations
-      : (payload.projects || []).map((row) => ({ ...row, type: 'project' }))
-    populateDestinations(destinations)
-    loginCard.hidden = true; presensiCard.hidden = false; project.disabled = !hasDestinations
-    await loadStatus()
+  async function loadWorkspace() {
+    if (!authenticated) return
+    statusKnown = false
+    action.value = ''
+    badge.textContent = 'MENYIAPKAN FORM'
+    badge.className = 'action-badge pending'
+    project.disabled = true
+    destinationPicker.hidden = true
+    show(notice, 'Memuat lokasi kerja dan status presensi…', 'info')
+    updateCameraAvailability(); updateSubmit()
+    try {
+      const payload = await requestJson('/absen/api/destinations.php', { timeoutMs: 10_000 })
+      const destinations = Array.isArray(payload.destinations)
+        ? payload.destinations
+        : (payload.projects || []).map((row) => ({ ...row, type: 'project' }))
+      populateDestinations(destinations)
+      clear(notice)
+      await loadStatus()
+    } catch (error) {
+      if (error?.status === 401) { showLogin('Sesi berakhir. Silakan masuk lagi.'); return }
+      statusKnown = false
+      badge.textContent = 'DATA BELUM SIAP'
+      badge.className = 'action-badge pending'
+      show(notice, error instanceof Error ? error.message : 'Formulir presensi belum tersedia.', 'error', () => loadWorkspace())
+      updateCameraAvailability(); updateSubmit()
+    }
+  }
+  async function restoreSession() {
+    showSessionLoader()
+    try {
+      const payload = await requestJson('/absen/api/session.php', { timeoutMs: 8_000 })
+      csrf = payload.csrf
+      if (!payload.authenticated) { showLogin(); return }
+      authenticated = true
+      statusKnown = false
+      captureToken = payload.capture_token
+      $('employee-greeting').textContent = `Halo, ${payload.employee.name}`
+      hideSessionLoader()
+      loginCard.hidden = true
+      presensiCard.hidden = false
+      await loadWorkspace()
+    } catch (error) {
+      if (error?.status && error.status < 500) { showLogin('Sesi lama tidak berlaku. Silakan masuk lagi.'); return }
+      showSessionLoader('Sesi belum terhubung', error instanceof Error ? error.message : 'Koneksi bermasalah. Periksa jaringan lalu coba lagi.', true)
+    }
   }
   async function login(event) {
     event.preventDefault()
     if (busy) return
     clear(loginNotice); busy = true; loginButton.disabled = true
+    loginButton.querySelector('span').textContent = 'Masuk…'
     const body = new URLSearchParams({ csrf, name: $('employee-name').value.trim() })
     try {
-      await requestJson('/absen/api/login.php', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body })
-      await loadBootstrap()
+      await requestJson('/absen/api/login.php', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body, timeoutMs: 8_000 })
+      await restoreSession()
     } catch (error) { show(loginNotice, error instanceof Error ? error.message : 'Nama pegawai tidak valid. Periksa nama dengan admin.') }
-    finally { busy = false; loginButton.disabled = false; updateCameraAvailability(); updateSubmit(); flushQueuedStatusRefresh() }
+    finally { busy = false; loginButton.disabled = false; loginButton.querySelector('span').textContent = 'Masuk'; updateCameraAvailability(); updateSubmit(); flushQueuedStatusRefresh() }
   }
   async function logout() {
     if (busy) return
     busy = true
     const body = new URLSearchParams({ csrf })
-    try { await requestJson('/absen/api/logout.php', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body }) }
-    catch { /* Local screen still closes; server expiry remains bounded. */ }
-    finally { busy = false; csrf = ''; captureToken = ''; await loadBootstrap().catch(() => showLogin('Sesi berakhir. Muat ulang halaman.')) }
+    show(notice, 'Mengakhiri sesi…', 'info')
+    try {
+      await requestJson('/absen/api/logout.php', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body, timeoutMs: 8_000 })
+      csrf = ''; captureToken = ''
+      await restoreSession()
+    } catch (error) {
+      show(notice, error instanceof Error ? error.message : 'Sesi belum dapat diakhiri.', 'error', () => logout())
+    } finally {
+      busy = false
+      updateCameraAvailability(); updateSubmit(); flushQueuedStatusRefresh()
+    }
   }
   async function fetchStatus(exactSubmissionId = null, exactAction = '', destinationType = '', destinationId = '') {
     const query = exactSubmissionId ? `?submission_id=${encodeURIComponent(exactSubmissionId)}&submission_action=${encodeURIComponent(exactAction)}&submission_destination_type=${encodeURIComponent(destinationType)}&submission_destination_id=${encodeURIComponent(destinationId)}` : ''
@@ -513,6 +586,7 @@
   }
 
   loginForm.addEventListener('submit', login)
+  sessionRetry.addEventListener('click', restoreSession)
   $('logout-button').addEventListener('click', logout)
   officeChoice.addEventListener('click', () => selectDestination('office', 'office'))
   companyGroups.addEventListener('click', (event) => {
@@ -551,5 +625,5 @@
   window.addEventListener('focus', refreshStatusWhenAvailable)
   window.addEventListener('pageshow', (event) => { if (event.persisted) refreshStatusWhenAvailable() })
   document.addEventListener('visibilitychange', refreshStatusWhenAvailable)
-  loadBootstrap().catch(() => showLogin('Formulir presensi belum tersedia.'))
+  restoreSession()
 })()

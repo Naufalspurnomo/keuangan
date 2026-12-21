@@ -16,8 +16,8 @@ header('Cache-Control: no-store');
   <meta name="theme-color" content="#163746" />
   <link rel="icon" href="/absen/brand/hollawall-logo.png" />
   <title>Presensi Hollawall</title>
-  <link rel="stylesheet" href="/absen/assets/presensi.css" />
-  <script src="/absen/assets/presensi.js" defer></script>
+  <link rel="stylesheet" href="/absen/assets/presensi.css?v=20261221-session-restore" />
+  <script src="/absen/assets/presensi.js?v=20261221-session-restore" defer></script>
 </head>
 <body>
   <header class="site-head">
@@ -30,7 +30,12 @@ header('Cache-Control: no-store');
     </div>
   </header>
   <main class="compact-main">
-    <section id="login-card" class="login-card" aria-labelledby="login-title">
+    <section id="session-loader" class="session-loader" role="status" aria-live="polite" aria-busy="true">
+      <span class="session-spinner" aria-hidden="true"></span>
+      <div><p class="eyebrow">Hollawall</p><h1 id="session-loader-title">Memulihkan sesi…</h1><p id="session-loader-copy">Sebentar, menyiapkan presensi Anda.</p><button id="session-retry" type="button" class="text-button" hidden>Coba lagi</button></div>
+    </section>
+
+    <section id="login-card" class="login-card" aria-labelledby="login-title" hidden>
       <p class="eyebrow">Hollawall</p>
       <h1 id="login-title">Masuk</h1>
       <p class="login-copy">Masuk dengan nama yang terdaftar di dashboard.</p>
