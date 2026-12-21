@@ -235,23 +235,50 @@ jobs:
           HOLLAWALL_LIVE_API_PROXY_TOKEN: ${{ secrets.HOLLAWALL_LIVE_API_PROXY_TOKEN }}
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --max-time 90 \
-            --proto '=https' --tlsv1.2 \
-            -H "X-Hollawall-Proxy-Token: ${HOLLAWALL_LIVE_API_PROXY_TOKEN}" \
-            -o /tmp/snapshot-health.json \
-            -w 'snapshot_proxy_health_http=%{http_code}\\n' \
-            "https://hollawall.com/admin/api/snapshot-health.php"
-          python - <<'PY'
+          for attempt in {1..8}; do
+            rm -f /tmp/snapshot-health.json
+            http_status="$(curl --silent --show-error --max-time 90 \
+              --proto '=https' --tlsv1.2 \
+              -H 'Accept: application/json' \
+              -H 'Cache-Control: no-cache' \
+              -H "X-Hollawall-Proxy-Token: ${HOLLAWALL_LIVE_API_PROXY_TOKEN}" \
+              -o /tmp/snapshot-health.json \
+              -w '%{http_code}' \
+              "https://hollawall.com/admin/api/snapshot-health.php" || true)"
+            if HTTP_STATUS="$http_status" ATTEMPT="$attempt" python - <<'PY'
           import json
+          import os
           from pathlib import Path
-          payload = json.loads(Path('/tmp/snapshot-health.json').read_text())
-          assert payload == {
+
+          path = Path('/tmp/snapshot-health.json')
+          body = path.read_bytes() if path.exists() else b''
+          try:
+              payload = json.loads(body)
+          except (json.JSONDecodeError, UnicodeDecodeError):
+              payload = None
+          expected = {
               'ok': True,
               'snapshot_version': 'dashboard.snapshot.v1',
               'upstream_status': 200,
-          }, payload
-          print('authenticated_snapshot_proxy=ok')
+          }
+          matched = os.environ['HTTP_STATUS'] == '200' and payload == expected
+          print(
+              f"snapshot_proxy_attempt={os.environ['ATTEMPT']} "
+              f"http={os.environ['HTTP_STATUS']} bytes={len(body)} "
+              f"payload_match={'yes' if matched else 'no'}"
+          )
+          raise SystemExit(0 if matched else 1)
           PY
+            then
+              printf 'authenticated_snapshot_proxy=ok\n'
+              break
+            fi
+            if [ "$attempt" -eq 8 ]; then
+              printf 'authenticated_snapshot_proxy=failed\n' >&2
+              exit 1
+            fi
+            sleep 5
+          done
 
       - name: Verify public release identity
         env:

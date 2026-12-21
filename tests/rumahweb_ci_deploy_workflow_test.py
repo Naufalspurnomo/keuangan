@@ -65,6 +65,11 @@ def test_rumahweb_deploy_is_idempotent_when_exact_pair_is_already_live():
     assert 'https://hollawall.com/${path}/release-manifest.json"' in detector
     assert "?sha=${RELEASE_SHA}" not in detector
     assert "Verify live authenticated snapshot proxy" in text
+    proxy_gate = text.split("- name: Verify live authenticated snapshot proxy", 1)[1].split("- name: Verify public release identity", 1)[0]
+    assert "for attempt in {1..8}" in proxy_gate
+    assert "payload_match={'yes' if matched else 'no'}" in proxy_gate
+    assert "authenticated_snapshot_proxy=failed" in proxy_gate
+    assert "Accept: application/json" in proxy_gate
     assert "Verify public release identity" in text
 
 
