@@ -34,6 +34,7 @@ def build_release(
         env = os.environ.copy()
         env["VITE_PUBLIC_BASE"] = "/admin/"
         env["VITE_SNAPSHOT_URL"] = "/admin/api/snapshot.php"
+        env["VITE_BUILD_OUT_DIR"] = str(dist)
         npm_command = "npm.cmd" if os.name == "nt" else "npm"
         subprocess.run([npm_command, "run", "build"], cwd=DASHBOARD, env=env, check=True)
     if not (dist / "index.html").is_file() or not (dist / "assets").is_dir():
@@ -74,8 +75,18 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=OUTPUT)
     parser.add_argument("--provenance", type=Path, required=True)
     parser.add_argument("--artifact-revision", required=True)
+    parser.add_argument("--dashboard-dist", type=Path)
+    parser.add_argument("--skip-dashboard-build", action="store_true")
     args = parser.parse_args()
-    print(build_release(output=args.output, provenance_path=args.provenance, artifact_revision=args.artifact_revision))
+    if args.skip_dashboard_build and args.dashboard_dist is None:
+        parser.error("--skip-dashboard-build requires --dashboard-dist")
+    print(build_release(
+        output=args.output,
+        provenance_path=args.provenance,
+        artifact_revision=args.artifact_revision,
+        dashboard_dist=args.dashboard_dist,
+        run_dashboard_build=not args.skip_dashboard_build,
+    ))
 
 
 if __name__ == "__main__":

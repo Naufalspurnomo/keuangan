@@ -18,7 +18,10 @@ import requests
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / 'artifacts' / 'presensi-browser-qa'
+OUT = Path(os.environ.get(
+    'PRESENSI_QA_OUTPUT',
+    ROOT / 'artifacts' / 'presensi-browser-qa' / f'{os.getpid()}-{time.time_ns()}',
+))
 EMPLOYEE_ID = 'pegawai-1'
 EMPLOYEE_NAME = 'Pegawai 1'
 PROJECT_ID = '11111111-1111-4111-8111-111111111111'
@@ -62,27 +65,41 @@ return [
 
 @contextlib.contextmanager
 def server():
-    provenance = ROOT / 'artifacts' / 'presensi-browser-qa-provenance.json'
-    provenance.parent.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix='hollawall-presensi-browser-'))
+    provenance = tmp / 'provenance.json'
+    presensi_release = tmp / 'presensi-release'
+    admin_release = tmp / 'admin-release'
+    dashboard_dist = tmp / 'dashboard-dist'
     qa_revision = '1111111111111111111111111111111111111111'
-    provenance.write_text(json.dumps({
-        'schema': 'hollawall.release-provenance/v1',
-        'dirty': False,
-        'implementation_head_sha': qa_revision,
-        'required_baseline_sha': '0000000000000000000000000000000000000000',
-        'dependency_lockfiles': {'qa.lock': 'local-browser-qa'},
-        'submodules': [],
-    }), encoding='utf-8')
-    for builder in ('build_rumahweb_presensi_release.py', 'build_rumahweb_admin_release.py'):
+    try:
+        provenance.write_text(json.dumps({
+            'schema': 'hollawall.release-provenance/v1',
+            'dirty': False,
+            'implementation_head_sha': qa_revision,
+            'required_baseline_sha': '0000000000000000000000000000000000000000',
+            'dependency_lockfiles': {'qa.lock': 'local-browser-qa'},
+            'submodules': [],
+        }), encoding='utf-8')
         subprocess.run([
-            sys.executable, f'scripts/{builder}', '--provenance', str(provenance),
+            sys.executable, 'scripts/build_rumahweb_presensi_release.py',
+            '--output', str(presensi_release),
+            '--provenance', str(provenance),
             '--artifact-revision', qa_revision,
         ], cwd=ROOT, check=True)
-    tmp = Path(tempfile.mkdtemp(prefix='hollawall-presensi-browser-'))
-    public = tmp / 'public_html'
-    public.mkdir()
-    shutil.copytree(ROOT / 'artifacts' / 'rumahweb-presensi-release' / 'absen', public / 'absen')
-    shutil.copytree(ROOT / 'artifacts' / 'rumahweb-admin-release' / 'admin', public / 'admin')
+        subprocess.run([
+            sys.executable, 'scripts/build_rumahweb_admin_release.py',
+            '--output', str(admin_release),
+            '--provenance', str(provenance),
+            '--artifact-revision', qa_revision,
+            '--dashboard-dist', str(dashboard_dist),
+        ], cwd=ROOT, check=True)
+        public = tmp / 'public_html'
+        public.mkdir()
+        shutil.copytree(presensi_release / 'absen', public / 'absen')
+        shutil.copytree(admin_release / 'admin', public / 'admin')
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
     projects = [
         {'id': PROJECT_ID, 'name': 'Griya Wellness Center', 'company': 'Holla'},
         {'id': OTHER_PROJECT_ID, 'name': 'Fajar Distribution Hub', 'company': 'Texturin Surabaya'},

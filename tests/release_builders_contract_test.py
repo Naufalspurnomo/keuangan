@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 from scripts import build_koyeb_release, build_rumahweb_admin_release, build_rumahweb_presensi_release
@@ -71,6 +73,45 @@ def test_admin_builder_consumes_provenance_without_running_node(tmp_path: Path) 
     )
 
     assert_release_manifest(output / "admin", "rumahweb-admin")
+
+
+def test_admin_builder_cli_accepts_prebuilt_dashboard_dist(tmp_path: Path) -> None:
+    dashboard_dist = tmp_path / "dist"
+    (dashboard_dist / "assets").mkdir(parents=True)
+    (dashboard_dist / "assets" / "app.js").write_text("console.log('ok');", encoding="utf-8")
+    (dashboard_dist / "index.html").write_text(
+        '<html><script src="/admin/assets/app.js"></script></html>',
+        encoding="utf-8",
+    )
+    output = tmp_path / "admin-release-cli"
+    subprocess.run(
+        [
+            sys.executable,
+            "scripts/build_rumahweb_admin_release.py",
+            "--output",
+            str(output),
+            "--provenance",
+            str(write_provenance(tmp_path)),
+            "--artifact-revision",
+            SHA,
+            "--dashboard-dist",
+            str(dashboard_dist),
+            "--skip-dashboard-build",
+        ],
+        cwd=ROOT,
+        check=True,
+    )
+    assert_release_manifest(output / "admin", "rumahweb-admin")
+
+
+def test_presensi_browser_qa_uses_run_local_release_outputs() -> None:
+    source = (ROOT / "scripts" / "qa_presensi_browser.py").read_text(encoding="utf-8")
+    assert "ROOT / 'artifacts' / 'presensi-browser-qa-provenance.json'" not in source
+    assert "ROOT / 'artifacts' / 'rumahweb-presensi-release'" not in source
+    assert "ROOT / 'artifacts' / 'rumahweb-admin-release'" not in source
+    assert "'--output', str(presensi_release)" in source
+    assert "'--output', str(admin_release)" in source
+    assert "'--dashboard-dist', str(dashboard_dist)" in source
 
 
 def test_koyeb_builder_emits_release_manifest_for_container_context(tmp_path: Path) -> None:
