@@ -75,6 +75,34 @@ def test_public_surface_checker_fails_closed_after_bounded_attempts(tmp_path: Pa
     assert "marker=no" in result.stdout
 
 
+def test_public_surface_checker_rejects_file_scheme_without_copying(tmp_path: Path) -> None:
+    source = tmp_path / "private.html"
+    source.write_text("<html>Hollawall</html>", encoding="utf-8")
+    output = tmp_path / "copied.html"
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--url",
+            source.as_uri(),
+            "--marker",
+            "Hollawall",
+            "--output",
+            str(output),
+            "--attempts",
+            "1",
+            "--delay-seconds",
+            "0",
+        ],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+    )
+    assert result.returncode != 0
+    assert not output.exists()
+    assert "unsupported URL scheme" in result.stdout
+
+
 def test_production_smoke_uses_bounded_public_surface_checker() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
     assert "actions/checkout@11d5960a326750d5838078e36cf38b85af677262" in workflow
