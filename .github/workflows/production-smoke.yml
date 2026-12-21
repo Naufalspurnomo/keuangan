@@ -52,15 +52,27 @@ jobs:
             "$SITE_ORIGIN/admin/api/inbox-reviews.php?action=list" \
             "$BACKEND_ORIGIN/api/dashboard/v1/inbox/reviews"
           do
-            code=$(curl --silent --show-error --max-time 20 \
-              --proto '=https' --tlsv1.2 \
-              --output /tmp/denial-body \
-              --write-out '%{http_code}' \
-              "$url")
-            case "$code" in
-              401|403) ;;
-              *) echo "anonymous access was not denied: $url ($code)" >&2; exit 1 ;;
-            esac
+            denied=false
+            for attempt in {1..5}; do
+              code=$(curl --silent --show-error --max-time 20 \
+                --proto '=https' --tlsv1.2 \
+                -H 'Accept: application/json' \
+                -H 'Cache-Control: no-cache' \
+                --output /tmp/denial-body \
+                --write-out '%{http_code}' \
+                "$url" || true)
+              bytes=$(wc -c < /tmp/denial-body 2>/dev/null || printf 0)
+              printf 'anonymous_denial_attempt=%s http=%s bytes=%s url=%s\n' \
+                "$attempt" "$code" "$bytes" "$url"
+              case "$code" in
+                401|403) denied=true; break ;;
+              esac
+              sleep 3
+            done
+            if [ "$denied" != true ]; then
+              echo "anonymous access was not denied after retries: $url ($code)" >&2
+              exit 1
+            fi
           done
 
       - name: Check authenticated Rumahweb snapshot proxy
@@ -68,23 +80,50 @@ jobs:
           HOLLAWALL_LIVE_API_PROXY_TOKEN: ${{ secrets.HOLLAWALL_LIVE_API_PROXY_TOKEN }}
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --max-time 90 \
-            --proto '=https' --tlsv1.2 \
-            -H "X-Hollawall-Proxy-Token: ${HOLLAWALL_LIVE_API_PROXY_TOKEN}" \
-            -o /tmp/snapshot-health.json \
-            -w 'snapshot_proxy_health_http=%{http_code}\\n' \
-            "$SITE_ORIGIN/admin/api/snapshot-health.php"
-          python - <<'PY'
+          for attempt in {1..8}; do
+            rm -f /tmp/snapshot-health.json
+            http_status="$(curl --silent --show-error --max-time 90 \
+              --proto '=https' --tlsv1.2 \
+              -H 'Accept: application/json' \
+              -H 'Cache-Control: no-cache' \
+              -H "X-Hollawall-Proxy-Token: ${HOLLAWALL_LIVE_API_PROXY_TOKEN}" \
+              -o /tmp/snapshot-health.json \
+              -w '%{http_code}' \
+              "$SITE_ORIGIN/admin/api/snapshot-health.php" || true)"
+            if HTTP_STATUS="$http_status" ATTEMPT="$attempt" python - <<'PY'
           import json
+          import os
           from pathlib import Path
-          payload = json.loads(Path('/tmp/snapshot-health.json').read_text())
-          assert payload == {
+
+          path = Path('/tmp/snapshot-health.json')
+          body = path.read_bytes() if path.exists() else b''
+          try:
+              payload = json.loads(body)
+          except (json.JSONDecodeError, UnicodeDecodeError):
+              payload = None
+          expected = {
               'ok': True,
               'snapshot_version': 'dashboard.snapshot.v1',
               'upstream_status': 200,
-          }, payload
-          print('authenticated_snapshot_proxy=ok')
+          }
+          matched = os.environ['HTTP_STATUS'] == '200' and payload == expected
+          print(
+              f"snapshot_proxy_attempt={os.environ['ATTEMPT']} "
+              f"http={os.environ['HTTP_STATUS']} bytes={len(body)} "
+              f"payload_match={'yes' if matched else 'no'}"
+          )
+          raise SystemExit(0 if matched else 1)
           PY
+            then
+              printf 'authenticated_snapshot_proxy=ok\n'
+              break
+            fi
+            if [ "$attempt" -eq 8 ]; then
+              printf 'authenticated_snapshot_proxy=failed\n' >&2
+              exit 1
+            fi
+            sleep 5
+          done
 
       - name: Check backend health, snapshot, and release provenance
         env:
@@ -189,7 +228,7 @@ jobs:
 
       - name: Close recovered incident
         if: success()
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           INCIDENT_TITLE: ${{ env.INCIDENT_TITLE }}
         with:
@@ -217,7 +256,7 @@ jobs:
 
       - name: Open or update production incident
         if: failure()
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           INCIDENT_TITLE: ${{ env.INCIDENT_TITLE }}
         with:

@@ -184,3 +184,13 @@ def test_production_smoke_uses_bounded_public_surface_checker() -> None:
     assert "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" in workflow
     assert workflow.count("scripts/check_public_surface.py") == 2
     assert "--attempts 5" in workflow
+    denial = workflow.split("- name: Check anonymous denial", 1)[1].split(
+        "- name: Check authenticated Rumahweb snapshot proxy", 1
+    )[0]
+    assert "for attempt in {1..5}" in denial
+    assert "anonymous access was not denied after retries" in denial
+    proxy = workflow.split("- name: Check authenticated Rumahweb snapshot proxy", 1)[1].split(
+        "- name: Check backend health, snapshot, and release provenance", 1
+    )[0]
+    assert "for attempt in {1..8}" in proxy
+    assert "authenticated_snapshot_proxy=failed" in proxy
