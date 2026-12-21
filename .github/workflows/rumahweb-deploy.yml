@@ -81,26 +81,12 @@ jobs:
           if [ "$DEPLOY_SCOPE" = admin ]; then paths=(admin); fi
           current=true
           for path in "${paths[@]}"; do
-            output="/tmp/${path}-current-release.json"
-            if ! curl --fail --silent --show-error --location --max-time 30 \
-              --proto '=https' --tlsv1.2 \
-              -H 'Cache-Control: no-cache' \
-              "https://hollawall.com/${path}/release-manifest.json?sha=${RELEASE_SHA}&idempotency=1" \
-              -o "$output"; then
-              current=false
-              continue
-            fi
-            if ! python3 - "$RELEASE_SHA" "$output" <<'PY'
-          import json, pathlib, sys
-          expected, path = sys.argv[1:]
-          try:
-              payload = json.loads(pathlib.Path(path).read_text())
-          except Exception:
-              raise SystemExit(1)
-          observed = payload.get('artifact_revision') or payload.get('implementation_head_sha') or payload.get('release_sha')
-          raise SystemExit(0 if observed == expected else 1)
-          PY
-            then
+            if ! python3 scripts/check_release_manifest.py \
+              --url "https://hollawall.com/${path}/release-manifest.json?sha=${RELEASE_SHA}&idempotency=1" \
+              --expected-revision "$RELEASE_SHA" \
+              --output "/tmp/${path}-current-release.json" \
+              --attempts 5 \
+              --delay-seconds 3; then
               current=false
             fi
           done

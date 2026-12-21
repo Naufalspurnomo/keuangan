@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "check_public_surface.py"
 WORKFLOW = ROOT / ".github" / "workflows" / "production-smoke.yml"
+MANIFEST_SCRIPT = ROOT / "scripts" / "check_release_manifest.py"
 
 
 def run_checker(responses: list[bytes], tmp_path: Path) -> subprocess.CompletedProcess[str]:
@@ -101,6 +102,73 @@ def test_public_surface_checker_rejects_file_scheme_without_copying(tmp_path: Pa
     assert result.returncode != 0
     assert not output.exists()
     assert "unsupported URL scheme" in result.stdout
+
+
+def run_manifest_checker(responses: list[bytes], tmp_path: Path, expected: str) -> subprocess.CompletedProcess[str]:
+    calls = 0
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            nonlocal calls
+            body = responses[min(calls, len(responses) - 1)]
+            calls += 1
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            del format, args
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(MANIFEST_SCRIPT),
+                "--url",
+                f"http://127.0.0.1:{server.server_port}/release-manifest.json",
+                "--expected-revision",
+                expected,
+                "--output",
+                str(tmp_path / "manifest.json"),
+                "--attempts",
+                "3",
+                "--delay-seconds",
+                "0",
+            ],
+            cwd=ROOT,
+            text=True,
+            capture_output=True,
+        )
+        result.calls = calls  # type: ignore[attr-defined]
+        return result
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_release_manifest_checker_recovers_to_exact_revision(tmp_path: Path) -> None:
+    expected = "a" * 40
+    wrong = b'{"artifact_revision":"' + b"b" * 40 + b'"}'
+    exact = b'{"artifact_revision":"' + expected.encode() + b'"}'
+    result = run_manifest_checker([b"", wrong, exact], tmp_path, expected)
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert result.calls == 3  # type: ignore[attr-defined]
+    assert "revision_match=yes" in result.stdout
+
+
+def test_release_manifest_checker_fails_closed_on_wrong_revision(tmp_path: Path) -> None:
+    expected = "a" * 40
+    wrong = b'{"artifact_revision":"' + b"b" * 40 + b'"}'
+    result = run_manifest_checker([wrong], tmp_path, expected)
+    assert result.returncode != 0
+    assert result.calls == 3  # type: ignore[attr-defined]
+    assert "revision_match=no" in result.stdout
 
 
 def test_production_smoke_uses_bounded_public_surface_checker() -> None:
