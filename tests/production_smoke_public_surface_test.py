@@ -181,6 +181,6 @@ def test_release_manifest_checker_fails_closed_on_wrong_revision(tmp_path: Path)
 
 def test_production_smoke_uses_bounded_public_surface_checker() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
-    assert "actions/checkout@11d5960a326750d5838078e36cf38b85af677262" in workflow
+    assert "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" in workflow
     assert workflow.count("scripts/check_public_surface.py") == 2
     assert "--attempts 5" in workflow
