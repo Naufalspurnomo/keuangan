@@ -32,7 +32,7 @@ def check(
         observed = ""
         error = ""
         try:
-            status, content_type, body = fetch(url, timeout_seconds)
+            status, content_type, body = fetch(url, timeout_seconds, accept="application/json")
             payload = json.loads(body)
             if not isinstance(payload, dict):
                 raise ValueError("manifest root must be an object")

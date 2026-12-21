@@ -37,7 +37,7 @@ def cache_busted(url: str, attempt: int) -> str:
     return urllib.parse.urlunsplit(parsed._replace(query=urllib.parse.urlencode(query)))
 
 
-def fetch(url: str, timeout_seconds: float, redirects_left: int = 3) -> tuple[int, str, bytes]:
+def fetch(url: str, timeout_seconds: float, redirects_left: int = 3, accept: str = "text/html") -> tuple[int, str, bytes]:
     parsed = validate_target(url)
     port = parsed.port or (443 if parsed.scheme == "https" else 80)
     connection: http.client.HTTPConnection
@@ -48,7 +48,7 @@ def fetch(url: str, timeout_seconds: float, redirects_left: int = 3) -> tuple[in
     path = urllib.parse.urlunsplit(("", "", parsed.path or "/", parsed.query, ""))
     try:
         connection.request("GET", path, headers={
-            "Accept": "text/html",
+            "Accept": accept,
             "Cache-Control": "no-cache",
             "User-Agent": "HollawallProductionSmoke/1.0",
         })
@@ -62,7 +62,7 @@ def fetch(url: str, timeout_seconds: float, redirects_left: int = 3) -> tuple[in
     if status in {301, 302, 303, 307, 308} and location:
         if redirects_left < 1:
             raise RuntimeError("redirect limit exceeded")
-        return fetch(urllib.parse.urljoin(url, location), timeout_seconds, redirects_left - 1)
+        return fetch(urllib.parse.urljoin(url, location), timeout_seconds, redirects_left - 1, accept)
     return status, content_type, body
 
 
