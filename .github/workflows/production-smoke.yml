@@ -80,13 +80,15 @@ jobs:
           HOLLAWALL_LIVE_API_PROXY_TOKEN: ${{ secrets.HOLLAWALL_LIVE_API_PROXY_TOKEN }}
         run: |
           set -euo pipefail
+          proxy_token="$(printf '%s' "$HOLLAWALL_LIVE_API_PROXY_TOKEN" | tr -d '\r\n')"
+          test -n "$proxy_token"
           for attempt in {1..8}; do
             rm -f /tmp/snapshot-health.json
             http_status="$(curl --silent --show-error --max-time 90 \
               --proto '=https' --tlsv1.2 \
               -H 'Accept: application/json' \
               -H 'Cache-Control: no-cache' \
-              -H "X-Hollawall-Proxy-Token: ${HOLLAWALL_LIVE_API_PROXY_TOKEN}" \
+              -H "X-Hollawall-Proxy-Token: ${proxy_token}" \
               -o /tmp/snapshot-health.json \
               -w '%{http_code}' \
               "$SITE_ORIGIN/admin/api/snapshot-health.php" || true)"
