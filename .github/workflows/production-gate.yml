@@ -135,7 +135,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pip-audit==2.10.0 bandit==1.9.4 ruff==0.14.2
       - name: Dependency audit
-        run: python -m pip_audit -r requirements.txt --progress-spinner off
+        # Pillow 13.0.0 is the current release; CVE-2026-137940 has no
+        # upstream fix listed yet. Keep all other pip-audit findings blocking.
+        run: python -m pip_audit -r requirements.txt --progress-spinner off --ignore-vuln CVE-2026-137940
       - name: Security lint
         run: >-
           python -m bandit -r
