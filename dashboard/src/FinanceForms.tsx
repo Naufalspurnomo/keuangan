@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowDownLeft, ArrowUpRight, Check, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { ArrowDownLeft, ArrowUpRight, Check, Eye, Paperclip, RefreshCw, Trash2, X } from 'lucide-react'
 
 import {
   OFFICE_CATEGORIES,
@@ -21,6 +21,9 @@ import AmountInput from './RupiahAmountInput'
 import { visibleProjectStatus } from './projectStatus'
 import { CANONICAL_WALLETS, OFFICE_WRITE_CATEGORIES, PROJECT_CURRENT_INCOME_CATEGORIES, PROJECT_LOCAL_EXPENSE_CATEGORIES, canonicalCompaniesForWallet, canonicalPair } from './transactionMappings'
 import { jakartaToday } from './transactionApi'
+import { compressEvidenceImage } from './evidenceImage'
+import { projectTransactionEvidenceKey, type ProjectEvidenceApi, type ProjectTransactionEvidence } from './projectEvidenceApi'
+import type { ProjectDocumentSession } from './projectDocumentApi'
 
 const today = jakartaToday
 const tendonNumber = (category?: string | null) => category?.match(/^Tendon\s+(\d+)$/i)?.[1] ?? ''
@@ -93,7 +96,7 @@ export function ProjectForm({ project, onSave, onClose }: { project?: FinancePro
   </Modal>
 }
 
-export function TransactionForm({ projects, transaction, initialScope = 'project', initialDirection = 'expense', initialAmount, initialNotes, initialPaymentInvoiceId, lockedProjectId, onSave, onClose, liveWrite = false, canonicalProjectContext = false, currentDate }: { projects: FinanceProject[]; transaction?: FinanceTransaction; initialScope?: TransactionScope; initialDirection?: TransactionDirection; initialAmount?: number; initialNotes?: string; initialPaymentInvoiceId?: string; lockedProjectId?: string; onSave: (input: TransactionFormInput) => void | Promise<void>; onClose: () => void; liveWrite?: boolean; canonicalProjectContext?: boolean; currentDate?: string }) {
+export function TransactionForm({ projects, transaction, initialScope = 'project', initialDirection = 'expense', initialAmount, initialNotes, initialPaymentInvoiceId, lockedProjectId, onSave, onClose, liveWrite = false, canonicalProjectContext = false, currentDate, evidenceApi, evidenceSession }: { projects: FinanceProject[]; transaction?: FinanceTransaction; initialScope?: TransactionScope; initialDirection?: TransactionDirection; initialAmount?: number; initialNotes?: string; initialPaymentInvoiceId?: string; lockedProjectId?: string; onSave: (input: TransactionFormInput) => void | Promise<void>; onClose: () => void; liveWrite?: boolean; canonicalProjectContext?: boolean; currentDate?: string; evidenceApi?: ProjectEvidenceApi; evidenceSession?: ProjectDocumentSession }) {
   const submitting = useRef(false)
   const selectable = projects.filter((project) => liveWrite ? visibleProjectStatus(project.status) === 'active' : visibleProjectStatus(project.status) !== 'cancelled')
   const firstProject = selectable[0]
@@ -119,7 +122,54 @@ export function TransactionForm({ projects, transaction, initialScope = 'project
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [retryOnly, setRetryOnly] = useState(false)
+  const [evidence, setEvidence] = useState<ProjectTransactionEvidence | null>(null)
+  const [evidenceReady, setEvidenceReady] = useState(!transaction || !evidenceApi)
+  const [evidenceBusy, setEvidenceBusy] = useState(false)
+  const [evidenceError, setEvidenceError] = useState('')
+  const evidenceSourceKey = transaction ? projectTransactionEvidenceKey(transaction) : null
+  const loadEvidence = useCallback(async () => {
+    if (!transaction || !evidenceApi || !evidenceSourceKey) { setEvidenceReady(true); return }
+    setEvidenceReady(false)
+    setEvidenceError('')
+    try {
+      const rows = await evidenceApi.list(transaction.project_id ?? '')
+      setEvidence(rows.find((item) => item.ledger_source_key === evidenceSourceKey) ?? null)
+    } catch (reason) {
+      setEvidenceError(reason instanceof Error ? reason.message : 'Bukti transaksi belum dapat dimuat.')
+      setEvidence(null)
+    } finally { setEvidenceReady(true) }
+  }, [evidenceApi, evidenceSourceKey, transaction])
+  useEffect(() => { void loadEvidence() }, [loadEvidence])
   useEffect(() => { if (scope === 'office') setDirection('expense') }, [scope])
+  const openEvidence = async () => {
+    if (!evidence || !evidenceApi) return
+    setEvidenceBusy(true)
+    try {
+      const blob = await evidenceApi.download(evidence.id)
+      const url = URL.createObjectURL(blob)
+      window.open(url, '_blank', 'noopener,noreferrer')
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    } catch (reason) { setEvidenceError(reason instanceof Error ? reason.message : 'Bukti belum dapat dibuka.') }
+    finally { setEvidenceBusy(false) }
+  }
+  const changeEvidence = async (file: File | undefined) => {
+    if (!file || !evidenceApi || !evidenceSession || !transaction) return
+    setEvidenceBusy(true); setEvidenceError('')
+    try {
+      const compressed = await compressEvidenceImage(file)
+      if (evidence) await evidenceApi.replace(evidence, compressed, 'Penggantian foto bukti dari modal transaksi', evidenceSession)
+      else if (evidenceSourceKey) await evidenceApi.upload(transaction.project_id ?? '', evidenceSourceKey, compressed, evidenceSession)
+      await loadEvidence()
+    } catch (reason) { setEvidenceError(reason instanceof Error ? reason.message : 'Foto bukti belum dapat disimpan.') }
+    finally { setEvidenceBusy(false) }
+  }
+  const removeEvidence = async () => {
+    if (!evidence || !evidenceApi || !evidenceSession || !window.confirm('Hapus foto bukti transaksi ini?')) return
+    setEvidenceBusy(true); setEvidenceError('')
+    try { await evidenceApi.remove(evidence, 'Penghapusan foto bukti dari modal transaksi', evidenceSession); await loadEvidence() }
+    catch (reason) { setEvidenceError(reason instanceof Error ? reason.message : 'Foto bukti belum dapat dihapus.') }
+    finally { setEvidenceBusy(false) }
+  }
   const selected = lockedProject ?? projects.find((project) => project.id === projectId)
   useEffect(() => {
     if (locked || selected || !firstProject) return
@@ -195,6 +245,11 @@ export function TransactionForm({ projects, transaction, initialScope = 'project
         <AmountInput label="Biaya Admin" required={false} value={adminFee} onChange={setAdminFee} />
         <label className="wide"><span>Keterangan *</span><textarea rows={3} required maxLength={liveWrite ? ((locked || scope === 'project') ? 200 : 150) : undefined} value={notes} onChange={(event) => setNotes(event.target.value)} /></label></div>
       </fieldset>
+      {transaction && evidenceApi && transaction.project_id && <section className="transaction-evidence-editor" aria-label="Foto bukti transaksi">
+        <header><strong>Foto bukti transaksi</strong><span>Satu foto · privat · view-only saat dibuka</span></header>
+        {!evidenceReady ? <p role="status">Memuat foto bukti…</p> : evidence ? <div className="transaction-evidence-current"><button type="button" className="secondary-button" disabled={evidenceBusy} onClick={() => void openEvidence()}><Eye size={14} /> Lihat foto</button><label className="secondary-button"><RefreshCw size={14} /> Ganti foto<input type="file" aria-label="Ganti foto bukti transaksi" accept="image/jpeg,image/png,image/webp" disabled={evidenceBusy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void changeEvidence(file) }} /></label><button type="button" className="danger-button" disabled={evidenceBusy} onClick={() => void removeEvidence()}><Trash2 size={14} /> Hapus foto</button></div> : <label className="secondary-button"><Paperclip size={14} /> Tambah foto<input type="file" aria-label="Tambah foto bukti transaksi" accept="image/jpeg,image/png,image/webp" disabled={evidenceBusy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void changeEvidence(file) }} /></label>}
+        {evidenceError && <p className="form-error" role="alert">{evidenceError}</p>}
+      </section>}
       {projectCreationUnavailable && <p className="form-guidance" role="status">Belum ada Project aktif. Buat atau aktifkan Project sebelum mencatat transaksi Project.</p>}
       {!writeMappingAvailable && <p className="form-error" role="status">Pencatatan belum tersedia untuk pilihan ini.</p>}
       <ErrorNote error={error} /><footer><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Batal</button><button className="primary-button" disabled={busy || !writeMappingAvailable}>{busy ? 'Memverifikasi pencatatan…' : retryOnly ? 'Coba lagi permintaan yang sama' : transaction ? 'Simpan perubahan' : 'Tambah Transaksi'}</button></footer>

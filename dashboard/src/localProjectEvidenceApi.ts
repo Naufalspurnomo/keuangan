@@ -38,19 +38,12 @@ export function createLocalProjectEvidenceApi(): ProjectEvidenceApi {
         id: crypto.randomUUID(), project_id: projectId, ledger_source_key: ledgerSourceKey,
         mime_type: file.type as ProjectTransactionEvidence['mime_type'], byte_size: file.size,
         sha256: Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join(''),
-        original_name: file.name, review_status: 'pending', review_note: null, reviewed_at: null,
-        created_at: new Date().toISOString(), lock_version: 1, file,
+        original_name: file.name, created_at: new Date().toISOString(), lock_version: 1, file,
       }
+      const existing = await run<LocalEvidence[]>('readonly', (store) => store.getAll())
+      if (existing.some((item) => item.project_id === projectId && item.ledger_source_key === ledgerSourceKey)) throw new Error('Transaksi ini sudah memiliki foto bukti.')
       await run('readwrite', (store) => store.put(row))
       return row
-    },
-    async review(evidence, status, note) {
-      const current = await run<LocalEvidence | undefined>('readonly', (store) => store.get(evidence.id))
-      if (!current) throw new Error('Bukti lokal tidak ditemukan.')
-      if (current.lock_version !== evidence.lock_version) throw new Error('Bukti telah berubah. Muat ulang sebelum meninjau.')
-      const updated: LocalEvidence = { ...current, review_status: status, review_note: note, reviewed_at: new Date().toISOString(), lock_version: current.lock_version + 1 }
-      await run('readwrite', (store) => store.put(updated))
-      return updated
     },
     async replace(evidence, file, reason) {
       if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size < 1 || file.size > 5 * 1024 * 1024) throw new Error('Bukti wajib JPEG, PNG, atau WebP maksimal 5 MiB.')
@@ -63,8 +56,7 @@ export function createLocalProjectEvidenceApi(): ProjectEvidenceApi {
         id: crypto.randomUUID(), project_id: current.project_id, ledger_source_key: current.ledger_source_key,
         mime_type: file.type as ProjectTransactionEvidence['mime_type'], byte_size: file.size,
         sha256: Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join(''),
-        original_name: file.name, review_status: 'pending', review_note: null, reviewed_at: null,
-        created_at: new Date().toISOString(), lock_version: 1, file,
+        original_name: file.name, created_at: new Date().toISOString(), lock_version: 1, file,
       }
       await run('readwrite', (store) => { store.delete(current.id); return store.put(replacement) })
       return replacement

@@ -11,9 +11,6 @@ export interface ProjectTransactionEvidence {
   byte_size: number
   sha256: string
   original_name: string
-  review_status: 'pending' | 'approved' | 'rejected'
-  review_note: string | null
-  reviewed_at: string | null
   created_at: string
   lock_version: number
 }
@@ -54,19 +51,15 @@ function validateImage(file: File) {
 
 function normalize(value: unknown): ProjectTransactionEvidence {
   const row = object(value)
-  const status = row.review_status
   const mime = row.mime_type
-  if (!['pending', 'approved', 'rejected'].includes(String(status)) || !['image/jpeg', 'image/png', 'image/webp'].includes(String(mime))) throw new Error('Status bukti tidak valid.')
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(String(mime))) throw new Error('Format bukti tidak valid.')
   const size = row.byte_size
   const version = row.lock_version
   if (!Number.isSafeInteger(size) || Number(size) <= 0 || !Number.isSafeInteger(version) || Number(version) < 0) throw new Error('Metadata bukti tidak valid.')
   return {
     id: uuid(String(row.id)), project_id: uuid(String(row.project_id)), ledger_source_key: String(row.ledger_source_key),
     mime_type: mime as ProjectTransactionEvidence['mime_type'], byte_size: Number(size), sha256: String(row.sha256),
-    original_name: String(row.original_name), review_status: status as ProjectTransactionEvidence['review_status'],
-    review_note: typeof row.review_note === 'string' ? row.review_note : null,
-    reviewed_at: typeof row.reviewed_at === 'string' ? row.reviewed_at : null,
-    created_at: String(row.created_at), lock_version: Number(version),
+    original_name: String(row.original_name), created_at: String(row.created_at), lock_version: Number(version),
   }
 }
 
@@ -140,15 +133,6 @@ export function createProjectEvidenceApi(options: EvidenceApiOptions = {}) {
         }, body: JSON.stringify({ idempotency_key: idempotencyKey, expected_version: evidence.lock_version, reason: cleanReason }),
       })
       await jsonResponse(response)
-    },
-    async review(evidence: ProjectTransactionEvidence, status: 'approved' | 'rejected', note: string, session: ProjectDocumentSession) {
-      const { idempotencyKey, csrf } = sessionHeaders(session)
-      const response = await request(`${endpoint}?action=review&evidence_id=${encodeURIComponent(uuid(evidence.id))}`, {
-        method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, 'Idempotency-Key': idempotencyKey },
-        body: JSON.stringify({ expected_version: evidence.lock_version, status, note }),
-      })
-      return normalize(await jsonResponse(response))
     },
     async download(evidenceId: string) {
       const response = await request(`${endpoint}?action=download&evidence_id=${encodeURIComponent(uuid(evidenceId))}`, { credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: { Accept: 'image/jpeg, image/png, image/webp' } })

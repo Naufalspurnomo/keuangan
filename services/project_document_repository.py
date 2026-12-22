@@ -418,7 +418,7 @@ SELECT
             SELECT ARRAY_AGG(column_name ORDER BY ordinal_position) = ARRAY[
                 'id', 'project_id', 'ledger_source_key', 'mime_type', 'byte_size',
                 'sha256', 'original_name', 'image_bytes', 'review_status', 'review_note',
-                'reviewed_by', 'reviewed_at', 'created_by', 'created_at', 'lock_version'
+                'reviewed_by', 'reviewed_at', 'created_by', 'created_at', 'lock_version', 'active'
             ]::information_schema.sql_identifier[]
             FROM information_schema.columns
             WHERE table_schema = 'public' AND table_name = 'project_transaction_evidence'
@@ -943,6 +943,7 @@ def ensure_project_document_schema(dsn: str | None = None) -> dict[str, bool]:
         "034_project_ideal_targets.sql",
         "000_project_expense_classification.sql",
         "000_project_transaction_evidence_lifecycle.sql",
+        "000_project_transaction_evidence_single_active.sql",
     ]
     # Migration 031 is a numbered contract migration owned by the canonical
     # ledger runner. Startup only verifies its constraint when the feature flag
@@ -2717,9 +2718,13 @@ class ProjectDocumentRepository:
         result = dict(zip(columns, row))
         result["id"] = str(result["id"])
         result["project_id"] = str(result["project_id"])
-        for field in ("reviewed_by", "created_by"):
-            result[field] = _safe_json_object(result.get(field)) if result.get(field) else None
-        return result
+        return {
+            field: result[field]
+            for field in (
+                "id", "project_id", "ledger_source_key", "mime_type", "byte_size", "sha256",
+                "original_name", "created_at", "lock_version",
+            )
+        }
 
     @staticmethod
     def _classification_source(cursor: Any, project_id: str, source_key: str) -> dict[str, Any]:
@@ -2891,6 +2896,7 @@ class ProjectDocumentRepository:
                                    e.created_at, e.lock_version
                             FROM project_transaction_evidence e
                             WHERE e.project_id = %s
+                              AND e.active
                               AND NOT EXISTS (
                                   SELECT 1
                                   FROM project_transaction_evidence_events lifecycle
@@ -3009,6 +3015,7 @@ class ProjectDocumentRepository:
                         SELECT 1
                         FROM project_transaction_evidence e
                         WHERE e.project_id = %s AND e.ledger_source_key = %s
+                          AND e.active
                           AND NOT EXISTS (
                               SELECT 1
                               FROM project_transaction_evidence_events lifecycle
@@ -3053,6 +3060,8 @@ class ProjectDocumentRepository:
         except Exception as exc:
             if "uq_project_transaction_evidence_content" in str(exc):
                 raise ProjectDocumentConflict("identical evidence already exists") from exc
+            if "uq_project_transaction_evidence_one_active" in str(exc):
+                raise ProjectDocumentConflict("transaction already has evidence; replace it from transaction correction") from exc
             raise ProjectDocumentUnavailable(
                 f"Project evidence database unavailable: {type(exc).__name__}"
             ) from exc
@@ -3113,7 +3122,7 @@ class ProjectDocumentRepository:
                         """
                         SELECT e.project_id, e.ledger_source_key, e.lock_version
                         FROM project_transaction_evidence e
-                        WHERE e.id = %s AND e.lock_version = %s
+                        WHERE e.id = %s AND e.lock_version = %s AND e.active
                           AND NOT EXISTS (
                               SELECT 1
                               FROM project_transaction_evidence_events lifecycle
@@ -3134,6 +3143,10 @@ class ProjectDocumentRepository:
                             raise ProjectDocumentNotFound("evidence not found")
                         raise ProjectDocumentConflict("evidence changed; reload before replacing")
                     project_id, source_key, _lock_version = source
+                    cursor.execute(
+                        "UPDATE project_transaction_evidence SET active = FALSE WHERE id = %s AND active",
+                        (evidence_id,),
+                    )
                     cursor.execute(
                         "SELECT status FROM projects WHERE id = %s FOR SHARE",
                         (project_id,),
@@ -3187,6 +3200,8 @@ class ProjectDocumentRepository:
         except Exception as exc:
             if "uq_project_transaction_evidence_content" in str(exc):
                 raise ProjectDocumentConflict("identical evidence already exists") from exc
+            if "uq_project_transaction_evidence_one_active" in str(exc):
+                raise ProjectDocumentConflict("transaction already has evidence; replace it from transaction correction") from exc
             raise ProjectDocumentUnavailable(
                 f"Project evidence database unavailable: {type(exc).__name__}"
             ) from exc
@@ -3244,6 +3259,10 @@ class ProjectDocumentRepository:
                             raise ProjectDocumentNotFound("evidence not found")
                         raise ProjectDocumentConflict("evidence changed; reload before removing")
                     cursor.execute(
+                        "UPDATE project_transaction_evidence SET active = FALSE WHERE id = %s AND active",
+                        (evidence_id,),
+                    )
+                    cursor.execute(
                         """
                         INSERT INTO project_transaction_evidence_events (
                             evidence_id, event_type, actor, data
@@ -3264,76 +3283,6 @@ class ProjectDocumentRepository:
                 f"Project evidence database unavailable: {type(exc).__name__}"
             ) from exc
 
-    def review_transaction_evidence(
-        self,
-        evidence_id: str,
-        *,
-        status: str,
-        note: str,
-        expected_version: int,
-        idempotency_key: str,
-        actor: Mapping[str, Any],
-    ) -> dict[str, Any]:
-        if status not in {"approved", "rejected"}:
-            raise ValueError("unsupported evidence review status")
-        review_note = str(note or "").strip()
-        if len(review_note) > 1000 or (status == "rejected" and not review_note):
-            raise ValueError("rejected evidence requires a bounded review note")
-        request = {
-            "evidence_id": evidence_id, "status": status, "note": review_note,
-            "expected_version": expected_version,
-        }
-        actor_json, _ = _actor(actor)
-        try:
-            with self._connect() as connection:
-                with connection.cursor() as cursor:
-                    key_hash, _, replay = self._claim(
-                        cursor, "evidence.review", idempotency_key, request
-                    )
-                    if replay is not None:
-                        return replay
-                    cursor.execute(
-                        """
-                        UPDATE project_transaction_evidence
-                        SET review_status = %s, review_note = %s, reviewed_by = %s::jsonb,
-                            reviewed_at = NOW(), lock_version = lock_version + 1
-                        WHERE id = %s AND lock_version = %s AND review_status = 'pending'
-                          AND NOT EXISTS (
-                              SELECT 1
-                              FROM project_transaction_evidence_events lifecycle
-                              WHERE lifecycle.evidence_id = project_transaction_evidence.id
-                                AND lifecycle.event_type IN ('evidence.replaced', 'evidence.removed')
-                          )
-                        RETURNING id, project_id, ledger_source_key, mime_type, byte_size, sha256,
-                                  original_name, review_status, review_note, reviewed_by, reviewed_at,
-                                  created_by, created_at, lock_version
-                        """,
-                        (status, review_note or None, actor_json, evidence_id, expected_version),
-                    )
-                    result = self._evidence_metadata(cursor.fetchone())
-                    if result is None:
-                        cursor.execute("SELECT 1 FROM project_transaction_evidence WHERE id = %s", (evidence_id,))
-                        if cursor.fetchone() is None:
-                            raise ProjectDocumentNotFound("evidence not found")
-                        raise ProjectDocumentConflict("evidence optimistic lock or review state conflict")
-                    cursor.execute(
-                        """
-                        INSERT INTO project_transaction_evidence_events (
-                            evidence_id, event_type, actor, data
-                        ) VALUES (%s, 'evidence.reviewed', %s::jsonb, %s::jsonb)
-                        """,
-                        (evidence_id, actor_json, json.dumps({"status": status, "note": review_note})),
-                    )
-                    return self._complete(cursor, key_hash, result)
-        except ProjectDocumentError:
-            raise
-        except (ValueError, TypeError):
-            raise
-        except Exception as exc:
-            raise ProjectDocumentUnavailable(
-                f"Project evidence database unavailable: {type(exc).__name__}"
-            ) from exc
-
     def get_transaction_evidence_bytes(self, evidence_id: str) -> dict[str, Any]:
         try:
             with self._connect() as connection:
@@ -3343,6 +3292,7 @@ class ProjectDocumentRepository:
                         SELECT mime_type, byte_size, sha256, original_name, image_bytes
                         FROM project_transaction_evidence e
                         WHERE e.id = %s
+                          AND e.active
                           AND NOT EXISTS (
                               SELECT 1
                               FROM project_transaction_evidence_events lifecycle

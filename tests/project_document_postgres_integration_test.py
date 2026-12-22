@@ -3995,7 +3995,7 @@ def test_schema_migration_repairs_malformed_canonical_project_fk(dsn):
     assert project_document_schema_health(dsn)["ready"] is True
 
 
-def test_transaction_evidence_upload_review_reload_and_bytes_are_authoritative(repository):
+def test_transaction_evidence_upload_reload_and_bytes_are_authoritative(repository):
     created = project(repository, key="evidence-project-0001", status="active")
     project_id = created["project"]["id"]
     source_key = insert_income(repository._dsn, project_id, amount=450_000)
@@ -4010,35 +4010,13 @@ def test_transaction_evidence_upload_review_reload_and_bytes_are_authoritative(r
         idempotency_key="evidence-upload-command-0001",
         actor=ACTOR,
     )
-    assert uploaded["review_status"] == "pending"
+    assert "review_status" not in uploaded
     assert uploaded["byte_size"] == len(image)
     assert uploaded["sha256"] == hashlib.sha256(image).hexdigest()
     assert repository.list_transaction_evidence(project_id)[0]["id"] == uploaded["id"]
     persisted = repository.get_transaction_evidence_bytes(uploaded["id"])
     assert persisted["bytes"] == image
     assert persisted["sha256"] == uploaded["sha256"]
-
-    approved = repository.review_transaction_evidence(
-        uploaded["id"],
-        status="approved",
-        note="",
-        expected_version=uploaded["lock_version"],
-        idempotency_key="evidence-review-command-0001",
-        actor=ACTOR,
-    )
-    assert approved["review_status"] == "approved"
-    assert approved["lock_version"] == 1
-    assert repository.list_transaction_evidence(project_id)[0]["review_status"] == "approved"
-
-    replay = repository.review_transaction_evidence(
-        uploaded["id"],
-        status="approved",
-        note="",
-        expected_version=uploaded["lock_version"],
-        idempotency_key="evidence-review-command-0001",
-        actor=ACTOR,
-    )
-    assert replay == approved
 
 
 def test_transaction_evidence_rejects_cross_project_invalid_bytes_and_duplicate(repository):

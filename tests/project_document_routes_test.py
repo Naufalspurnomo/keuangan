@@ -225,11 +225,6 @@ class FakeProjectDocumentRepository:
         self.calls.append(("upload_transaction_evidence", project_id, kwargs))
         return {**self.list_transaction_evidence(project_id)[0], "sha256": hashlib.sha256(kwargs["image_bytes"]).hexdigest(), "byte_size": len(kwargs["image_bytes"])}
 
-    def review_transaction_evidence(self, evidence_id, **kwargs):
-        self._raise()
-        self.calls.append(("review_transaction_evidence", evidence_id, kwargs))
-        return {**self.list_transaction_evidence(PROJECT_ID)[0], "review_status": kwargs["status"], "review_note": kwargs["note"], "lock_version": kwargs["expected_version"] + 1}
-
     def replace_transaction_evidence(self, evidence_id, **kwargs):
         self._raise()
         self.calls.append(("replace_transaction_evidence", evidence_id, kwargs))
@@ -710,7 +705,7 @@ class ProjectDocumentRouteTests(unittest.TestCase):
         self.assertEqual(call[2]["values"]["applies_to_invoice_id"], DOCUMENT_ID)
 
 
-    def test_evidence_upload_list_review_and_download_are_owner_scoped(self):
+    def test_evidence_upload_list_and_download_are_owner_scoped(self):
         app, repository = self.make_app(enabled=True)
         client = app.test_client()
         self.login(client)
@@ -730,17 +725,6 @@ class ProjectDocumentRouteTests(unittest.TestCase):
         listed = client.get(f"/api/dashboard/v1/projects/{PROJECT_ID}/evidence")
         self.assertEqual(listed.status_code, 200)
         self.assertEqual(self.envelope(listed)["data"]["items"][0]["id"], EVIDENCE_ID)
-
-        reviewed = client.post(
-            f"/api/dashboard/v1/evidence/{EVIDENCE_ID}/review",
-            data=json.dumps({
-                "idempotency_key": IDEMPOTENCY_KEY, "expected_version": 0,
-                "status": "approved", "note": "",
-            }),
-            headers=self.write_headers(version='"0"'),
-        )
-        self.assertEqual(reviewed.status_code, 200)
-        self.assertEqual(self.envelope(reviewed)["data"]["review_status"], "approved")
 
         downloaded = client.get(f"/api/dashboard/v1/evidence/{EVIDENCE_ID}/download")
         self.assertEqual(downloaded.status_code, 200)

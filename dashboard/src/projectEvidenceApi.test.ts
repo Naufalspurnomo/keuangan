@@ -6,8 +6,7 @@ const projectId = '11111111-1111-4111-8111-111111111111'
 const evidenceId = '44444444-4444-4444-8444-444444444444'
 const item = {
   id: evidenceId, project_id: projectId, ledger_source_key: 'ledger:1', mime_type: 'image/png',
-  byte_size: 12, sha256: 'a'.repeat(64), original_name: 'bukti.png', review_status: 'pending',
-  review_note: null, reviewed_at: null, created_at: '2026-11-10T00:00:00Z', lock_version: 0,
+  byte_size: 12, sha256: 'a'.repeat(64), original_name: 'bukti.png', created_at: '2026-11-10T00:00:00Z', lock_version: 0,
 }
 const session = {
   csrfToken: 'csrf-token-that-is-long-enough',
@@ -28,21 +27,13 @@ describe('projectEvidenceApi', () => {
 
     const result = await api.upload(projectId, 'ledger:1', file, session)
 
-    expect(result.review_status).toBe('pending')
+    expect(result.original_name).toBe('bukti.png')
     expect(request.mock.calls[0][0]).toContain(`project_id=${projectId}`)
   })
 
-  it('reviews with explicit lock version and does not retry', async () => {
-    const request = vi.fn(async (_url: string, init?: RequestInit) => {
-      expect(JSON.parse(String(init?.body))).toEqual({ expected_version: 0, status: 'approved', note: '' })
-      return response({ ...item, review_status: 'approved', lock_version: 1 })
-    })
-    const api = createProjectEvidenceApi({ request: request as typeof fetch, keyFactory: () => 'evidence-command-key-0002' })
-
-    const result = await api.review(item as never, 'approved', '', session)
-
-    expect(result.review_status).toBe('approved')
-    expect(request).toHaveBeenCalledTimes(1)
+  it('does not expose an approve/disapprove operation', () => {
+    const api = createProjectEvidenceApi({ request: vi.fn() as typeof fetch })
+    expect('review' in api).toBe(false)
   })
 
   it('replaces and removes evidence with an explicit reason and optimistic lock', async () => {

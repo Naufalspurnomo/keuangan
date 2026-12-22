@@ -28,7 +28,7 @@ const rows = [
 ]
 
 const evidenceApi = {
-  list: vi.fn(async () => []), upload: vi.fn(), replace: vi.fn(), remove: vi.fn(), review: vi.fn(), download: vi.fn(),
+  list: vi.fn(async () => []), upload: vi.fn(), replace: vi.fn(), remove: vi.fn(), download: vi.fn(),
 }
 
 const api = {
@@ -93,31 +93,16 @@ describe('ProjectProfitabilityWorkspace', () => {
     expect(monthly).toHaveTextContent(/300\.000/)
   })
 
-  it('uploads evidence once, reloads authoritative status, and keeps review manual', async () => {
-    const item = {
-      id: '44444444-4444-4444-8444-444444444444', project_id: project.id, ledger_source_key: 'income',
-      mime_type: 'image/png' as const, byte_size: 12, sha256: 'a'.repeat(64), original_name: 'bukti.png',
-      review_status: 'pending' as const, review_note: null, reviewed_at: null,
-      created_at: '2026-11-10T00:00:00Z', lock_version: 0,
-    }
-    const evidence = {
-      list: vi.fn().mockResolvedValueOnce([]).mockResolvedValue([item]),
-      upload: vi.fn(async () => item), replace: vi.fn(), remove: vi.fn(), review: vi.fn(), download: vi.fn(),
-    }
-    const session = {
-      csrfToken: 'csrf-token-that-is-long-enough',
-      capabilities: { projectWrites: true, documentWrites: true, transactionCorrections: false, transactionReversals: false },
-    }
-    render(<ProjectProfitabilityWorkspace project={project} rows={rows} api={api} evidenceApi={evidence} session={session} />)
+  it('keeps transaction evidence view-only outside the edit modal', async () => {
+    const item = { id: '44444444-4444-4444-8444-444444444444', project_id: project.id, ledger_source_key: 'income', mime_type: 'image/png' as const, byte_size: 12, sha256: 'a'.repeat(64), original_name: 'bukti.png', created_at: '2026-11-10T00:00:00Z', lock_version: 0 }
+    const evidence = { list: vi.fn().mockResolvedValue([item]), upload: vi.fn(), replace: vi.fn(), remove: vi.fn(), download: vi.fn() }
+    render(<ProjectProfitabilityWorkspace project={project} rows={rows} api={api} evidenceApi={evidence} />)
     fireEvent.click(screen.getByRole('button', { name: 'Arus Kas' }))
-
-    const file = new File([new Uint8Array([137, 80, 78, 71])], 'bukti.png', { type: 'image/png' })
-    fireEvent.change((await screen.findAllByLabelText('Tambah foto bukti transaksi'))[0], { target: { files: [file] } })
-
-    await waitFor(() => expect(evidence.upload).toHaveBeenCalledWith(project.id, 'income', file, session))
     expect(await screen.findByText('Foto privat · satu foto per transaksi')).toBeTruthy()
-    expect(screen.getByText('Ganti foto')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Hapus foto' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Lihat foto' })).toBeTruthy()
+    expect(screen.queryByText('Tambah foto')).toBeNull()
+    expect(screen.queryByText('Ganti foto')).toBeNull()
+    expect(screen.queryByText('Hapus foto')).toBeNull()
   })
 
   it('does not invent contract remainder when authoritative summary is unavailable', async () => {

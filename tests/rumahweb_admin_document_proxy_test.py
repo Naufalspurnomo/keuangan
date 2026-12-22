@@ -483,7 +483,7 @@ class RumahwebAdminProjectDocumentProxyTests(unittest.TestCase):
             self.assertEqual(oversized.status_code, 413)
 
 
-    def test_private_evidence_upload_list_review_and_download_proxy(self):
+    def test_private_evidence_upload_list_and_download_proxy(self):
         image = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
         item = {
             "id": EVIDENCE_ID, "project_id": PROJECT_ID, "ledger_source_key": "ledger:1",
@@ -494,7 +494,6 @@ class RumahwebAdminProjectDocumentProxyTests(unittest.TestCase):
         responses = [
             (201, "application/json", self.success(item)),
             (200, "application/json", self.success({"items": [item]})),
-            (200, "application/json", self.success({**item, "review_status": "approved", "lock_version": 1})),
             (200, "image/png", image),
         ]
         with self.https_upstream(responses) as (root, cert, server):
@@ -527,14 +526,6 @@ class RumahwebAdminProjectDocumentProxyTests(unittest.TestCase):
                 self.assertEqual(listed.status_code, 200, listed.text)
                 self.assertEqual(listed.json()["data"]["items"][0]["id"], EVIDENCE_ID)
 
-                reviewed = requests.post(
-                    endpoint, params={"action": "review", "evidence_id": EVIDENCE_ID},
-                    headers=headers, json={"expected_version": 0, "status": "approved", "note": ""},
-                    timeout=10,
-                )
-                self.assertEqual(reviewed.status_code, 200, reviewed.text)
-                self.assertEqual(reviewed.json()["data"]["review_status"], "approved")
-
                 downloaded = requests.get(
                     endpoint, params={"action": "download", "evidence_id": EVIDENCE_ID},
                     headers=self.cookie(session_id), timeout=10,
@@ -546,8 +537,7 @@ class RumahwebAdminProjectDocumentProxyTests(unittest.TestCase):
                 self.assertEqual(server.received[0]["path"], f"/api/dashboard/v1/projects/{PROJECT_ID}/evidence")
                 self.assertIn("multipart/form-data", server.received[0]["headers"]["Content-Type"])
                 self.assertEqual(server.received[1]["path"], f"/api/dashboard/v1/projects/{PROJECT_ID}/evidence")
-                self.assertEqual(server.received[2]["path"], f"/api/dashboard/v1/evidence/{EVIDENCE_ID}/review")
-                self.assertEqual(server.received[3]["path"], f"/api/dashboard/v1/evidence/{EVIDENCE_ID}/download")
+                self.assertEqual(server.received[2]["path"], f"/api/dashboard/v1/evidence/{EVIDENCE_ID}/download")
 
     def test_expense_classification_routes_forward_exact_owner_request(self):
         result = {"source_key": "ledger:1", "classification": "project_cost", "amount": 1000, "date": "2026-11-01", "description": "Cat", "category": None}

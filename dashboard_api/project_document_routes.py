@@ -608,21 +608,6 @@ def create_project_document_blueprint(repository: Any) -> Blueprint:
         )
         return _response(result)
 
-    @blueprint.post("/evidence/<uuid:evidence_id>/review")
-    @owner_required
-    def review_transaction_evidence(evidence_id: UUID):
-        body, key, version, actor = _write_request(
-            allowed_fields=frozenset(
-                {"idempotency_key", "expected_version", "status", "note"}
-            )
-        )
-        result = repository.review_transaction_evidence(
-            str(evidence_id), status=str(body.get("status") or ""),
-            note=str(body.get("note") or ""), expected_version=version,
-            idempotency_key=key, actor=actor,
-        )
-        return _response(result)
-
     @blueprint.get("/evidence/<uuid:evidence_id>/download")
     @owner_required
     def download_transaction_evidence(evidence_id: UUID):

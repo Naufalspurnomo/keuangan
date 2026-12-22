@@ -326,33 +326,4 @@ if ($action === 'remove') {
     ], $payload, false);
 }
 
-if ($action === 'review') {
-    if (count($_GET) !== 2) {
-        ev_error(422, 'unsupported_fields', 'Evidence query fields are invalid.');
-    }
-    $evidence = ev_uuid($_GET['evidence_id'] ?? null);
-    $raw = file_get_contents('php://input', false, null, 0, 262145);
-    try {
-        $body = json_decode((string) $raw, true, 16, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
-    } catch (JsonException $exception) {
-        ev_error(422, 'invalid_json', 'Request body contains invalid JSON.');
-    }
-    if (!is_array($body) || array_is_list($body)
-        || array_diff(array_keys($body), ['expected_version', 'status', 'note'])
-        || !is_int($body['expected_version'] ?? null)
-        || !in_array($body['status'] ?? null, ['approved', 'rejected'], true)
-        || !is_string($body['note'] ?? null)) {
-        ev_error(422, 'invalid_evidence_review', 'Evidence review fields are invalid.');
-    }
-    $payload = json_encode([
-        'idempotency_key' => $key, 'expected_version' => $body['expected_version'],
-        'status' => $body['status'], 'note' => $body['note'],
-    ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-    session_write_close();
-    ev_proxy('POST', $base . '/evidence/' . $evidence . '/review', $token, [
-        'Accept: application/json', 'Content-Type: application/json',
-        'Idempotency-Key: ' . $key, 'If-Match: "' . $body['expected_version'] . '"',
-    ], $payload, false);
-}
-
 ev_error(400, 'invalid_action', 'Unsupported evidence action.');
