@@ -8,8 +8,8 @@ import { seedFinanceWorkspace } from './financeWorkspace'
 vi.mock('qrcode.react', async () => {
   const React = await import('react')
   return {
-    QRCodeCanvas: React.forwardRef<HTMLCanvasElement, { size: number; title?: string; value: string }>(
-      ({ size, title, value }, ref) => <canvas ref={ref} width={size} height={size} title={title} data-value={value} />,
+    QRCodeCanvas: React.forwardRef<HTMLCanvasElement, { size: number; title?: string; value: string; style?: import('react').CSSProperties }>(
+      ({ size, title, value, style }, ref) => <canvas ref={ref} width={size} height={size} style={{ width: size, height: size, ...style }} title={title} data-value={value} />,
     ),
   }
 })
@@ -75,6 +75,9 @@ describe('project presensi detail', () => {
     expect(canvas).toBeTruthy()
     expect(canvas?.width).toBe(1024)
     expect(canvas?.height).toBe(1024)
+    expect(canvas?.style.width).toBe('100%')
+    expect(canvas?.style.maxWidth).toBe('240px')
+    expect(canvas?.style.height).toBe('auto')
     expect(canvas?.dataset.value).toBe(`${window.location.origin}/presensi/?project_id=p26-griya`)
     expect(dialog.textContent).toContain(`${window.location.origin}/presensi/?project_id=p26-griya`)
     expect(dialog.textContent).toContain('Login, selfie, dan lokasi tetap diperlukan.')

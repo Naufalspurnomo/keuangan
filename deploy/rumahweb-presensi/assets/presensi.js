@@ -542,6 +542,8 @@
     proofBusy = true
     clear(notice); captureButton.disabled = true; captureButton.textContent = 'Membaca selfie & GPS…'; locationState.textContent = 'Mencari GPS'; locationState.className = 'state-pill working'
     try {
+      const captureSession = await requestJson('/presensi/api/capture.php')
+      csrf = captureSession.csrf; captureToken = captureSession.capture_token
       const [blob, observed] = await Promise.all([frameBlob(), getLocation()])
       selfieBlob = blob; selfieObservedAtMs = Date.now(); position = observed.coords; locationObservedAtMs = Number(observed.timestamp) || Date.now(); stopCamera()
       preview.src = URL.createObjectURL(blob); preview.hidden = false; captureButton.hidden = true; video.hidden = true; placeholder.hidden = true; retakeButton.hidden = false; openCameraButton.hidden = true

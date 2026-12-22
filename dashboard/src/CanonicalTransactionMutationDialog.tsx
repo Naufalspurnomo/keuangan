@@ -15,13 +15,14 @@ export interface TransactionMutationDraft {
   purchasedBy?: string | null
 }
 
-export default function CanonicalTransactionMutationDialog({ row, action, saving, onSubmit, onClose }: {
+export default function CanonicalTransactionMutationDialog({ row, action, saving, onSubmit, onClose, evidenceEditor }: {
   row: FinanceTransaction
   action: 'correction' | 'reversal'
 
   saving: boolean
   onSubmit: (draft: TransactionMutationDraft) => Promise<void>
   onClose: () => void
+  evidenceEditor?: import('react').ReactNode
 }) {
   const initialCategory = row.category ?? row.office_category ?? ''
   const initialTendon = initialCategory.match(/^Tendon\s+([1-9]\d{0,2})$/i)?.[1] ?? ''
@@ -90,6 +91,7 @@ export default function CanonicalTransactionMutationDialog({ row, action, saving
         {row.scope === 'project' && row.direction === 'expense' && category === 'Bahan' && <label><span>Dibeli oleh</span><input maxLength={100} value={purchasedBy} onChange={(event) => setPurchasedBy(event.target.value)} /></label>}
         <label className="wide"><span>Keterangan *</span><textarea required maxLength={200} rows={3} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
       </div></fieldset>}
+      {action === 'correction' && evidenceEditor}
       <label className="mutation-reason"><span>{action === 'correction' ? 'Alasan koreksi' : 'Keterangan penghapusan'} *</span><textarea required maxLength={300} rows={3} value={reason} disabled={saving} onChange={(event) => setReason(event.target.value)} /></label>
       {error && <p className="form-error" role="alert">{error}</p>}
       <footer><button type="button" className="secondary-button" onClick={onClose} disabled={saving}>Batal</button><button type="submit" className={action === 'correction' ? 'primary-button' : 'primary-button danger'} disabled={saving}>{saving ? action === 'correction' ? 'Menyimpan perubahan…' : 'Menghapus…' : action === 'correction' ? 'Simpan koreksi' : 'Hapus transaksi'}</button></footer>

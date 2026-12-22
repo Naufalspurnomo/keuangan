@@ -17,7 +17,7 @@ header('Cache-Control: no-store');
   <link rel="icon" href="/presensi/brand/hollawall-logo.png" />
   <title>Presensi Hollawall</title>
   <link rel="stylesheet" href="/presensi/assets/presensi.css?v=20261221-session-restore" />
-  <script src="/presensi/assets/presensi.js?v=20261221-session-restore" defer></script>
+  <script src="/presensi/assets/presensi.js?v=20261222-capture-refresh" defer></script>
 </head>
 <body>
   <header class="site-head">
