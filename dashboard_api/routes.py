@@ -127,8 +127,8 @@ SNAPSHOT_CACHE_SECONDS = 5
 class _SnapshotCache:
     """Short-lived in-process cache for the canonical snapshot.
 
-    Rebuilding the snapshot (4 separate DB reads + full aggregation) costs
-    seconds; clients poll this endpoint on every focus/visibility change and
+    Rebuilding the snapshot (one repeatable-read DB view plus full aggregation)
+    costs seconds; clients poll this endpoint on every focus/visibility change and
     after every mutation, so an unchanged snapshot is served from memory
     within a 5-second window. Concurrent misses share one rebuild instead of
     each starting their own and exhausting the connection pool. ETag/304

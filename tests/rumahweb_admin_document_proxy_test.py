@@ -41,10 +41,15 @@ class _UpstreamHandler(http.server.BaseHTTPRequestHandler):
                 "body": body,
             }
         )
-        status, content_type, payload = self.server.responses.pop(0)  # type: ignore[attr-defined]
+        response = self.server.responses.pop(0)  # type: ignore[attr-defined]
+        status, content_type, payload = response[:3]
+        response_headers = response[3] if len(response) > 3 else {}
         encoded = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
         self.send_response(status)
-        self.send_header("Content-Type", content_type)
+        if content_type:
+            self.send_header("Content-Type", content_type)
+        for name, value in response_headers.items():
+            self.send_header(name, value)
         self.send_header("Content-Length", str(len(encoded)))
         self.end_headers()
         self.wfile.write(encoded)
@@ -87,6 +92,7 @@ class RumahwebAdminProjectDocumentProxyTests(unittest.TestCase):
         canonical_ready: bool = False,
         projects: str = "https://example.invalid/api/dashboard/v1/projects",
         documents: str = "https://example.invalid/api/dashboard/v1/documents",
+        snapshot: str = "https://example.invalid/snapshot",
         public_origin: str = "https://finance.example.test",
     ):
         self.config.write_text(
@@ -94,7 +100,7 @@ class RumahwebAdminProjectDocumentProxyTests(unittest.TestCase):
             f"'username'=>'{self.username}',"
             f"'password_hash'=>'{self.password_hash}',"
             "'proxy_token'=>'synthetic-server-token-0001',"
-            "'upstream_snapshot_url'=>'https://example.invalid/snapshot',"
+            f"'upstream_snapshot_url'=>'{snapshot}',"
             "'transaction_writes_enabled'=>false,"
             f"'canonical_finance_writes_enabled'=>{'true' if canonical_enabled else 'false'},"
             f"'upstream_canonical_transactions_url'=>'{'https://example.invalid/api/dashboard/v1/canonical-transactions' if canonical_ready else ''}',"
@@ -333,6 +339,40 @@ class RumahwebAdminProjectDocumentProxyTests(unittest.TestCase):
                     response.json()["meta"]["capabilities"]
                     ["transaction_correction_reversal"]
                 )
+
+    def test_snapshot_proxy_preserves_etag_and_conditional_304(self):
+        snapshot = {"version": "dashboard.snapshot.v1", "meta": {"source": "test"}, "transactions": []}
+        responses = [
+            (200, "application/json", snapshot, {"ETag": '"snapshot-etag-0001"'}),
+            (304, "", b"", {"ETag": '"snapshot-etag-0001"'}),
+        ]
+        with self.https_upstream(responses) as (root, cert, server):
+            with self.php_server(ca_bundle=cert) as base:
+                self.write_config(
+                    enabled=False,
+                    canonical_enabled=True,
+                    canonical_ready=True,
+                    snapshot=root + "/snapshot",
+                    public_origin=base.removesuffix("/admin/"),
+                )
+                session_id, _csrf = self.login(base)
+                endpoint = base + "api/snapshot.php"
+                cookie = self.cookie(session_id)
+                first = requests.get(endpoint, headers=cookie, timeout=5)
+                self.assertEqual(first.status_code, 200, first.text)
+                self.assertEqual(first.json(), snapshot)
+                self.assertEqual(first.headers.get("ETag"), '"snapshot-etag-0001"')
+
+                second = requests.get(
+                    endpoint,
+                    headers={**cookie, "If-None-Match": first.headers["ETag"]},
+                    timeout=5,
+                )
+                self.assertEqual(second.status_code, 304, second.text)
+                self.assertEqual(second.headers.get("ETag"), '"snapshot-etag-0001"')
+
+            self.assertEqual([item["method"] for item in server.received], ["GET", "GET"])
+            self.assertEqual(server.received[1]["headers"].get("If-None-Match"), '"snapshot-etag-0001"')
 
     def test_project_read_and_write_routes_are_exact_and_headers_sanitized(self):
         responses = [

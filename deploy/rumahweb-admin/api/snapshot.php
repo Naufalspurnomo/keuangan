@@ -129,9 +129,14 @@ $headers = [
     'X-Hollawall-Proxy-Token: ' . $token,
     'X-Hollawall-Actor-Assertion: ' . actor_assertion($config, $upstreamPath, $actor),
 ];
+$ifNoneMatch = trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
+if ($ifNoneMatch !== '' && preg_match('/^(?:W\\/)?"[^"\\r\\n]+"(?:\\s*,\\s*(?:W\\/)?"[^"\\r\\n]+")*$/', $ifNoneMatch)) {
+    $headers[] = 'If-None-Match: ' . $ifNoneMatch;
+}
 
+$upstreamEtag = '';
 $curl = curl_init($upstream);
-curl_setopt_array($curl, [
+$curl_options = [
     CURLOPT_RETURNTRANSFER => true,
     CURLOPT_FOLLOWLOCATION => false,
     CURLOPT_CONNECTTIMEOUT => 12,
@@ -140,17 +145,41 @@ curl_setopt_array($curl, [
     // proxies so a healthy upstream is not misreported as unavailable.
     CURLOPT_TIMEOUT => 75,
     CURLOPT_HTTPHEADER => $headers,
+    CURLOPT_HEADERFUNCTION => static function ($curl_handle, string $header_line) use (&$upstreamEtag): int {
+        unset($curl_handle);
+        if (stripos($header_line, 'ETag:') === 0) {
+            $candidate = trim(substr($header_line, strlen('ETag:')));
+            if (preg_match('/^(?:W\\/)?"[^"\\r\\n]+"$/', $candidate)) {
+                $upstreamEtag = $candidate;
+            }
+        }
+        return strlen($header_line);
+    },
     CURLOPT_SSL_VERIFYPEER => true,
     CURLOPT_SSL_VERIFYHOST => 2,
-]);
+];
+if (!curl_setopt_array($curl, $curl_options)) {
+    curl_close($curl);
+    json_error(502, 'upstream_unavailable', 'Snapshot unavailable.');
+}
 $body = curl_exec($curl);
 $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
 $contentType = (string) curl_getinfo($curl, CURLINFO_CONTENT_TYPE);
 $failed = $body === false;
 curl_close($curl);
 
-if ($failed || $status < 200 || $status >= 300 || strpos(strtolower($contentType), 'application/json') === false) {
+if ($failed || !in_array($status, [200, 304], true)
+    || ($status === 200 && strpos(strtolower($contentType), 'application/json') === false)
+    || ($status === 304 && $upstreamEtag === '')) {
     json_error(502, 'upstream_unavailable', 'Snapshot unavailable.');
+}
+
+if ($upstreamEtag !== '') {
+    header('ETag: ' . $upstreamEtag);
+}
+if ($status === 304) {
+    http_response_code(304);
+    exit;
 }
 
 $decoded = json_decode((string) $body, true);

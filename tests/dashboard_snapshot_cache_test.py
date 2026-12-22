@@ -1,6 +1,6 @@
 """Snapshot endpoint must not rebuild the payload on every poll.
 
-Regression: canonical snapshot rebuild (4 DB reads + aggregation) answered
+Regression: canonical snapshot rebuild (one DB view plus aggregation) answered
 every request in ~2-9s, so focus/visibility-triggered reloads and
 post-mutation readbacks all paid the full rebuild cost. A 5s in-process
 cache serves repeat polls without recomputing ETag/body, concurrent misses
