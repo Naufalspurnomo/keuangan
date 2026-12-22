@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import sys
 
+import services.financial_sheets_recap_runtime as recap_runtime
 from services.finance_sheets_recap import FINANCE_TABS
 from services.financial_sheets_recap_runtime import (
     FinanceRecapError,
@@ -144,6 +146,76 @@ def test_recap_sheet_date_cells_are_real_sortable_sheets_dates():
     assert GoogleFinanceRecapWorkbook._sheet_cell("Holla", 0, "not-a-date") == "not-a-date"
     assert GoogleFinanceRecapWorkbook._sheet_cell("Holla", 1, "2026-12-17") == "2026-12-17"
     assert "Daftar Project" in FINANCE_TABS
+
+
+def test_recap_snapshot_uses_one_repeatable_read_connection_sequentially(monkeypatch):
+    calls = []
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def execute(self, statement):
+            calls.append(("isolation", statement))
+
+    connection = Connection()
+
+    active = False
+
+    def read(name, value, supplied_connection):
+        nonlocal active
+        assert supplied_connection is connection
+        assert not active
+        active = True
+        calls.append((name, supplied_connection))
+        active = False
+        return value
+
+    class FakeTransactions:
+        def list_effective_transactions(self, *, connection):
+            return read("transactions", [], connection)
+
+    class FakeProjects:
+        def list_projects(self, *, connection):
+            return read("projects", [], connection)
+
+    class FakeDebts:
+        def list_debts(self, *, connection):
+            return read("debts", [], connection)
+
+    class FakeRegistry:
+        def registry(self, *, connection):
+            return read("registry", {}, connection)
+
+    monkeypatch.setitem(
+        sys.modules,
+        "psycopg",
+        type("Psycopg", (), {"connect": staticmethod(lambda _dsn: connection)}),
+    )
+    monkeypatch.setattr(recap_runtime, "CanonicalFinanceService", lambda _repo: FakeTransactions())
+    monkeypatch.setattr(recap_runtime, "InterwalletDebtService", lambda _repo: FakeDebts())
+    monkeypatch.setattr(recap_runtime, "ProjectDocumentRepository", lambda _dsn: FakeProjects())
+    monkeypatch.setattr(recap_runtime, "CanonicalDashboardRepository", lambda _dsn: FakeRegistry())
+    monkeypatch.setattr(
+        recap_runtime,
+        "build_canonical_dashboard_snapshot",
+        lambda **kwargs: kwargs,
+    )
+
+    snapshot, projects, debts = recap_runtime._load_canonical_snapshot("postgresql://test")
+
+    assert calls == [
+        ("isolation", "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"),
+        ("transactions", connection),
+        ("projects", connection),
+        ("debts", connection),
+        ("registry", connection),
+    ]
+    assert snapshot["registry"] == {}
+    assert projects == []
+    assert debts == []
 
 
 def test_recap_schema_applies_only_after_canonical_tables_are_present_and_locks_migration():

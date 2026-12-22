@@ -701,22 +701,29 @@ class FinancialSheetsRecapWorker:
 
 
 def _load_canonical_snapshot(dsn: str) -> tuple[Mapping[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Read every recap input from one PostgreSQL visibility boundary.
+
+    The recap workbook is a projection of the canonical ledger, so it must not
+    combine transactions, projects, debts, and registry rows from different
+    commits. Keep these reads sequential: a PostgreSQL connection cannot be
+    safely shared by concurrent repository calls.
+    """
+    import psycopg
+
     transactions = CanonicalFinanceService(PostgresFinancialTransactionRepository(dsn))
     debts_service = InterwalletDebtService(PostgresInterwalletDebtRepository(dsn))
     projects_repository = ProjectDocumentRepository(dsn)
     dashboard_source = CanonicalDashboardRepository(dsn)
 
-    from concurrent.futures import ThreadPoolExecutor
+    with psycopg.connect(dsn) as snapshot_connection:
+        snapshot_connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        current_transactions = transactions.list_effective_transactions(
+            connection=snapshot_connection
+        )
+        projects = projects_repository.list_projects(connection=snapshot_connection)
+        debts = debts_service.list_debts(connection=snapshot_connection)
+        registry = dashboard_source.registry(connection=snapshot_connection)
 
-    with ThreadPoolExecutor(max_workers=4) as executor:
-        transactions_future = executor.submit(transactions.list_effective_transactions)
-        projects_future = executor.submit(projects_repository.list_projects)
-        debts_future = executor.submit(debts_service.list_debts)
-        registry_future = executor.submit(dashboard_source.registry)
-        current_transactions = transactions_future.result()
-        projects = projects_future.result()
-        debts = debts_future.result()
-        registry = registry_future.result()
     snapshot = build_canonical_dashboard_snapshot(
         transaction_chains=[[record] for record in current_transactions],
         projects=projects, debts=debts, registry=registry,

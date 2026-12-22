@@ -269,7 +269,7 @@ def register_dashboard(
             # the existing pool still controls connection lifetime.
             with connection_factory(dsn, autocommit=False) as snapshot_connection:
                 snapshot_connection.execute(
-                    "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"
+                    "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
                 )
                 effective = canonical_transaction_service.list_effective_transactions(
                     connection=snapshot_connection
