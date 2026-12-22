@@ -84,7 +84,7 @@ class DebtRepository(Protocol):
 
     def get(self, debt_id: str) -> tuple[dict[str, Any], list[dict[str, Any]]]: ...
 
-    def list_all(self) -> list[tuple[dict[str, Any], list[dict[str, Any]]]]: ...
+    def list_all(self, connection: Any | None = None) -> list[tuple[dict[str, Any], list[dict[str, Any]]]]: ...
 
 
 def _fail(field: str, reason: str) -> NoReturn:
@@ -644,7 +644,12 @@ class InterwalletDebtService:
             "events": events,
         }
 
-    def list_debts(self) -> list[dict[str, Any]]:
+    def list_debts(self, connection: Any | None = None) -> list[dict[str, Any]]:
+        rows = (
+            self._repository.list_all()
+            if connection is None
+            else self._repository.list_all(connection=connection)
+        )
         return [
             {
                 **debt,
@@ -653,7 +658,7 @@ class InterwalletDebtService:
                 "version": len(events),
                 "events": events,
             }
-            for debt, events in self._repository.list_all()
+            for debt, events in rows
         ]
 
     @staticmethod

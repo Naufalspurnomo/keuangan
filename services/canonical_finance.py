@@ -83,7 +83,7 @@ class FinancialRepository(Protocol):
 
     def chain(self, transaction_id: str) -> list[dict[str, Any]]: ...
 
-    def list_chains(self) -> list[list[dict[str, Any]]]: ...
+    def list_chains(self, connection: Any | None = None) -> list[list[dict[str, Any]]]: ...
 
 
 def _fail(field: str, reason: str) -> NoReturn:
@@ -543,9 +543,14 @@ class CanonicalFinanceService:
             "history": _serialize(chain),
         }
 
-    def list_effective_transactions(self) -> list[dict[str, Any]]:
+    def list_effective_transactions(self, connection: Any | None = None) -> list[dict[str, Any]]:
         results = []
-        for chain in self._repository.list_chains():
+        chains = (
+            self._repository.list_chains()
+            if connection is None
+            else self._repository.list_chains(connection=connection)
+        )
+        for chain in chains:
             latest = chain[-1]
             if latest["status"] != "reversal":
                 results.append({**_serialize(latest), "root_id": str(chain[0]["id"])})

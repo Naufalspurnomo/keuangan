@@ -1403,13 +1403,15 @@ class ProjectDocumentRepository:
                 f"Project document database unavailable: {type(exc).__name__}"
             ) from exc
 
-    def list_projects(self) -> list[dict[str, Any]]:
+    def list_projects(self, connection: Any | None = None) -> list[dict[str, Any]]:
+        owns_connection = connection is None
         try:
-            with self._connect() as connection:
+            connection = connection if connection is not None else self._connect()
+            if owns_connection:
                 connection.autocommit = True
-                with connection.cursor() as cursor:
-                    cursor.execute("SELECT " + _SELECT_PROJECT + " FROM projects ORDER BY created_at DESC, id")  # nosec B608 -- selected columns are module constants
-                    rows = cursor.fetchall()
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT " + _SELECT_PROJECT + " FROM projects ORDER BY created_at DESC, id")  # nosec B608 -- selected columns are module constants
+                rows = cursor.fetchall()
             return [_row_dict(None, _PROJECT_COLUMNS, row) or {} for row in rows]
         except ProjectDocumentError:
             raise
@@ -1417,6 +1419,11 @@ class ProjectDocumentRepository:
             raise ProjectDocumentUnavailable(
                 f"Project document database unavailable: {type(exc).__name__}"
             ) from exc
+        finally:
+            if owns_connection and connection is not None:
+                close = getattr(connection, "close", None)
+                if callable(close):
+                    close()
 
     def get_project(self, project_id: str) -> dict[str, Any]:
         try:

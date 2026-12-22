@@ -505,7 +505,7 @@ class PostgresFinancialTransactionRepository:
         finally:
             connection.close()
 
-    def list_chains(self) -> list[list[dict[str, Any]]]:
+    def list_chains(self, connection: Any | None = None) -> list[list[dict[str, Any]]]:
         """Read every immutable transaction chain in two bounded queries.
 
         The previous implementation selected roots, then opened a new connection
@@ -515,9 +515,11 @@ class PostgresFinancialTransactionRepository:
         same linear chains in memory while preserving fail-closed invariants.
         """
 
-        connection = self._connect()
+        owns_connection = connection is None
+        connection = connection if connection is not None else self._connect()
         try:
-            connection.autocommit = True
+            if owns_connection:
+                connection.autocommit = True
             with connection.pipeline():
                 records_cursor = connection.cursor()
                 records_cursor.execute(
@@ -546,7 +548,8 @@ class PostgresFinancialTransactionRepository:
             ]
             posting_rows = postings_cursor.fetchall()
         finally:
-            connection.close()
+            if owns_connection:
+                connection.close()
 
         records_by_id = {str(record["id"]): record for record in records}
         if len(records_by_id) != len(records):

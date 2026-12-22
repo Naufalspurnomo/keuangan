@@ -25,10 +25,12 @@ class CanonicalDashboardRepository:
 
         return psycopg.connect(self._dsn)
 
-    def registry(self) -> dict[str, list[dict[str, Any]]]:
-        connection = self._connect()
+    def registry(self, connection: Any | None = None) -> dict[str, list[dict[str, Any]]]:
+        owns_connection = connection is None
+        connection = connection if connection is not None else self._connect()
         try:
-            connection.autocommit = True
+            if owns_connection:
+                connection.autocommit = True
             with connection.pipeline():
                 wallets_cursor = connection.cursor()
                 wallets_cursor.execute(
@@ -82,7 +84,8 @@ class CanonicalDashboardRepository:
                 for row in adjustments_cursor.fetchall()
             ]
         finally:
-            connection.close()
+            if owns_connection:
+                connection.close()
         return {
             "wallets": wallets,
             "business_units": units,

@@ -284,10 +284,12 @@ class PostgresInterwalletDebtRepository:
         finally:
             connection.close()
 
-    def list_all(self) -> list[tuple[dict[str, Any], list[dict[str, Any]]]]:
-        connection = self._connect()
+    def list_all(self, connection: Any | None = None) -> list[tuple[dict[str, Any], list[dict[str, Any]]]]:
+        owns_connection = connection is None
+        connection = connection if connection is not None else self._connect()
         try:
-            connection.autocommit = True
+            if owns_connection:
+                connection.autocommit = True
             with connection.pipeline():
                 debts_cursor = connection.cursor()
                 debts_cursor.execute(
@@ -327,7 +329,8 @@ class PostgresInterwalletDebtRepository:
             event_rows = events_cursor.fetchall()
             posting_rows = postings_cursor.fetchall()
         finally:
-            connection.close()
+            if owns_connection:
+                connection.close()
 
         debts: list[dict[str, Any]] = []
         debts_by_id: dict[str, dict[str, Any]] = {}

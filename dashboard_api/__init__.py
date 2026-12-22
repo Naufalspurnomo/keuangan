@@ -262,23 +262,25 @@ def register_dashboard(
         )
 
         def load_canonical_snapshot():
-            # Four independent reads; the pool gives each its own connection.
-            # Run them concurrently so wall time is the slowest read, not the sum.
-            from concurrent.futures import ThreadPoolExecutor
-
-            with ThreadPoolExecutor(max_workers=4) as executor:
-                effective_future = executor.submit(
-                    canonical_transaction_service.list_effective_transactions
+            # Every component must observe one database snapshot. Separate
+            # connections can mix rows across concurrent commits (for example,
+            # a transaction without its project or posting). REPEATABLE READ
+            # keeps the dashboard internally consistent; reads are bounded and
+            # the existing pool still controls connection lifetime.
+            with connection_factory(dsn, autocommit=False) as snapshot_connection:
+                snapshot_connection.execute(
+                    "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"
                 )
-                projects_future = executor.submit(
-                    selected_project_documents.list_projects
+                effective = canonical_transaction_service.list_effective_transactions(
+                    connection=snapshot_connection
                 )
-                debts_future = executor.submit(canonical_debt_service.list_debts)
-                registry_future = executor.submit(dashboard_source.registry)
-                effective = effective_future.result()
-                projects = projects_future.result()
-                debts = debts_future.result()
-                registry = registry_future.result()
+                projects = selected_project_documents.list_projects(
+                    connection=snapshot_connection
+                )
+                debts = canonical_debt_service.list_debts(
+                    connection=snapshot_connection
+                )
+                registry = dashboard_source.registry(connection=snapshot_connection)
             return build_canonical_dashboard_snapshot(
                 transaction_chains=[[record] for record in effective],
                 projects=projects,
