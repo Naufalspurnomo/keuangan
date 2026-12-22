@@ -24,7 +24,7 @@ psycopg[binary,pool]>=3.3.0,<4
 # Image Processing (Lightweight)
 opencv-python-headless==4.9.0.80
 numpy==1.26.3
-Pillow==13.0.0
+Pillow==12.3.0
 
 # PDF
 reportlab==4.0.9
