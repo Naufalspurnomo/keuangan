@@ -287,6 +287,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
   const previousMobile = useRef(mobile)
   const pendingScroll = useRef<number | null>(null)
   const activeProjectLoad = useRef<Promise<void> | null>(null)
+  const projectRefreshPending = useRef(false)
   const prefetchedProjectLoad = useRef<Promise<ProjectListResult> | undefined>()
   const consumedProjectLoad = useRef<Promise<ProjectListResult> | null>(null)
   if (initialProjectLoad && initialProjectLoad !== consumedProjectLoad.current) {
@@ -364,14 +365,23 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
   }, [loadProductionProjects])
   useEffect(() => {
     if (!readOnly || !projectApi) return
-    const refresh = () => { if (document.visibilityState === 'visible') void loadProductionProjects() }
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return
+      if (active === 'projects') void loadProductionProjects()
+      else projectRefreshPending.current = true
+    }
     window.addEventListener('focus', refresh)
     document.addEventListener('visibilitychange', refresh)
     return () => {
       window.removeEventListener('focus', refresh)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [loadProductionProjects, projectApi, readOnly])
+  }, [active, loadProductionProjects, projectApi, readOnly])
+  useEffect(() => {
+    if (active !== 'projects' || !projectRefreshPending.current) return
+    projectRefreshPending.current = false
+    void loadProductionProjects()
+  }, [active, loadProductionProjects])
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('hollawall-theme', theme) }, [theme])
   useEffect(() => { try { localStorage.setItem('hollawall-sidebar-collapsed', String(sidebarCollapsed)) } catch { /* Preference remains available for this session. */ } }, [sidebarCollapsed])
   useEffect(() => { document.title = `${meta.title} — Hollawall` }, [meta.title])

@@ -213,6 +213,29 @@ describe('production live source mode', () => {
     expect(screen.queryByRole('button', { name: 'Buat Project' })).toBeNull()
   })
 
+  it('defers project focus refresh until the Project route becomes active', async () => {
+    let projectReads = 0
+    const request = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith('/admin/api/projects.php?action=list')) {
+        projectReads += 1
+        return productionProjectsResponse()
+      }
+      return liveResponse()
+    })
+    vi.stubGlobal('fetch', request)
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Dashboard' })
+    await waitFor(() => expect(projectReads).toBe(1))
+
+    act(() => window.dispatchEvent(new Event('focus')))
+    await act(async () => { await Promise.resolve() })
+    expect(projectReads).toBe(1)
+
+    fireEvent.click(navigation().getByRole('button', { name: 'Project' }))
+    await screen.findByRole('heading', { name: 'Project' })
+    await waitFor(() => expect(projectReads).toBe(2))
+  })
+
   it('keeps a cancelled debt correction quiet without sending a mutation', async () => {
     const snapshot = liveSnapshot()
     snapshot.debts[0] = { ...snapshot.debts[0], debt_id: '00000000-0000-4000-8000-000000000201', version: 1, events: [{ id: '00000000-0000-4000-8000-000000000202', event_type: 'disbursement', amount: 500_000, occurred_at: '2026-10-20T00:00:00Z' }] }

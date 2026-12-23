@@ -74,7 +74,7 @@ export default function ProjectCommandCenter({ workspace, onAdd, onEdit, onCompl
     return status === project.status ? project : { ...project, status }
   }), [workspace.projects])
   const years = useMemo(() => projectYearOptions(workspace), [workspace])
-  const initialView = useRef(storedProjectView()).current
+  const [initialView] = useState(storedProjectView)
   const [year, setYear] = useState(() => initialView.year && years.includes(initialView.year) ? initialView.year : snapshotYear)
   const [company, setCompany] = useState<'all' | CompanyId>(() => initialView.company && ['all', ...COMPANIES].includes(initialView.company) ? initialView.company : 'all')
   const [status, setStatus] = useState<'all' | ProjectStatus>(() => initialView.status && ['all', ...statusOrder].includes(initialView.status) ? initialView.status : 'all')
