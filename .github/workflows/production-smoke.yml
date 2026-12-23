@@ -50,7 +50,9 @@ jobs:
           for url in \
             "$SITE_ORIGIN/admin/api/snapshot.php" \
             "$SITE_ORIGIN/admin/api/inbox-reviews.php?action=list" \
-            "$BACKEND_ORIGIN/api/dashboard/v1/inbox/reviews"
+            "$SITE_ORIGIN/admin/api/agent.php?action=state" \
+            "$BACKEND_ORIGIN/api/dashboard/v1/inbox/reviews" \
+            "$BACKEND_ORIGIN/api/dashboard/v1/agent/state"
           do
             denied=false
             for attempt in {1..5}; do

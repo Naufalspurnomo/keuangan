@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowDownUp,
+  Bot,
   Building2,
   ClipboardCheck,
   DraftingCompass,
@@ -20,6 +21,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 
+import AgentWorkspace from './AgentWorkspace'
 import { DebtForm, TransactionForm } from './FinanceForms'
 import DeleteConfirmationDialog, { type DeleteConfirmation } from './DeleteConfirmationDialog'
 import { dateLabel, IDR } from './financeView'
@@ -89,7 +91,7 @@ import {
   type ProductionProjectStatus,
 } from './projectDocuments'
 
-type Page = 'overview' | 'cashflow' | 'wallets' | 'projects' | 'presensi' | 'office' | 'debts' | 'reports' | 'inbox-reviews'
+type Page = 'overview' | 'cashflow' | 'wallets' | 'projects' | 'presensi' | 'office' | 'debts' | 'reports' | 'agent' | 'inbox-reviews'
 type Modal =
   | { kind: 'project'; value?: FinanceProject }
   | { kind: 'complete-project'; value: FinanceProject }
@@ -97,7 +99,7 @@ type Modal =
   | { kind: 'debt'; value?: FinanceDebt; projectId?: string; borrower?: string }
   | null
 const MOBILE_NAVIGATION_QUERY = '(max-width: 900px)'
-const PAGES: Page[] = ['overview', 'cashflow', 'wallets', 'projects', 'presensi', 'office', 'debts', 'reports', 'inbox-reviews']
+const PAGES: Page[] = ['overview', 'cashflow', 'wallets', 'projects', 'presensi', 'office', 'debts', 'reports', 'agent', 'inbox-reviews']
 
 function routeHash(page: Page, projectId?: string, detail?: Partial<ProjectDocumentRoute>) {
   if (page === 'projects' && projectId) return projectDocumentRoute({ projectId, tab: detail?.tab ?? 'transactions', document: detail?.document, type: detail?.type })
@@ -145,6 +147,7 @@ const pageMeta: Record<Page, { eyebrow: string; title: string; copy: string }> =
   office: { eyebrow: 'KEBUTUHAN KANTOR', title: 'Operasional Kantor', copy: 'Biaya kantor yang terpisah dari Project.' },
   debts: { eyebrow: 'PERGERAKAN INTERNAL', title: 'Hutang', copy: 'Hutang antar-dompet tanpa mengubah kas konsolidasi.' },
   reports: { eyebrow: 'PELAPORAN', title: 'Laporan', copy: 'Filter, pratinjau, dan ekspor PDF.' },
+  agent: { eyebrow: 'ASISTEN', title: 'Agent', copy: 'Tanya dan kerjakan keuangan kantor lewat percakapan.' },
   'inbox-reviews': { eyebrow: 'KOTAK MASUK', title: 'Perlu Ditinjau', copy: 'Pesan tahan gagal yang memerlukan keputusan owner.' },
 }
 
@@ -171,10 +174,11 @@ function Sidebar({ active, open, mobile, collapsed, toggleCollapsed, close, navi
     ['office', 'Operasional Kantor', HardHat, 'operations'],
     ['debts', 'Hutang', HandCoins, 'debt'],
     ['reports', 'Laporan', NotebookTabs, 'report-book'],
+    ['agent', 'Agent', Bot, 'agent'],
   ]
   const navAction: Record<Exclude<Page, 'inbox-reviews'>, ActionId> = {
     overview: 'nav.dashboard', cashflow: 'nav.cashflow', wallets: 'nav.wallets', projects: 'nav.projects', presensi: 'nav.presensi',
-    office: 'nav.office', debts: 'nav.debts', reports: 'nav.reports',
+    office: 'nav.office', debts: 'nav.debts', reports: 'nav.reports', agent: 'nav.agent',
   }
   const hidden = mobile && !open
   return <>
@@ -629,6 +633,12 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
     }
   }
 
+  /** The Agent can change projects too, so both the snapshot and the registry reload. */
+  const refreshAfterAgent = () => {
+    void onRefreshSnapshot?.().catch(() => notify('Data tersimpan, tetapi angka di Dashboard belum diperbarui. Muat ulang halaman.', 'warning', { source: 'agent-readback' }))
+    if (projectApi) void loadProductionProjects(true)
+  }
+
   const saveProductionProject = async (draft: ProjectDraft) => {
     if (!projectApi) return
     setProjectBusy(true)
@@ -904,6 +914,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
                 : active === 'projects' ? <ProjectCommandCenter workspace={finance.workspace} onAdd={() => setModal({ kind: 'project' })} onEdit={(value) => setModal({ kind: 'project', value })} onComplete={(value) => setModal({ kind: 'complete-project', value })} onQuickComplete={completeProjectNow} onDelete={(value) => confirmDeleteLocalProject(value)} onOpen={openProject} readOnly={false} canAdd={false} iconActions />
             : active === 'office' ? <OfficeWorkspace workspace={finance.workspace} onAdd={() => setModal({ kind: 'transaction', scope: 'office' })} onEdit={(value) => setModal({ kind: 'transaction', value })} onDelete={confirmDeleteTransaction} onCorrect={canMutateTransactions ? (row) => openTransactionMutation(row, 'correction') : undefined} onReverse={canMutateTransactions ? (row) => openTransactionMutation(row, 'reversal') : undefined} lifecycleBusyId={transactionLifecycleBusyId} readOnly={readOnly} canCreateTransactions={canCreateTransactions} />
               : active === 'debts' ? <DebtWorkspace workspace={finance.workspace} onAdd={() => setModal({ kind: 'debt' })} onEdit={readOnly ? undefined : (value) => setModal({ kind: 'debt', value })} onDelete={readOnly ? undefined : confirmDeleteDebt} onRepay={readOnly && liveWriteSession?.debtWritesEnabled && onRepayLiveDebt ? (value) => setModal({ kind: 'debt', value }) : undefined} onCorrect={readOnly && liveWriteSession?.debtWritesEnabled && onMutateLiveDebt ? (debt) => openDebtMutation(debt, 'correction') : undefined} onReverse={readOnly && liveWriteSession?.debtWritesEnabled && onMutateLiveDebt ? (debt) => openDebtMutation(debt, 'reversal') : undefined} canCreate={!readOnly || Boolean(liveWriteSession?.debtWritesEnabled && onCreateLiveDebt)} />
+                : active === 'agent' ? <AgentWorkspace workspace={finance.workspace} csrfToken={liveWriteSession?.csrfToken ?? ''} live={readOnly && !forceReadOnly} onDataChanged={refreshAfterAgent} />
                 : active === 'inbox-reviews' && inboxReviewApi ? <InboxReviewWorkspace api={inboxReviewApi} csrfToken={liveWriteSession?.csrfToken ?? ''} readOnly={forceReadOnly} />
                   : <ReportsWorkspace workspace={finance.workspace} />
 
@@ -925,8 +936,8 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
         </header>
         <div className="content">
           {readOnly && liveSnapshotError && <section className="document-state-alert live-data-warning" role="alert"><strong>Data keuangan tidak terverifikasi.</strong> Pembaruan gagal: {liveSnapshotError.message}. Angka yang tampil adalah pembacaan terakhir, bukan data terbaru.</section>}
-          {readOnly && !canCreateTransactions && !['inbox-reviews', 'presensi'].includes(active) && <p className="form-error">{liveWriteStatus ?? 'Pencatatan transaksi belum tersedia.'}</p>}
-          {!['overview', 'projects', 'reports', 'inbox-reviews'].includes(active) && <header className="page-heading"><div><h1>{meta.title}</h1><p>{meta.copy}</p></div></header>}
+          {readOnly && !canCreateTransactions && !['inbox-reviews', 'presensi', 'agent'].includes(active) && <p className="form-error">{liveWriteStatus ?? 'Pencatatan transaksi belum tersedia.'}</p>}
+          {!['overview', 'projects', 'reports', 'agent', 'inbox-reviews'].includes(active) && <header className="page-heading"><div><h1>{meta.title}</h1><p>{meta.copy}</p></div></header>}
           <div className={`workspace-route${routeMotionAlt ? ' is-motion-alt' : ''}`} data-page={route.page}>
             {content}
           </div>

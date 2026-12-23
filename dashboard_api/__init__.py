@@ -329,5 +329,70 @@ def register_dashboard(
         )
         app.register_blueprint(create_debt_blueprint(canonical_debt_service))
 
+    if dsn and snapshot_loader is not None:
+        _register_agent(
+            app,
+            dsn=dsn,
+            connection_factory=connection_factory,
+            snapshot_loader=snapshot_loader,
+            snapshot_cache=snapshot_cache,
+            transaction_service=transaction_service,
+            canonical_transaction_service=canonical_transaction_service,
+            canonical_debt_service=canonical_debt_service,
+            project_documents=selected_project_documents,
+        )
+
+
+def _register_agent(
+    app: Flask,
+    *,
+    dsn: str,
+    connection_factory: Any,
+    snapshot_loader: Any,
+    snapshot_cache: Any,
+    transaction_service: Any,
+    canonical_transaction_service: Any,
+    canonical_debt_service: Any,
+    project_documents: Any,
+) -> None:
+    """Attach the Agent to the same services and write gates the dashboard uses."""
+    from dashboard_api.agent_routes import create_agent_blueprint
+    from services.agent.actions import Services
+    from services.agent.runner import AgentRunner
+    from services.agent.store import AgentStore
+    from services.project_documents import ProjectDocumentService
+
+    authority = app.extensions.get("canonical_finance_write_authority")
+
+    def finance_ready() -> bool:
+        if not app.config["CANONICAL_FINANCE_WRITES_ENABLED"] or not callable(authority):
+            return False
+        try:
+            return authority() == "postgresql"
+        except Exception:
+            return False
+
+    def documents_ready() -> bool:
+        return bool(app.config["PROJECT_DOCUMENT_WRITES_ENABLED"])
+
+    services = Services(
+        transactions=transaction_service,
+        canonical_transactions=canonical_transaction_service,
+        debts=canonical_debt_service,
+        gateway=app.extensions.get("finance_write_authority_gateway"),
+        documents=project_documents,
+        document_service=ProjectDocumentService(project_documents),
+        finance_ready=finance_ready,
+        documents_ready=documents_ready,
+    )
+    store = AgentStore(dsn, connection_factory=connection_factory)
+    runner = AgentRunner(store, services, snapshot_loader, on_saved=snapshot_cache.clear)
+    app.extensions["agent_runner"] = runner
+    app.register_blueprint(
+        create_agent_blueprint(
+            store, runner, can_write=lambda: finance_ready() and documents_ready()
+        )
+    )
+
 
 __all__ = ["register_dashboard"]
