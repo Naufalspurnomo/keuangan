@@ -69,6 +69,21 @@ describe('global presensi workspace', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('destination_id=project-a'))).toBe(true))
   })
 
+  it('preserves the employee directory after switching back to the attendance feed', () => {
+    render(<PresensiWorkspace localProjects={[]} />)
+
+    expect(screen.queryByRole('heading', { name: 'Karyawan' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Karyawan' }))
+    fireEvent.change(screen.getByLabelText('Cari nama karyawan'), { target: { value: 'Ari' } })
+    expect(screen.getByDisplayValue('Ari')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Presensi harian' }))
+    expect(screen.queryByRole('heading', { name: 'Karyawan' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Karyawan' }))
+
+    expect(screen.getByDisplayValue('Ari')).toBeTruthy()
+  })
+
   it('keeps the session open when returning from evidence and retains the status filter on refresh', async () => {
     render(<PresensiWorkspace />)
     const row = (await screen.findByText('Anton')).closest('details')!

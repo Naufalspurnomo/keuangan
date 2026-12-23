@@ -25,10 +25,13 @@ const PAGE_SIZE = 50
 const DELETE_DATE = new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' })
 
 export default function PresensiWorkspace({ localProjects, csrfToken = '' }: { localProjects?: readonly LocalDestination[]; csrfToken?: string }) {
-  const [employees, setEmployees] = useState(() => window.location.hash === '#presensi?view=karyawan')
+  const initialEmployees = window.location.hash === '#presensi?view=karyawan'
+  const [employees, setEmployees] = useState(initialEmployees)
+  const [employeesVisited, setEmployeesVisited] = useState(initialEmployees)
   const [historyTarget, setHistoryTarget] = useState<{ id: string; name: string } | null>(null)
   if (import.meta.env.DEV && !localProjects) return <AttendanceFeed csrfToken={csrfToken} />
   const selectView = (showEmployees: boolean) => {
+    if (showEmployees) setEmployeesVisited(true)
     setEmployees(showEmployees)
     window.history.replaceState(window.history.state, '', showEmployees ? '#presensi?view=karyawan' : '#presensi')
   }
@@ -38,10 +41,10 @@ export default function PresensiWorkspace({ localProjects, csrfToken = '' }: { l
       <button aria-pressed={employees} onClick={() => selectView(true)}>Karyawan</button>
     </nav>
     <div hidden={employees}><AttendanceFeed localProjects={localProjects} historyTarget={historyTarget} csrfToken={csrfToken} /></div>
-    {employees && (import.meta.env.DEV && localProjects ? <EmployeePreview /> : <EmployeeDirectory onShowHistory={(id, name) => {
+    {employeesVisited && <div hidden={!employees}>{import.meta.env.DEV && localProjects ? <EmployeePreview /> : <EmployeeDirectory onShowHistory={(id, name) => {
       setHistoryTarget({ id, name })
       selectView(false)
-    }} />)}
+    }} />}</div>}
   </>
 }
 
