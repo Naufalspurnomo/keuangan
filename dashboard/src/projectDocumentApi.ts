@@ -101,7 +101,19 @@ export class ProjectDocumentApiError extends Error {
 }
 
 export type IdealTargets = Record<'A' | 'B' | 'C', Record<string, string>>
-export interface ProjectIdealTargets { project_id: string; targets: IdealTargets; lock_version: number }
+export type IdealBasisSource = 'sales_order' | 'quotation_accepted' | 'quotation_sent' | 'quotation_draft'
+/** Agreed deal value behind the simulation. Null when the Project has no usable quotation or Sales Order. */
+export interface IdealBasis { source: IdealBasisSource; amount: number; version: number | null; number: string | null }
+export interface ProjectIdealTargets { project_id: string; targets: IdealTargets; lock_version: number; basis?: IdealBasis | null }
+
+function normalizeIdealBasis(value: unknown): IdealBasis | null {
+  if (value === undefined || value === null) return null
+  const item = record(value)
+  if (!item || !['sales_order', 'quotation_accepted', 'quotation_sent', 'quotation_draft'].includes(String(item.source))
+      || !Number.isSafeInteger(item.amount) || Number(item.amount) <= 0
+      || (item.version !== null && !Number.isSafeInteger(item.version))) throw new ProjectDocumentApiError('Nilai Quotation tidak valid.', { code: 'invalid_ideal_targets' })
+  return { source: item.source as IdealBasisSource, amount: Number(item.amount), version: item.version as number | null, number: nullableText(item.number) }
+}
 
 function normalizeIdealTargets(value: unknown): ProjectIdealTargets {
   const item = record(value)
@@ -123,7 +135,7 @@ function normalizeIdealTargets(value: unknown): ProjectIdealTargets {
       targets[level][name] = value
     }
   }
-  return { project_id: item.project_id.toLowerCase(), targets, lock_version: Number(item.lock_version) }
+  return { project_id: item.project_id.toLowerCase(), targets, lock_version: Number(item.lock_version), ...('basis' in item ? { basis: normalizeIdealBasis(item.basis) } : {}) }
 }
 
 export function paymentSummaryErrorMessage(error: unknown, fallback = 'Ringkasan pembayaran belum bisa dimuat.'): string {
