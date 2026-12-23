@@ -179,9 +179,10 @@ describe('ProjectQuotationPanel', () => {
   })
 
   it('creates a structured draft from project-derived recipient data and confirms authoritative readback', async () => {
+    const onNotice = vi.fn()
     const subject = api()
     subject.list.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('Readback terputus')).mockResolvedValue([item])
-    render(<ProjectQuotationPanel project={project} session={session} api={subject} onApplied={vi.fn()} />)
+    render(<ProjectQuotationPanel project={project} session={session} api={subject} onApplied={vi.fn()} onNotice={onNotice} />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Buat quotation' }))
     expect(screen.getByLabelText('Template merek')).toHaveValue('HOLLAWALL · A5')
@@ -233,7 +234,7 @@ describe('ProjectQuotationPanel', () => {
     await waitFor(() => expect(subject.list).toHaveBeenCalledTimes(3))
     expect(subject.create).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('heading', { name: 'Buat quotation' })).toBeNull()
-    expect(await screen.findByText('Quotation tersimpan dan berhasil dipulihkan.')).toBeTruthy()
+    expect(onNotice).toHaveBeenCalledWith('Quotation tersimpan dan berhasil dipulihkan.', 'success')
     expect(document.body.textContent).not.toMatch(/Quotation Canva|Link desain Canva/i)
   })
 
@@ -248,7 +249,7 @@ describe('ProjectQuotationPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Simpan draf' }))
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
     await waitFor(() => expect(subject.saveDraft).toHaveBeenCalledWith(draft, expect.objectContaining({ subject: 'Draf diperbarui' }), session))
-    expect(onNotice).toHaveBeenCalledWith('Draf versi 1 tersimpan.')
+    expect(onNotice).toHaveBeenCalledWith('Draf versi 1 tersimpan.', 'success')
 
     fireEvent.click(screen.getByRole('button', { name: 'Buat revisi versi 1' }))
     expect(screen.getByText('Revisi dari versi 1')).toBeTruthy()

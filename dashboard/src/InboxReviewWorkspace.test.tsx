@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { NotificationProvider } from './Notifications'
 import { InboxReviewWorkspace } from './InboxReviewWorkspace'
 import type { InboxReviewApi, InboxReviewCommand, InboxReviewDetail, InboxReviewList } from './inboxReviewApi'
 
@@ -74,7 +75,7 @@ describe('Perlu Ditinjau workspace', () => {
   it('shows terminal actions only when locally and upstream-enabled, requiring reason and explicit confirmation', async () => {
     const submit = vi.fn().mockResolvedValue({ eventKey: EVENT_KEY, messageId: 'message-1', action: 'ignore', status: 'ignored' })
     const reviewApi = api(page(), submit)
-    render(<InboxReviewWorkspace api={reviewApi} csrfToken="owner-csrf-token" />)
+    render(<NotificationProvider><InboxReviewWorkspace api={reviewApi} csrfToken="owner-csrf-token" /></NotificationProvider>)
     fireEvent.click(await screen.findByRole('button', { name: /Tinjau message-1/i }))
 
     const ignore = await screen.findByRole('button', { name: 'Abaikan permanen' })

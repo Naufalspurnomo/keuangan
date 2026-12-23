@@ -1,6 +1,12 @@
 export type Freshness = 'fresh' | 'aging' | 'stale'
 
+export interface SheetsSync {
+  status: 'synced' | 'pending' | 'failed' | 'disabled'
+  last_synced_at: string | null
+}
+
 export interface DashboardMeta {
+  sheets_sync?: SheetsSync
   as_of: string
   data_through?: string | null
   source?: string

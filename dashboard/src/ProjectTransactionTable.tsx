@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowDownUp, Check, Paperclip } from 'lucide-react'
 import { TransactionRows } from './FinancePages'
 import type { FinanceProject, FinanceTransaction } from './financeWorkspace'
+import { useNotification } from './Notifications'
 import type { ProjectDocumentSession } from './projectDocumentApi'
 import type { ProjectEvidenceApi, ProjectTransactionEvidence } from './projectEvidenceApi'
 
@@ -19,6 +20,7 @@ export default function ProjectTransactionTable({ project, rows, projects, evide
   const [evidence, setEvidence] = useState<ProjectTransactionEvidence[]>([])
   const [evidenceReady, setEvidenceReady] = useState(false)
   const [error, setError] = useState('')
+  const notify = useNotification()
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest')
   const [sortOpen, setSortOpen] = useState(false)
   const sortButton = useRef<HTMLButtonElement>(null)
@@ -40,7 +42,7 @@ export default function ProjectTransactionTable({ project, rows, projects, evide
       window.open(url, '_blank', 'noopener,noreferrer')
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Bukti belum dapat dibuka.')
+      notify(reason instanceof Error ? reason.message : 'Bukti belum dapat dibuka.', 'error')
     }
   }
   const sortedRows = [...rows].sort((left, right) => (sortOrder === 'newest' ? -1 : 1) * (left.date.localeCompare(right.date) || left.created_at.localeCompare(right.created_at)))

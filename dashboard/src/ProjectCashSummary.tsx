@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronDown, Download } from 'lucide-react'
+import { useNotification } from './Notifications'
 import { projectProfitAndLoss, transactionTotal, type FinanceProject, type FinanceTransaction } from './financeWorkspace'
 import { dateLabel, IDR } from './financeView'
 import { paymentSummaryErrorMessage, type ProjectDocumentApi, type ProjectDocumentSession } from './projectDocumentApi'
@@ -51,7 +52,7 @@ export default function ProjectCashSummary({ project, rows, api, onOpenContract,
   const [paymentError, setPaymentError] = useState('')
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(() => new Set())
   const [exporting, setExporting] = useState(false)
-  const [exportStatus, setExportStatus] = useState('')
+  const notify = useNotification()
   const requestId = useRef(0)
   const loadPayment = useCallback(async () => {
     const request = ++requestId.current
@@ -69,12 +70,11 @@ export default function ProjectCashSummary({ project, rows, api, onOpenContract,
   const exportCashPdf = async () => {
     if (exporting || !projectRows.length) return
     setExporting(true)
-    setExportStatus('')
     try {
       await exportProjectCashPdf(project, projectRows)
-      setExportStatus('PDF Rincian Kas disiapkan.')
+      notify('PDF Rincian Kas disiapkan.', 'success')
     } catch {
-      setExportStatus('PDF belum dapat dibuat. Coba lagi.')
+      notify('PDF belum dapat dibuat. Coba lagi.', 'error')
     } finally {
       setExporting(false)
     }
@@ -130,7 +130,6 @@ export default function ProjectCashSummary({ project, rows, api, onOpenContract,
       <div className="project-cash-comparison">
       <section className="project-cash-statement" aria-label="Rincian kas berdasarkan kategori">
         <header><div><h3>Rincian kas</h3><span>{project.company} · Seluruh periode</span></div><button type="button" className="icon-button project-cash-export" aria-label="Unduh Rincian Kas PDF" title="Unduh Rincian Kas PDF" disabled={exporting || !projectRows.length} onClick={() => void exportCashPdf()}><Download size={17} aria-hidden="true" /></button></header>
-        {exportStatus && <p className="project-cash-export-status" role="status">{exportStatus}</p>}
         <div className="project-statement-scroll" role="region" aria-label="Tabel rincian kas" tabIndex={0}>
         <table className="project-statement-table">
           <colgroup><col className="statement-description" /><col className="statement-amount" /><col className="statement-amount" /></colgroup>

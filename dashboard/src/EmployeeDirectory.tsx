@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Plus, RefreshCw } from 'lucide-react'
 import { Modal } from './FinanceForms'
+import { useNotification } from './Notifications'
 
 type Employee = { id: string; name: string; active: boolean; revision: string }
 type Directory = { employees: Employee[]; csrf: string }
@@ -26,7 +27,7 @@ export default function EmployeeDirectory({ onShowHistory }: { onShowHistory?: (
   const [filter, setFilter] = useState('all')
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const notify = useNotification()
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
@@ -41,7 +42,6 @@ export default function EmployeeDirectory({ onShowHistory }: { onShowHistory?: (
 
   function change(next: Dialog | null) {
     setError('')
-    setNotice('')
     setDialog(next)
   }
 
@@ -63,7 +63,7 @@ export default function EmployeeDirectory({ onShowHistory }: { onShowHistory?: (
       if (action === 'create') setQuery('')
       setFilter('all')
       change(null)
-      setNotice(name + ' — ' + result[action])
+      notify(name + ' — ' + result[action], 'success')
     } catch (reason) {
       setError(reason instanceof Error && !(reason instanceof TypeError || reason instanceof SyntaxError || reason instanceof DOMException)
         ? reason.message : 'Hasil simpan belum diketahui. Tutup formulir dan muat ulang daftar sebelum mencoba lagi.')
@@ -84,7 +84,6 @@ export default function EmployeeDirectory({ onShowHistory }: { onShowHistory?: (
     </header>
     {!directory && !error && <p role="status">Memuat karyawan…</p>}
     {!dialog && error && <p role="alert" className="form-error">{error}</p>}
-    {notice && <p role="status">{notice}</p>}
     {directory && <>
       <div className="employee-tools">
         <input type="search" aria-label="Cari nama karyawan" placeholder="Cari nama karyawan" value={query} onChange={e => setQuery(e.target.value)} />

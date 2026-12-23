@@ -30,6 +30,7 @@ from services.dashboard_transaction_service import (
     DashboardTransactionService,
     DashboardTransactionUnavailable,
 )
+from services.financial_sheets_recap_runtime import finance_sheets_sync_status
 from services.dashboard_write_requests import (
     DashboardWriteRequestConflict,
     DashboardWriteRequestUnavailable,
@@ -399,6 +400,7 @@ def create_dashboard_blueprint(
                 if snapshot_loader is not None
                 else live_source.load_live_snapshot()
             )
+            payload = {**payload, "meta": {**(payload.get("meta") or {}), "sheets_sync": finance_sheets_sync_status()}}
             return _make_etag(payload), jsonify(_json_safe(payload)).get_data()
 
         try:

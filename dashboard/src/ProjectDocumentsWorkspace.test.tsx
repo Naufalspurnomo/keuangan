@@ -341,29 +341,31 @@ describe('ProjectDocumentsWorkspace', () => {
   })
 
   it('issues after confirmation, then performs authoritative readback', async () => {
+    const onNotice = vi.fn()
     const subject = api()
-    render(<ProjectDocumentsWorkspace project={project} api={subject} session={session} route={{ tab: 'documents', document: draft.id }} onRouteChange={vi.fn()} />)
+    render(<ProjectDocumentsWorkspace project={project} api={subject} session={session} route={{ tab: 'documents', document: draft.id }} onRouteChange={vi.fn()} onNotice={onNotice} />)
     expect(await screen.findByRole('button', { name: 'Terbitkan dokumen' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Terbitkan dokumen' }))
     fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Terbitkan dokumen?' })).getByRole('button', { name: 'Terbitkan' }))
     await waitFor(() => expect(subject.issueDocument).toHaveBeenCalledWith(draft.id, 1))
     await waitFor(() => expect(subject.getDocument).toHaveBeenCalledWith(draft.id))
-    expect(screen.getByRole('status')).toHaveTextContent('dibaca kembali')
+    await waitFor(() => expect(onNotice).toHaveBeenCalledWith(expect.stringContaining('dibaca kembali'), 'success'))
   })
 
   it('keeps a confirmed write successful when payment-summary refresh fails', async () => {
+    const onNotice = vi.fn()
     const summary = vi.fn()
       .mockResolvedValueOnce(paymentSummary)
       .mockRejectedValueOnce(new Error('summary offline'))
     const subject = api({ getPaymentSummary: summary })
-    render(<ProjectDocumentsWorkspace project={project} api={subject} session={session} route={{ tab: 'documents', document: draft.id }} onRouteChange={vi.fn()} />)
+    render(<ProjectDocumentsWorkspace project={project} api={subject} session={session} route={{ tab: 'documents', document: draft.id }} onRouteChange={vi.fn()} onNotice={onNotice} />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Terbitkan dokumen' }))
     fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Terbitkan dokumen?' })).getByRole('button', { name: 'Terbitkan' }))
     await waitFor(() => expect(subject.issueDocument).toHaveBeenCalledWith(draft.id, 1))
     await waitFor(() => expect(subject.getDocument).toHaveBeenCalledWith(draft.id))
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.getByRole('status')).toHaveTextContent('Perubahan dokumen sudah dikonfirmasi')
+    await waitFor(() => expect(onNotice).toHaveBeenCalledWith(expect.stringContaining('Perubahan dokumen sudah dikonfirmasi'), expect.anything()))
   })
 
   it('handles issued download, void with reason, and revision', async () => {

@@ -1,5 +1,6 @@
 import { Trash2 } from 'lucide-react'
 import { useId, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useModalDialog } from './CanonicalDebtForms'
 
 export interface DeleteConfirmation {
@@ -35,7 +36,8 @@ export default function DeleteConfirmationDialog({ confirmation, onClose }: { co
     finally { submitting.current = false; setBusy(false) }
   }
 
-  return <div className="delete-dialog-backdrop">
+  // Portal: dialog tetap dapat dipakai saat dibuka dari dalam form atau fieldset yang sedang dikunci.
+  return createPortal(<div className="delete-dialog-backdrop">
     <section ref={dialog.dialogRef} className="delete-dialog" role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId} onKeyDown={dialog.onKeyDown} tabIndex={-1}>
       <div className="delete-dialog-heading"><span className="delete-dialog-icon">{confirmation.icon ?? <Trash2 size={21} aria-hidden="true" />}</span><h2 id={titleId}>{confirmation.title}</h2></div>
       <p id={descriptionId} className="delete-dialog-description">{confirmation.description}</p>
@@ -45,5 +47,5 @@ export default function DeleteConfirmationDialog({ confirmation, onClose }: { co
       {error && <p className="delete-dialog-error" role="alert">{error}</p>}
       <div className="delete-dialog-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={busy} autoFocus>Batal</button><button type="button" className="danger-button" onClick={() => void confirm()} disabled={!canConfirm || busy}>{busy ? confirmation.busyLabel ?? 'Menghapus…' : confirmation.confirmLabel}</button></div>
     </section>
-  </div>
+  </div>, document.body)
 }

@@ -118,7 +118,10 @@ class DashboardRouteTests(unittest.TestCase):
                 headers={"X-Hollawall-Proxy-Token": PROXY_TOKEN},
             )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.get_json(), snapshot)
+        payload = response.get_json()
+        sheets_sync = payload["meta"].pop("sheets_sync")
+        self.assertEqual(set(sheets_sync), {"status", "last_synced_at"})
+        self.assertEqual(payload, snapshot)
         self.assertIn("private", response.headers["Cache-Control"])
 
     def test_snapshot_source_failure_is_sanitized(self):

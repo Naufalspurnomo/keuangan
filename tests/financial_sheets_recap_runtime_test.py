@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from datetime import datetime, timezone
 import sys
 
 import services.financial_sheets_recap_runtime as recap_runtime
@@ -12,6 +13,7 @@ from services.financial_sheets_recap_runtime import (
     _error_code,
     _recap_enabled,
     ensure_financial_sheets_recap_schema,
+    finance_sheets_sync_status,
     verify_financial_recap_drive_file,
 )
 
@@ -418,3 +420,19 @@ def test_new_workbook_reuses_the_only_empty_sheet_and_validates_metadata_fields(
     recap.ensure_layout()
     assert [tab.title for tab in book.tabs] == list(FINANCE_TABS)
     assert book.tabs[0].id == 0
+
+
+def test_owner_sync_status_covers_every_state_without_error_details(monkeypatch):
+    synced_at = datetime(2026, 1, 2, 3, 15, tzinfo=timezone.utc)
+    base = {**recap_runtime._state, "last_synced_at": synced_at, "last_error_code": None}
+    cases = [
+        ({"enabled": False, "ready": False}, "disabled"),
+        ({"enabled": True, "ready": False}, "pending"),
+        ({"enabled": True, "ready": True}, "synced"),
+        ({"enabled": True, "ready": False, "last_error_code": "destination_permission"}, "failed"),
+    ]
+    for values, expected in cases:
+        monkeypatch.setattr(recap_runtime, "_state", {**base, **values})
+        assert finance_sheets_sync_status() == {
+            "status": expected, "last_synced_at": "2026-01-02T03:15:00+00:00",
+        }

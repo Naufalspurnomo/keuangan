@@ -947,7 +947,7 @@ describe('production live source mode', () => {
 
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(snapshotRequests).toBe(2)
-    expect(within(screen.getByRole('region', { name: 'Notifikasi' })).getByText(/Sheet sedang disinkronkan/)).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: 'Notifikasi' })).getByText('Transaksi tersimpan.')).toBeTruthy()
 
     await act(async () => { preCommitPoll.resolve(liveResponse()); await Promise.resolve(); await Promise.resolve() })
     expect(snapshotRequests).toBe(3)

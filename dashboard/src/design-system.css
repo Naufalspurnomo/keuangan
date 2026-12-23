@@ -1643,3 +1643,26 @@ html[data-theme='dark'] .app-notifications > .app-notification {
     animation: none !important;
   }
 }
+
+/* Status sinkron Spreadsheets di bar atas. */
+.sheets-sync {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.sheets-sync svg { flex: none; }
+.sheets-sync span { display: grid; }
+.sheets-sync strong { color: var(--text); font-size: 12px; font-weight: 700; }
+.sheets-sync small { color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.sheets-sync.is-synced svg { color: var(--positive); }
+.sheets-sync.is-failed svg,
+.sheets-sync.is-failed strong { color: var(--warning); }
+
+@media (max-width: 900px) {
+  .sheets-sync { width: 28px; justify-content: center; }
+  .sheets-sync span { display: none; }
+}

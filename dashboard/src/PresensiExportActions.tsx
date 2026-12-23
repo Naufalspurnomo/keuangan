@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNotification } from './Notifications'
 import type { PresensiRecord } from './ProjectPresensiPanel'
 
 export default function PresensiExportActions({ getRecords, scope, disabledReason }: {
@@ -7,11 +8,10 @@ export default function PresensiExportActions({ getRecords, scope, disabledReaso
   disabledReason?: string
 }) {
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const notify = useNotification()
   async function download(format: 'xlsx' | 'pdf') {
     if (busy || disabledReason) return
     setBusy(true)
-    setError('')
     try {
       const records = await getRecords()
       if (!records.length) throw new Error('Tidak ada sesi untuk diekspor.')
@@ -19,8 +19,9 @@ export default function PresensiExportActions({ getRecords, scope, disabledReaso
       const bytes = format === 'xlsx' ? createAttendanceXlsx(records, scope) : await createAttendancePdf(records, scope)
       downloadAttendanceFile(bytes, 'rekap-presensi.' + format,
         format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf')
+      notify(`Rekap presensi (${format === 'xlsx' ? 'Excel' : 'PDF'}) disiapkan.`, 'success')
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Ekspor belum berhasil. Coba lagi.')
+      notify(reason instanceof Error ? reason.message : 'Ekspor belum berhasil. Coba lagi.', 'error')
     } finally { setBusy(false) }
   }
   return <div className="presensi-export">
@@ -30,6 +31,5 @@ export default function PresensiExportActions({ getRecords, scope, disabledReaso
     </div>
     {busy && <span role="status">Menyiapkan ekspor…</span>}
     {disabledReason && <span>{disabledReason}</span>}
-    {error && <span role="alert">{error}</span>}
   </div>
 }

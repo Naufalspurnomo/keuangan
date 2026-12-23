@@ -77,7 +77,6 @@ export function InboxReviewWorkspace({ api, csrfToken, readOnly = false }: Props
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const notify = useNotification()
-  const [notice, setNotice] = useState('')
   const [pending, setPending] = useState<PendingDecision>()
   const uncertainCommand = useRef<InboxReviewCommand>()
 
@@ -98,7 +97,6 @@ export function InboxReviewWorkspace({ api, csrfToken, readOnly = false }: Props
     setDetail(undefined)
     setReason('')
     setError('')
-    setNotice('')
     setPending(undefined)
     uncertainCommand.current = undefined
     setDetailLoading(true)
@@ -124,7 +122,6 @@ export function InboxReviewWorkspace({ api, csrfToken, readOnly = false }: Props
     if (!pending) return
     setBusy(true)
     setError('')
-    setNotice('')
     try {
       await pending.command.submit({ csrfToken })
       uncertainCommand.current = undefined
@@ -132,7 +129,6 @@ export function InboxReviewWorkspace({ api, csrfToken, readOnly = false }: Props
       setSelected(undefined)
       setDetail(undefined)
       setReason('')
-      setNotice('Keputusan tersimpan.')
       notify('Keputusan tersimpan.', 'success')
       setList(await api.list({ offset: list?.offset ?? 0, limit: 25 }))
     } catch (failure) {
@@ -142,7 +138,9 @@ export function InboxReviewWorkspace({ api, csrfToken, readOnly = false }: Props
         uncertainCommand.current = undefined
       }
       setPending(undefined)
-      setError(reviewErrorMessage(failure))
+      const message = reviewErrorMessage(failure)
+      setError(message)
+      notify(message, 'error')
     } finally { setBusy(false) }
   }
 
@@ -157,7 +155,6 @@ export function InboxReviewWorkspace({ api, csrfToken, readOnly = false }: Props
       <button type="button" className="secondary-button" onClick={() => void load(list?.offset ?? 0)} disabled={loading}>Muat daftar kembali</button>
     </header>
 
-    {notice && <p role="status" className="inbox-review-notice">{notice}</p>}
     {error && <p role="alert" className="form-error">{error}</p>}
     {loading ? <p role="status">Memuat pesan yang perlu ditinjau…</p> : <div className="inbox-review-grid">
       <section className="inbox-review-panel" aria-label="Daftar pesan perlu ditinjau">

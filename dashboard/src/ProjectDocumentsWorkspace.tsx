@@ -74,7 +74,6 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
   const receiptPrefill = useRef<{ transactionId?: string; invoiceId?: string; receiptAmount?: number } | null>(null)
   const listRequestSequence = useRef(0)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const [retryCommand, setRetryCommand] = useState<RetryCommand>(null)
   const [retryAfter, setRetryAfter] = useState<((document: ProjectDocumentRecord) => Promise<void>) | null>(null)
   const [voiding, setVoiding] = useState(false)
@@ -86,7 +85,6 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
   const today = jakartaToday()
   const preparingReceipt = route.type === 'receipt' && loading && !active
   const announce = useCallback((message: string, kind: 'success' | 'error' = 'success') => {
-    setNotice(message)
     onNotice?.(message, kind)
   }, [onNotice])
 
@@ -95,7 +93,6 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
     const isCurrent = () => sequence === listRequestSequence.current
     setLoading(true)
     setError('')
-    setNotice('')
     const appendError = (message: string) => {
       if (isCurrent()) setError((current) => current ? `${current} ${message}` : message)
     }
@@ -127,7 +124,6 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
   useEffect(() => {
     let cancelled = false
     setError('')
-    setNotice('')
     setRetryCommand(null)
     if (route.document) {
       setLoading(true)
@@ -193,7 +189,6 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
     mutationInFlight.current = true
     setBusy(true)
     setError('')
-    setNotice('')
     setRetryCommand(null)
     setRetryAfter(null)
     try {
@@ -205,17 +200,24 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
     } catch (reason) {
       const flags = errorFlags(reason)
       if (flags.stale) {
-        setError('Data berubah di server. Versi terbaru telah dimuat; periksa kembali sebelum mengulangi.')
+        const message = 'Data berubah di server. Versi terbaru telah dimuat; periksa kembali sebelum mengulangi.'
+        setError(message)
+        announce(message, 'error')
         if (active?.id) {
-          try { await authoritativeReadback(active.id) } catch { setNotice('Versi terbaru belum dapat dibaca kembali.') }
+          try { await authoritativeReadback(active.id) } catch { announce('Versi terbaru belum dapat dibaca kembali.', 'error') }
         }
       } else if (flags.uncertain) {
-        setError(`Hasil perubahan belum pasti: ${flags.message}`)
+        const message = `Hasil perubahan belum pasti: ${flags.message}`
+        setError(message)
+        announce(message, 'error')
         if (flags.retryable) {
           setRetryCommand(command)
           setRetryAfter(() => after ?? null)
         }
-      } else setError(flags.message)
+      } else {
+        setError(flags.message)
+        announce(flags.message, 'error')
+      }
       return false
     } finally {
       mutationInFlight.current = false
@@ -297,7 +299,9 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
       URL.revokeObjectURL(url)
       announce('Unduhan PDF disiapkan.')
     } catch (reason) {
-      setError(errorFlags(reason).message)
+      const message = errorFlags(reason).message
+      setError(message)
+      announce(message, 'error')
     } finally { setBusy(false) }
   }
 
@@ -327,7 +331,6 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
     const composing = !('status' in active) || active.status === 'draft'
     return <div className={`project-documents-active${composing ? ' document-compose-shell' : ''}`} aria-busy={busy}>
     {error && <div role="alert" className="document-state-alert"><strong>{error}</strong>{retryCommand && <button type="button" className="secondary-button" onClick={retrySame} disabled={busy}>Ulangi permintaan yang sama</button>}</div>}
-    {notice && <p role="status" className="document-state-notice">{notice}</p>}
     {'status' in active && active.status !== 'draft' ? <>
       <header className="document-record-actions">
         <button type="button" className="secondary-button" onClick={close}><X size={16} /> Tutup dokumen</button>
@@ -358,7 +361,6 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
   return <section className="project-documents-workspace" aria-busy={loading}>
     {!writesEnabled && <p className="write-disabled-note">Perubahan dokumen belum diaktifkan.</p>}
     {error && <div role="alert" className="document-state-alert"><strong>{error}</strong><button type="button" className="secondary-button" onClick={() => { if (route.type === 'receipt') setReceiptAttempt((value) => value + 1); else void loadList() }}><RefreshCw size={16} /> Coba lagi</button></div>}
-    {notice && <p role="status" className="document-state-notice">{notice}</p>}
     {preparingReceipt && <p role="status" className="document-state-notice"><strong>Menyiapkan kuitansi…</strong> Memeriksa invoice dan transaksi pemasukan yang tersedia.</p>}
     {recentPayment?.projectId === project.id && <section className="project-payment-next" aria-label="Pemasukan baru tercatat"><div><strong>Pemasukan {IDR.format(recentPayment.amount)} tercatat</strong><span>{paymentRevision !== undefined ? 'Kuitansi dapat dibuat sekarang atau nanti.' : recentPayment.invoiceId ? 'Buat kuitansi untuk menghubungkannya ke invoice pilihan.' : 'Buat kuitansi sekarang, atau lanjutkan nanti.'}</span></div><div><button type="button" className="secondary-button" onClick={() => { createReceipt(recentPayment); onDismissRecentPayment?.() }}>Buat kuitansi</button><button type="button" className="icon-button" aria-label="Tutup saran kuitansi" onClick={onDismissRecentPayment}><X size={17} /></button></div></section>}
     <ProjectQuotationPanel

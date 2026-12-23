@@ -5,6 +5,7 @@ import CashDesk from './CashDesk'
 import BusinessSectionReport from './BusinessSectionReport'
 import { actionProps } from './actionRegistry'
 import { CashflowWorkspace, WalletWorkspace } from './FinancialOperationsWorkspace'
+import { useNotification } from './Notifications'
 import ProjectReportTimeline from './ProjectReportTimeline'
 import { sumMoney, transactionTotal, workspaceTotals, type FinanceDebt, type FinanceProject, type FinanceTransaction, type FinanceWorkspace } from './financeWorkspace'
 import { cashTrend, chartProjects, chartTransactions, chartWallets, consolidatedCash, dateLabel, directionLabel, IDR, projectLabel, scopeLabel, walletBalances, workspaceDataThrough } from './financeView'
@@ -220,5 +221,10 @@ export function downloadCsv(workspace: FinanceWorkspace) {
 }
 
 export function ExportButton({ workspace }: { workspace: FinanceWorkspace }) {
-  return <button className="secondary-button export-button" aria-label="Ekspor CSV" onClick={() => downloadCsv(workspace)} {...actionProps('reports.export-csv')}><Download size={16} /><span>Ekspor CSV</span></button>
+  const notify = useNotification()
+  const exportCsv = () => {
+    try { downloadCsv(workspace); notify('CSV diunduh.', 'success') }
+    catch { notify('CSV belum dapat dibuat. Coba lagi.', 'error') }
+  }
+  return <button className="secondary-button export-button" aria-label="Ekspor CSV" onClick={exportCsv} {...actionProps('reports.export-csv')}><Download size={16} /><span>Ekspor CSV</span></button>
 }

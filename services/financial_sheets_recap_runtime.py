@@ -44,6 +44,7 @@ _state: dict[str, Any] = {
     "last_result": None,
     "last_error": None,
     "last_error_code": None,
+    "last_synced_at": None,
 }
 
 
@@ -84,6 +85,25 @@ def finance_sheets_recap_health() -> dict[str, Any]:
         and str(os.getenv("FINANCIAL_RECAP_OWNER_EMAIL") or "").strip()
     )
     return result
+
+
+def finance_sheets_sync_status() -> dict[str, Any]:
+    """Owner-facing sync summary, without error text or workbook identity."""
+    with _state_lock:
+        state = dict(_state)
+    synced_at = state["last_synced_at"]
+    if not state["enabled"]:
+        status = "disabled"
+    elif state["last_error_code"]:
+        status = "failed"
+    elif state["ready"]:
+        status = "synced"
+    else:
+        status = "pending"
+    return {
+        "status": status,
+        "last_synced_at": synced_at.isoformat() if hasattr(synced_at, "isoformat") else synced_at,
+    }
 
 
 def _env_bool(name: str, *, default: bool) -> bool:
@@ -772,6 +792,7 @@ def run_financial_sheets_recap_service(*, stop_event: threading.Event | None = N
                 last_result=result,
                 last_error=None,
                 last_error_code=None,
+                last_synced_at=(checkpoint or {}).get("last_synced_at"),
             )
             if result.get("status") != "idle":
                 secure_log("INFO", f"Finance Sheets recap sync: {result}")

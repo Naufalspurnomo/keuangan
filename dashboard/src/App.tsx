@@ -65,6 +65,7 @@ import { normalizeCanonicalPair } from './transactionMappings'
 import { createLocalProjectDocumentApis, localProjectHasDocuments, localTransactionHasReceipt } from './localProjectDocumentApi'
 import { createLocalProjectEvidenceApi } from './localProjectEvidenceApi'
 import { createProjectEvidenceApi } from './projectEvidenceApi'
+import SheetsSyncStatus from './SheetsSyncStatus'
 import TransactionEvidenceEditor from './TransactionEvidenceEditor'
 import {
   LocalProjectPresensiPanel,
@@ -492,9 +493,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
     if (readOnly) {
       if (!canCreateTransactions || !onCreateLiveTransaction) throw new Error('Pencatatan transaksi belum tersedia.')
       return onCreateLiveTransaction(input).then((result) => {
-        notify(result.authority === 'postgresql'
-          ? `Tersimpan di PostgreSQL · ID ${result.transactionId}. Sheet sedang disinkronkan.`
-          : `Tersimpan di ${result.sheetName}, baris ${result.sheetRow}. Tampilan sedang diperbarui.`, 'info')
+        notify(result.authority === 'postgresql' ? 'Transaksi tersimpan.' : 'Transaksi tersimpan. Tampilan sedang diperbarui.', 'success')
         if (result.readback) {
           void result.readback.catch(() => notify('Transaksi sudah tercatat, tetapi data terbaru belum dapat dimuat. Muat ulang halaman; jangan kirim transaksi yang sama lagi.', 'error', { persistent: true, source: 'transaction-readback' }))
         }
@@ -719,7 +718,8 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
           } catch {
             // Preserve the original command error when authoritative reconciliation is unavailable.
           }
-          notify(error instanceof Error ? error.message : 'Project belum dapat dihapus.', 'error')
+          // Dialog tetap terbuka dan menampilkan alasannya agar dapat dicoba lagi.
+          throw error instanceof Error ? error : new Error('Project belum dapat dihapus.')
         } finally { setProjectBusy(false) }
       },
     })
@@ -919,6 +919,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
           <div className="topbar-actions">
 
             {showTopbarAdd && addAction && <button className="topbar-add" aria-label={addAction.label} onClick={addAction.run}><Plus size={16} /><span>{addAction.label}</span></button>}
+            <SheetsSyncStatus sync={liveSnapshot?.meta.sheets_sync} />
             <ThemeToggle theme={theme} setTheme={setTheme} />
           </div>
         </header>

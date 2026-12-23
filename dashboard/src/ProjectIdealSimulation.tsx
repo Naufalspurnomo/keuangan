@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useNotification } from './Notifications'
 import { IDR } from './financeView'
 import { investorShareFromIncome } from './financeWorkspace'
 import { ProjectDocumentApiError, type IdealTargets, type ProjectDocumentApi, type ProjectDocumentCommand, type ProjectDocumentSession, type ProjectIdealTargets } from './projectDocumentApi'
@@ -49,6 +50,7 @@ export default function ProjectIdealSimulation({ projectId, income, actualExpens
   session?: ProjectDocumentSession
 }) {
   const storageKey = `hollawall-demo-ideal-${projectId}`
+  const notify = useNotification()
   const [ideal, setIdeal] = useState<Ideal>('B')
   const [editing, setEditing] = useState(false)
   const [saveError, setSaveError] = useState(false)
@@ -141,17 +143,26 @@ export default function ProjectIdealSimulation({ projectId, income, actualExpens
       setUncertain(false)
       setEditing(false)
       setSaved(true)
+      notify('Target tersimpan.', 'success')
     } catch (error) {
       if (error instanceof ProjectDocumentApiError && error.uncertain) {
         setUncertain(true)
-        setSharedError('Status penyimpanan belum pasti. Coba simpan lagi untuk memastikan hasilnya.')
+        const message = 'Status penyimpanan belum pasti. Coba simpan lagi untuk memastikan hasilnya.'
+        setSharedError(message)
+        notify(message, 'warning')
       } else {
         pendingCommand.current = null
         setUncertain(false)
         if (error instanceof ProjectDocumentApiError && error.stale) {
           setEditing(false)
-          setSharedError('Target telah diubah pengguna lain. Muat ulang target sebelum mengubahnya lagi.')
-        } else setSharedError(error instanceof Error ? error.message : 'Target belum dapat disimpan.')
+          const message = 'Target telah diubah pengguna lain. Muat ulang target sebelum mengubahnya lagi.'
+          setSharedError(message)
+          notify(message, 'warning')
+        } else {
+          const message = error instanceof Error ? error.message : 'Target belum dapat disimpan.'
+          setSharedError(message)
+          notify(message, 'error')
+        }
       }
     } finally { setSaving(false) }
   }

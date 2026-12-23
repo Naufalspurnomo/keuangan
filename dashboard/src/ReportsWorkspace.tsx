@@ -26,6 +26,7 @@ import {
   projectStatusLabel,
   type ReportFilters,
 } from './financeView'
+import { useNotification } from './Notifications'
 
 const dateTimeLabel = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) ? dateLabel(value) : new Intl.DateTimeFormat('id-ID', {
   day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta',
@@ -124,13 +125,13 @@ function Filters({ filters, setFilters, workspace }: { filters: ReportFilters; s
 }
 
 export default function ReportsWorkspace({ workspace }: { workspace: FinanceWorkspace }) {
+  const notify = useNotification()
   const [filters, setFilters] = useState(() => defaultReportFilters(workspace))
   const [reportType, setReportType] = useState<CanonicalReportType>('cashflow')
   const [exporting, setExporting] = useState(false)
   const exportLock = useRef(false)
   const scopeVersion = useRef(0)
   const [error, setError] = useState('')
-  const [exportStatus, setExportStatus] = useState('')
   const [datasetHash, setDatasetHash] = useState('')
   const model = useMemo(() => buildReportModel(workspace, filters), [filters, workspace])
   const dataset = useMemo(() => buildCanonicalReportDataset(workspace, model, reportType), [model, reportType, workspace])
@@ -138,7 +139,6 @@ export default function ReportsWorkspace({ workspace }: { workspace: FinanceWork
   useEffect(() => {
     let current = true
     setError('')
-    setExportStatus('')
     setDatasetHash('')
     void canonicalDatasetHash(dataset).then((hash) => { if (current) setDatasetHash(hash) }).catch(() => { if (current) setDatasetHash('') })
     return () => { current = false; scopeVersion.current += 1 }
@@ -147,9 +147,8 @@ export default function ReportsWorkspace({ workspace }: { workspace: FinanceWork
     if (exportLock.current || !canExport) return
     exportLock.current = true
     setError('')
-    setExportStatus('')
-    try { exportReportCsv(dataset); setExportStatus('CSV berhasil disiapkan.') }
-    catch { setError('CSV belum dapat dibuat. Coba lagi.') }
+    try { exportReportCsv(dataset); notify('CSV berhasil disiapkan.', 'success') }
+    catch { setError('CSV belum dapat dibuat. Coba lagi.'); notify('CSV belum dapat dibuat. Coba lagi.', 'error') }
     finally { exportLock.current = false }
   }
   const exportPdf = async () => {
@@ -158,12 +157,11 @@ export default function ReportsWorkspace({ workspace }: { workspace: FinanceWork
     const version = scopeVersion.current
     setExporting(true)
     setError('')
-    setExportStatus('')
     try {
       await exportReportPdf(dataset)
-      if (version === scopeVersion.current) setExportStatus('PDF berhasil disiapkan.')
+      if (version === scopeVersion.current) notify('PDF berhasil disiapkan.', 'success')
     } catch {
-      if (version === scopeVersion.current) setError('PDF belum dapat dibuat. Coba lagi.')
+      if (version === scopeVersion.current) { setError('PDF belum dapat dibuat. Coba lagi.'); notify('PDF belum dapat dibuat. Coba lagi.', 'error') }
     } finally {
       exportLock.current = false
       setExporting(false)
@@ -172,10 +170,9 @@ export default function ReportsWorkspace({ workspace }: { workspace: FinanceWork
   const canExport = !invalidRange && dataset.rows.length > 0
   return <section className="finance-page-stack report-workspace">
     <header className="command-head"><div><h1>Laporan</h1><p>Pilih jenis, periode, dan cakupan. Periksa hasilnya sebelum ekspor.</p></div></header>
-    <label className="field"><span>Jenis laporan</span><select aria-label="Jenis laporan" value={reportType} onChange={(event) => { setReportType(event.target.value as CanonicalReportType); setExportStatus('') }}>{CANONICAL_REPORT_TYPES.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}</select></label>
+    <label className="field"><span>Jenis laporan</span><select aria-label="Jenis laporan" value={reportType} onChange={(event) => setReportType(event.target.value as CanonicalReportType)}>{CANONICAL_REPORT_TYPES.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}</select></label>
     <Filters filters={filters} setFilters={setFilters} workspace={workspace} />
     {error && <p className="form-error" role="alert">{error}</p>}
-    {exportStatus && <p className="form-guidance" role="status">{exportStatus}</p>}
     <section className="report-preview" aria-label="Pratinjau laporan">
       <header><div><span><Eye size={16} /> PRATINJAU LAPORAN</span><h2>{dataset.title}</h2><p>{dataset.rows.length} record · Data sampai {dataset.dataThrough ? dateTimeLabel(dataset.dataThrough) : 'belum ada transaksi'}</p></div><div className="report-export-actions"><button className="secondary-button" disabled={!canExport || exporting} onClick={exportCsv} {...actionProps('reports.export-csv')}><Download size={16} /> Ekspor CSV</button><button className="primary-button" disabled={!canExport || exporting} onClick={exportPdf} {...actionProps('reports.export-pdf')}><Download size={17} /> {exporting ? 'Membuat PDF…' : 'Ekspor PDF'}</button></div></header>
       <div className="preview-scope" aria-label="Filter aktif">{dataset.scope.map((item) => <span key={item}>{item}</span>)}</div>

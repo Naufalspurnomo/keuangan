@@ -359,7 +359,7 @@ export default function ProjectQuotationPanel({ project, salesOrder, session, ap
   session: ProjectDocumentSession
   api?: ProjectQuotationApi
   onApplied: (documentId: string) => void | Promise<void>
-  onNotice?: (message: string) => void
+  onNotice?: (message: string, kind?: 'success' | 'error') => void
   additionalCreateActions?: ReactNode
   compactIntro?: boolean
 }) {
@@ -368,15 +368,13 @@ export default function ProjectQuotationPanel({ project, salesOrder, session, ap
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const [editor, setEditor] = useState<EditorState | null>(null)
   const [dealItem, setDealItem] = useState<ProjectQuotation | null>(null)
   const [rejectItem, setRejectItem] = useState<ProjectQuotation | null>(null)
   const [rejectNote, setRejectNote] = useState('')
   const pendingCreate = useRef<{ signature: string; idempotencyKey: string; savedId?: string } | null>(null)
-  const announce = (message: string) => {
-    setNotice(message)
-    onNotice?.(message)
+  const announce = (message: string, kind: 'success' | 'error' = 'success') => {
+    onNotice?.(message, kind)
   }
   const closeReject = () => { setRejectItem(null); setRejectNote('') }
   const rejectDialog = useModalDialog(closeReject, Boolean(rejectItem), !busy)
@@ -393,14 +391,14 @@ export default function ProjectQuotationPanel({ project, salesOrder, session, ap
         announce('Quotation tersimpan dan berhasil dipulihkan.')
       }
     }
-    catch (reason) { setError(messageFrom(reason)) }
+    catch (reason) { const message = messageFrom(reason); setError(message); announce(message, 'error') }
     finally { setLoading(false) }
   }
   useEffect(() => { void load() }, [api, project.id])
 
   const save = async (values: ProjectQuotationValues) => {
     if (!editor) return
-    setBusy(true); setError(''); setNotice('')
+    setBusy(true); setError('')
     try {
       const signature = JSON.stringify(values)
       if (editor.mode === 'create' && pendingCreate.current && pendingCreate.current.signature !== signature) {
@@ -426,27 +424,29 @@ export default function ProjectQuotationPanel({ project, salesOrder, session, ap
       announce(editor.mode === 'revise' ? `Versi ${saved.version} dibuat. Versi sebelumnya tetap tersimpan.` : `Draf versi ${saved.version} tersimpan.`)
     } catch (reason) {
       if (editor.mode === 'create' && !pendingCreate.current?.savedId && !(reason instanceof ProjectDocumentApiError && reason.uncertain)) pendingCreate.current = null
-      const message = messageFrom(reason); setError(message); throw reason instanceof Error ? reason : new Error(message)
+      const message = messageFrom(reason); setError(message); announce(message, 'error'); throw reason instanceof Error ? reason : new Error(message)
     }
     finally { setBusy(false) }
   }
   const transition = async (item: ProjectQuotation, status: 'sent' | 'rejected', note = '') => {
-    setBusy(true); setError(''); setNotice('')
+    setBusy(true); setError('')
     try {
       const saved = await api.transition(item, status, note, session)
       setItems((current) => current.map((entry) => entry.id === saved.id ? saved : entry))
       if (status === 'rejected') { setRejectItem(null); setRejectNote('') }
       announce(status === 'rejected' ? `Quotation versi ${saved.version} ditandai ditolak.` : `Quotation versi ${saved.version} ditandai sudah dikirim.`)
-    } catch (reason) { setError(messageFrom(reason)) }
+    } catch (reason) { const message = messageFrom(reason); setError(message); announce(message, 'error') }
     finally { setBusy(false) }
   }
   const deal = async (dpPercent: number, remainingInstallments: number) => {
     if (!dealItem) return
     if (!salesOrder || salesOrder.status !== 'draft') {
-      setError('Sales Order draf Project tidak tersedia. Muat ulang Project sebelum menandai Deal.')
+      const message = 'Sales Order draf Project tidak tersedia. Muat ulang Project sebelum menandai Deal.'
+      setError(message)
+      announce(message, 'error')
       return
     }
-    setBusy(true); setError(''); setNotice('')
+    setBusy(true); setError('')
     try {
       const result: ProjectQuotationDealResult = await api.deal(dealItem, {
         sales_order_id: salesOrder.id,
@@ -458,7 +458,7 @@ export default function ProjectQuotationPanel({ project, salesOrder, session, ap
       setDealItem(null)
       announce('Deal dikonfirmasi. Sales Order dan draf invoice DP dibuat; jadwal tagihan tersimpan.')
       await onApplied(result.sales_order_id)
-    } catch (reason) { setError(messageFrom(reason)); throw reason }
+    } catch (reason) { const message = messageFrom(reason); setError(message); announce(message, 'error'); throw reason }
     finally { setBusy(false) }
   }
   const download = async (item: ProjectQuotation) => {
@@ -472,20 +472,18 @@ export default function ProjectQuotationPanel({ project, salesOrder, session, ap
       anchor.click()
       URL.revokeObjectURL(url)
       announce(`Unduhan PDF quotation versi ${item.version} disiapkan.`)
-    } catch (reason) { setError(messageFrom(reason)) }
+    } catch (reason) { const message = messageFrom(reason); setError(message); announce(message, 'error') }
     finally { setBusy(false) }
   }
 
   if (editor) return <section className="quotation-panel quotation-panel-editor" aria-label="Penyusun quotation">
     {error && <p className="document-state-alert" role="alert">{error} <button type="button" className="secondary" onClick={() => void load()}>Muat ulang</button></p>}
-    {notice && <p className="document-state-notice" role="status">{notice}</p>}
     <QuotationEditor project={project} state={editor} busy={busy} onCancel={() => setEditor(null)} onSave={save} />
   </section>
 
   return <section className="quotation-panel" aria-labelledby="quotation-title">
     <header><div><h3 id="quotation-title">Penawaran & pembayaran</h3>{!compactIntro && <p>Quotation dan invoice tidak mencatat kas. Kuitansi memakai transaksi pemasukan yang sudah tercatat.</p>}</div><div><button type="button" className="primary-button" onClick={() => setEditor({ mode: 'create', source: null, values: projectValues(project) })} disabled={busy || loading || !session.capabilities.documentWrites}>Buat quotation</button>{additionalCreateActions}</div></header>
     {error && <p className="document-state-alert" role="alert">{error} <button type="button" className="secondary" onClick={() => void load()}>Muat ulang</button></p>}
-    {notice && <p className="document-state-notice" role="status">{notice}</p>}
 
     {loading ? <p role="status">Memuat riwayat quotation…</p> : items.length === 0 ? <p className="empty-state">{compactIntro ? 'Belum ada quotation.' : 'Belum ada quotation. Buat draf terstruktur pertama untuk Project ini.'}</p> : <div className="quotation-history" aria-label="Riwayat versi quotation">
       {items.map((item) => <article key={item.id} className={item.status === 'accepted' ? 'accepted' : ''}>

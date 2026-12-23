@@ -129,7 +129,9 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
       window.open(url, '_blank', 'noopener,noreferrer')
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
     } catch (downloadError) {
-      setEvidenceError(downloadError instanceof Error ? downloadError.message : 'Bukti gagal dibuka.')
+      const message = downloadError instanceof Error ? downloadError.message : 'Bukti gagal dibuka.'
+      setEvidenceError(message)
+      notify(message, 'error')
     }
   }
 

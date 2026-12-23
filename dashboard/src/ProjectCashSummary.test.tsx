@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ProjectCashSummary from './ProjectCashSummary'
+import { NotificationProvider } from './Notifications'
 import { projectProfitAndLoss, seedFinanceWorkspace, type FinanceTransaction } from './financeWorkspace'
 import { ProjectDocumentApiError, type ProjectDocumentApi } from './projectDocumentApi'
 
@@ -146,7 +147,7 @@ describe('Project cash summary', () => {
     vi.spyOn(URL, 'createObjectURL').mockImplementation((blob: Blob | MediaSource) => { created.push(blob as Blob); return 'blob:test' })
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { downloads.push(this.download) })
-    render(<ProjectCashSummary project={project} rows={rows} api={api} />)
+    render(<NotificationProvider><ProjectCashSummary project={project} rows={rows} api={api} /></NotificationProvider>)
 
     const button = screen.getByRole('button', { name: 'Unduh Rincian Kas PDF' })
     expect(button).toHaveAttribute('title', 'Unduh Rincian Kas PDF')

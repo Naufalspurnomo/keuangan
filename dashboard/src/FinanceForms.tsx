@@ -18,10 +18,12 @@ import {
   type WalletId,
 } from './financeWorkspace'
 import AmountInput from './RupiahAmountInput'
+import DeleteConfirmationDialog from './DeleteConfirmationDialog'
 import { visibleProjectStatus } from './projectStatus'
 import { CANONICAL_WALLETS, OFFICE_WRITE_CATEGORIES, PROJECT_CURRENT_INCOME_CATEGORIES, PROJECT_LOCAL_EXPENSE_CATEGORIES, canonicalCompaniesForWallet, canonicalPair } from './transactionMappings'
 import { jakartaToday } from './transactionApi'
 import { compressEvidenceImage } from './evidenceImage'
+import { useNotification } from './Notifications'
 import { projectTransactionEvidenceKey, type ProjectEvidenceApi, type ProjectTransactionEvidence } from './projectEvidenceApi'
 import type { ProjectDocumentSession } from './projectDocumentApi'
 
@@ -126,6 +128,7 @@ export function TransactionForm({ projects, transaction, initialScope = 'project
   const [evidenceReady, setEvidenceReady] = useState(!transaction || !evidenceApi)
   const [evidenceBusy, setEvidenceBusy] = useState(false)
   const [evidenceError, setEvidenceError] = useState('')
+  const notify = useNotification()
   const evidenceSourceKey = transaction ? projectTransactionEvidenceKey(transaction) : null
   const loadEvidence = useCallback(async () => {
     if (!transaction || !evidenceApi || !evidenceSourceKey) { setEvidenceReady(true); return }
@@ -149,7 +152,7 @@ export function TransactionForm({ projects, transaction, initialScope = 'project
       const url = URL.createObjectURL(blob)
       window.open(url, '_blank', 'noopener,noreferrer')
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
-    } catch (reason) { setEvidenceError(reason instanceof Error ? reason.message : 'Bukti belum dapat dibuka.') }
+    } catch (reason) { const message = reason instanceof Error ? reason.message : 'Bukti belum dapat dibuka.'; setEvidenceError(message); notify(message, 'error') }
     finally { setEvidenceBusy(false) }
   }
   const changeEvidence = async (file: File | undefined) => {
@@ -160,15 +163,19 @@ export function TransactionForm({ projects, transaction, initialScope = 'project
       if (evidence) await evidenceApi.replace(evidence, compressed, 'Penggantian foto bukti dari modal transaksi', evidenceSession)
       else if (evidenceSourceKey) await evidenceApi.upload(transaction.project_id ?? '', evidenceSourceKey, compressed, evidenceSession)
       await loadEvidence()
-    } catch (reason) { setEvidenceError(reason instanceof Error ? reason.message : 'Foto bukti belum dapat disimpan.') }
+      notify('Foto bukti tersimpan.', 'success')
+    } catch (reason) { const message = reason instanceof Error ? reason.message : 'Foto bukti belum dapat disimpan.'; setEvidenceError(message); notify(message, 'error') }
     finally { setEvidenceBusy(false) }
   }
+  const [confirmingEvidenceRemoval, setConfirmingEvidenceRemoval] = useState(false)
   const removeEvidence = async () => {
-    if (!evidence || !evidenceApi || !evidenceSession || !window.confirm('Hapus foto bukti transaksi ini?')) return
+    if (!evidence || !evidenceApi || !evidenceSession) return
     setEvidenceBusy(true); setEvidenceError('')
-    try { await evidenceApi.remove(evidence, 'Penghapusan foto bukti dari modal transaksi', evidenceSession); await loadEvidence() }
-    catch (reason) { setEvidenceError(reason instanceof Error ? reason.message : 'Foto bukti belum dapat dihapus.') }
-    finally { setEvidenceBusy(false) }
+    try {
+      await evidenceApi.remove(evidence, 'Penghapusan foto bukti dari modal transaksi', evidenceSession)
+      await loadEvidence()
+      notify('Foto bukti dihapus.', 'success')
+    } finally { setEvidenceBusy(false) }
   }
   const selected = lockedProject ?? projects.find((project) => project.id === projectId)
   useEffect(() => {
@@ -247,13 +254,14 @@ export function TransactionForm({ projects, transaction, initialScope = 'project
       </fieldset>
       {transaction && evidenceApi && transaction.project_id && <section className="transaction-evidence-editor" aria-label="Foto bukti transaksi">
         <header><strong>Foto bukti transaksi</strong><span>Satu foto · privat · view-only saat dibuka</span></header>
-        {!evidenceReady ? <p role="status">Memuat foto bukti…</p> : evidence ? <div className="transaction-evidence-current"><button type="button" className="secondary-button" disabled={evidenceBusy} onClick={() => void openEvidence()}><Eye size={14} /> Lihat foto</button><label className="secondary-button"><RefreshCw size={14} /> Ganti foto<input type="file" aria-label="Ganti foto bukti transaksi" accept="image/jpeg,image/png,image/webp" disabled={evidenceBusy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void changeEvidence(file) }} /></label><button type="button" className="danger-button" disabled={evidenceBusy} onClick={() => void removeEvidence()}><Trash2 size={14} /> Hapus foto</button></div> : <label className="secondary-button"><Paperclip size={14} /> Tambah foto<input type="file" aria-label="Tambah foto bukti transaksi" accept="image/jpeg,image/png,image/webp" disabled={evidenceBusy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void changeEvidence(file) }} /></label>}
+        {!evidenceReady ? <p role="status">Memuat foto bukti…</p> : evidence ? <div className="transaction-evidence-current"><button type="button" className="secondary-button" disabled={evidenceBusy} onClick={() => void openEvidence()}><Eye size={14} /> Lihat foto</button><label className="secondary-button"><RefreshCw size={14} /> Ganti foto<input type="file" aria-label="Ganti foto bukti transaksi" accept="image/jpeg,image/png,image/webp" disabled={evidenceBusy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void changeEvidence(file) }} /></label><button type="button" className="danger-button" disabled={evidenceBusy} onClick={() => setConfirmingEvidenceRemoval(true)}><Trash2 size={14} /> Hapus foto</button></div> : <label className="secondary-button"><Paperclip size={14} /> Tambah foto<input type="file" aria-label="Tambah foto bukti transaksi" accept="image/jpeg,image/png,image/webp" disabled={evidenceBusy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void changeEvidence(file) }} /></label>}
         {evidenceError && <p className="form-error" role="alert">{evidenceError}</p>}
       </section>}
       {projectCreationUnavailable && <p className="form-guidance" role="status">Belum ada Project aktif. Buat atau aktifkan Project sebelum mencatat transaksi Project.</p>}
       {!writeMappingAvailable && <p className="form-error" role="status">Pencatatan belum tersedia untuk pilihan ini.</p>}
       <ErrorNote error={error} /><footer><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Batal</button><button className="primary-button" disabled={busy || !writeMappingAvailable}>{busy ? 'Memverifikasi pencatatan…' : retryOnly ? 'Coba lagi permintaan yang sama' : transaction ? 'Simpan perubahan' : 'Tambah Transaksi'}</button></footer>
     </form>
+    {confirmingEvidenceRemoval && <DeleteConfirmationDialog confirmation={{ title: 'Hapus foto bukti?', description: 'Foto bukti transaksi ini akan dihapus. Transaksinya tetap tersimpan.', confirmLabel: 'Hapus foto', onConfirm: removeEvidence }} onClose={() => setConfirmingEvidenceRemoval(false)} />}
   </Modal>
 }
 

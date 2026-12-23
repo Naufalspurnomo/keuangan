@@ -3,6 +3,7 @@ import { useRef } from 'react'
 import { QRCodeCanvas } from 'qrcode.react'
 
 import { useModalDialog } from './CanonicalDebtForms'
+import { useNotification } from './Notifications'
 
 export default function ProjectPresensiQrDialog({ projectName, projectId, onClose }: {
   projectName: string
@@ -11,12 +12,19 @@ export default function ProjectPresensiQrDialog({ projectName, projectId, onClos
 }) {
   const qrRef = useRef<HTMLCanvasElement>(null)
   const dialog = useModalDialog(onClose)
+  const notify = useNotification()
   const attendanceUrl = new URL('/presensi/', window.location.origin)
   attendanceUrl.searchParams.set('project_id', projectId)
 
   const downloadQr = () => {
-    if (!qrRef.current) return
-    const href = qrRef.current.toDataURL('image/png')
+    let href: string
+    try {
+      if (!qrRef.current) throw new Error('QR belum siap')
+      href = qrRef.current.toDataURL('image/png')
+    } catch {
+      notify('QR belum dapat diunduh. Coba lagi.', 'error')
+      return
+    }
     const link = document.createElement('a')
     const name = projectName.toLocaleLowerCase('id-ID').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project'
     link.href = href
@@ -24,6 +32,7 @@ export default function ProjectPresensiQrDialog({ projectName, projectId, onClos
     document.body.append(link)
     link.click()
     link.remove()
+    notify('QR presensi diunduh.', 'success')
   }
 
   return <div className="modal-backdrop" role="presentation"><section ref={dialog.dialogRef} onKeyDown={dialog.onKeyDown} className="modal-card project-presensi-qr-dialog" role="dialog" aria-modal="true" aria-labelledby="project-presensi-qr-title" tabIndex={-1}>

@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { NotificationProvider } from './Notifications'
 import ReportsWorkspace, { exportReportPdf } from './ReportsWorkspace'
 import { seedDemoFinanceWorkspace } from './demoFinanceFixtures'
 import { buildCanonicalReportDataset } from './canonicalReports'
@@ -33,13 +34,11 @@ it('downloads only one PDF by default', async () => {
   expect(click).toHaveBeenCalledTimes(1)
   expect(result.artifactHash).toHaveLength(64)
 })
-it('clears scoped export feedback after a filter change', () => {
+it('confirms a CSV export with the shared toast', () => {
   downloads()
-  render(<ReportsWorkspace workspace={seedDemoFinanceWorkspace()} />)
+  render(<NotificationProvider><ReportsWorkspace workspace={seedDemoFinanceWorkspace()} /></NotificationProvider>)
   fireEvent.click(screen.getByRole('button', { name: 'Ekspor CSV' }))
-  expect(screen.getByRole('status')).toBeTruthy()
-  fireEvent.change(screen.getByLabelText('Dari tanggal'), { target: { value: '2026-01-01' } })
-  expect(screen.queryByRole('status')).toBeNull()
+  expect(screen.getByRole('status')).toHaveTextContent('CSV')
 })
 it('clears export errors when the report or workspace changes', () => {
   downloads().mockImplementation(() => { throw new Error('Download blocked') })

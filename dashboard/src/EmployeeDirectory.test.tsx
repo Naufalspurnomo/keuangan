@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { NotificationProvider } from './Notifications'
 import EmployeeDirectory from './EmployeeDirectory'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -46,7 +47,7 @@ it('creates a worker account with only the registered name', async () => {
     version: 'presensi.employees.v1', employees: [created], csrf: 'test-form',
   }))
   vi.stubGlobal('fetch', request)
-  render(<EmployeeDirectory />)
+  render(<NotificationProvider><EmployeeDirectory /></NotificationProvider>)
   fireEvent.click(await screen.findByRole('button', { name: 'Tambah karyawan' }))
   const dialog = screen.getByRole('dialog')
   fireEvent.change(within(dialog).getByLabelText('Nama karyawan'), { target: { value: 'Anton' } })
