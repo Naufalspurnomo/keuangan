@@ -117,6 +117,20 @@ describe('Hollawall finance workspace', () => {
     expect(screen.getByLabelText('Cari pegawai atau tujuan')).toHaveValue('Anton')
   })
 
+  it('isolates portaled dialogs from preserved routes until their route is active again', async () => {
+    renderApp()
+    nav('Presensi')
+    fireEvent.click(screen.getByRole('button', { name: 'Karyawan' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Tambah karyawan' }))
+    expect(screen.getByRole('dialog', { name: 'Tambah karyawan' })).toBeTruthy()
+
+    nav('Dashboard')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tambah karyawan' })).toBeNull())
+    nav('Presensi')
+
+    expect(screen.getByRole('dialog', { name: 'Tambah karyawan' })).toBeTruthy()
+  })
+
   it('restores report choices without keeping its large preview DOM mounted', () => {
     renderApp()
 
@@ -231,6 +245,40 @@ describe('Hollawall finance workspace', () => {
     expect(screen.getByRole('heading', { name: 'Daftar transaksi' })).toBeTruthy()
     expect(screen.getByLabelText('Tahun arus kas')).toBeTruthy()
     expect(document.querySelectorAll('.cashflow-workspace .showcase-chart')).toHaveLength(2)
+  })
+
+  it('restores dashboard, cashflow, and wallet choices without preserving their heavy DOM', () => {
+    renderApp()
+    fireEvent.change(screen.getByLabelText('Pilih bulan'), { target: { value: '2025-12' } })
+    fireEvent.change(screen.getByLabelText('Cari project atau klien'), { target: { value: 'mural' } })
+    fireEvent.change(screen.getByLabelText('Urutkan rincian kas'), { target: { value: 'net' } })
+
+    nav('Arus Kas')
+    fireEvent.change(screen.getByLabelText('Tahun arus kas'), { target: { value: '2025' } })
+    fireEvent.click(within(document.querySelector('.cashflow-workspace') as HTMLElement).getByRole('button', { name: 'Semua data' }))
+    fireEvent.click(within(document.querySelector('.cashflow-workspace') as HTMLElement).getByRole('button', { name: 'Holla' }))
+
+    nav('Dompet')
+    const wallet = within(document.querySelector('.wallet-workspace') as HTMLElement)
+    fireEvent.click(wallet.getByRole('button', { name: /^TX Bali/ }))
+    fireEvent.change(wallet.getByLabelText('Cari mutasi dompet'), { target: { value: 'mural' } })
+    fireEvent.click(wallet.getByRole('button', { name: 'Internal' }))
+
+    nav('Dashboard')
+    expect(document.querySelector('.cashflow-workspace, .wallet-workspace')).toBeNull()
+    expect(screen.getByLabelText('Pilih bulan')).toHaveValue('2025-12')
+    expect(screen.getByLabelText('Cari project atau klien')).toHaveValue('mural')
+    expect(screen.getByLabelText('Urutkan rincian kas')).toHaveValue('net')
+    nav('Arus Kas')
+    expect(screen.getByLabelText('Tahun arus kas')).toHaveValue('2025')
+    expect(within(document.querySelector('.cashflow-workspace') as HTMLElement).getByRole('button', { name: 'Semua data' })).toHaveClass('active')
+    expect(within(document.querySelector('.cashflow-workspace') as HTMLElement).getByRole('button', { name: 'Holla' })).toHaveClass('active')
+
+    nav('Dompet')
+    const restoredWallet = within(document.querySelector('.wallet-workspace') as HTMLElement)
+    expect(restoredWallet.getByRole('button', { name: /^TX Bali/ })).toHaveClass('active')
+    expect(restoredWallet.getByLabelText('Cari mutasi dompet')).toHaveValue('mural')
+    expect(restoredWallet.getByRole('button', { name: 'Internal' })).toHaveClass('active')
   })
 
   it('drills from cashflow project rows into project-owned transaction detail', () => {

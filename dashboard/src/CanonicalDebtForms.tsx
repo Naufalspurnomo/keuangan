@@ -3,6 +3,7 @@ import { X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 
 import RupiahAmountInput from './RupiahAmountInput'
+import { useRouteActivity } from './RouteActivity'
 import type { FinanceDebt, FinanceProject } from './financeWorkspace'
 import { jakartaToday } from './transactionApi'
 import { CANONICAL_WALLETS } from './transactionMappings'
@@ -20,20 +21,24 @@ export interface CanonicalDebtCreateInput {
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 export function useModalDialog(onClose: () => void, active = true, dismissible = true) {
+  const routeActive = useRouteActivity()
+  const effectiveActive = active && routeActive
   const dialogRef = useRef<HTMLElement>(null)
   const openerRef = useRef<HTMLElement | null>(null)
   const wasActiveRef = useRef(false)
-  if (active && !wasActiveRef.current && typeof document !== 'undefined') {
+  if (effectiveActive && !wasActiveRef.current && typeof document !== 'undefined') {
     openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
   }
-  wasActiveRef.current = active
+  wasActiveRef.current = effectiveActive
   const closeRef = useRef(onClose)
   closeRef.current = onClose
   const dismissibleRef = useRef(dismissible)
   dismissibleRef.current = dismissible
+  const routeActiveRef = useRef(routeActive)
+  routeActiveRef.current = routeActive
 
   useEffect(() => {
-    if (!active) return
+    if (!effectiveActive) return
     const frame = window.requestAnimationFrame(() => {
       const dialog = dialogRef.current
       const target = dialog?.querySelector<HTMLElement>('[autofocus]') ?? dialog?.querySelector<HTMLElement>(FOCUSABLE)
@@ -42,9 +47,9 @@ export function useModalDialog(onClose: () => void, active = true, dismissible =
     return () => {
       window.cancelAnimationFrame(frame)
       const opener = openerRef.current
-      window.queueMicrotask(() => { if (opener?.isConnected) opener.focus() })
+      window.queueMicrotask(() => { if (routeActiveRef.current && opener?.isConnected) opener.focus() })
     }
-  }, [active])
+  }, [effectiveActive])
 
   const onKeyDown = useCallback((event: KeyboardEvent<HTMLElement>) => {
     if (event.key === 'Escape') {

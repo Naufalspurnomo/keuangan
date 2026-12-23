@@ -84,6 +84,24 @@ describe('global presensi workspace', () => {
     expect(screen.getByDisplayValue('Ari')).toBeTruthy()
   })
 
+  it('isolates a portaled employee dialog while preserving its nested view', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ version: 'presensi.employees.v1', employees: [], csrf: 'employee-csrf' }),
+    })
+    render(<NotificationProvider><PresensiWorkspace localProjects={[]} csrfToken="csrf-token-123456789" /></NotificationProvider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Karyawan' }))
+    await screen.findByRole('heading', { name: 'Karyawan' })
+    fireEvent.click(screen.getByRole('button', { name: 'Tambah karyawan' }))
+    expect(screen.getByRole('dialog', { name: 'Tambah karyawan' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Presensi harian' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tambah karyawan' })).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'Karyawan' }))
+    expect(screen.getByRole('dialog', { name: 'Tambah karyawan' })).toBeTruthy()
+  })
+
   it('keeps the session open when returning from evidence and retains the status filter on refresh', async () => {
     render(<PresensiWorkspace />)
     const row = (await screen.findByText('Anton')).closest('details')!

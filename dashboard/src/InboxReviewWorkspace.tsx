@@ -1,4 +1,5 @@
 import ModalLayer from './ModalLayer'
+import { useModalDialog } from './CanonicalDebtForms'
 import { useEffect, useRef, useState } from 'react'
 import { useNotification } from './Notifications'
 
@@ -59,8 +60,9 @@ function ReviewList({ items, selected, select }: { items: InboxReviewItem[]; sel
 
 function Confirmation({ decision, close, confirm, busy }: { decision: PendingDecision; close: () => void; confirm: () => void; busy: boolean }) {
   const ignore = decision.action === 'ignore'
+  const dialog = useModalDialog(close, true, !busy)
   return <ModalLayer>
-    <section className="modal-card inbox-review-confirm" role="dialog" aria-modal="true" aria-labelledby="inbox-review-confirm-title">
+    <section ref={dialog.dialogRef} onKeyDown={dialog.onKeyDown} className="modal-card inbox-review-confirm" role="dialog" aria-modal="true" aria-labelledby="inbox-review-confirm-title" tabIndex={-1}>
       <h2 id="inbox-review-confirm-title">{ignore ? 'Abaikan pesan ini?' : 'Pesan ini sudah tercatat?'}</h2>
       <p>{ignore
         ? 'Pesan ini tidak akan muncul lagi dan tidak bisa dikembalikan.'

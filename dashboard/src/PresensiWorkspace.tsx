@@ -10,6 +10,7 @@ import PresensiExportActions from './PresensiExportActions'
 import DeleteConfirmationDialog from './DeleteConfirmationDialog'
 import { useNotification } from './Notifications'
 import RefreshButton from './RefreshButton'
+import { RouteActivityProvider } from './RouteActivity'
 
 interface PresensiFeed {
   version: string
@@ -40,11 +41,11 @@ export default function PresensiWorkspace({ localProjects, csrfToken = '' }: { l
       <button aria-pressed={!employees} onClick={() => selectView(false)}>Presensi harian</button>
       <button aria-pressed={employees} onClick={() => selectView(true)}>Karyawan</button>
     </nav>
-    <div hidden={employees}><AttendanceFeed localProjects={localProjects} historyTarget={historyTarget} csrfToken={csrfToken} /></div>
-    {employeesVisited && <div hidden={!employees}>{import.meta.env.DEV && localProjects ? <EmployeePreview /> : <EmployeeDirectory onShowHistory={(id, name) => {
+    <div hidden={employees}><RouteActivityProvider active={!employees}><AttendanceFeed localProjects={localProjects} historyTarget={historyTarget} csrfToken={csrfToken} /></RouteActivityProvider></div>
+    {employeesVisited && <div hidden={!employees}><RouteActivityProvider active={employees}>{import.meta.env.DEV && localProjects ? <EmployeePreview /> : <EmployeeDirectory onShowHistory={(id, name) => {
       setHistoryTarget({ id, name })
       selectView(false)
-    }} />}</div>}
+    }} />}</RouteActivityProvider></div>}
   </>
 }
 

@@ -1,9 +1,23 @@
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Landmark, Search, WalletCards } from 'lucide-react'
 
 import type { CashTrendPoint, WalletSnapshot } from './snapshot'
 import type { Transaction } from './types'
 import { cashIn, cashOut } from './transactionFlows'
+
+const CASHFLOW_VIEW_KEY = 'hollawall-cashflow-view-v1'
+const WALLET_VIEW_KEY = 'hollawall-wallet-view-v1'
+
+function storedView<T>(key: string): Partial<T> {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(key) ?? '{}')
+    return value && typeof value === 'object' ? value as Partial<T> : {}
+  } catch { return {} }
+}
+
+function storeView(key: string, value: object) {
+  try { sessionStorage.setItem(key, JSON.stringify(value)) } catch { /* Keep view state in memory when storage is unavailable. */ }
+}
 
 const FinancialChart = lazy(() => import('./FinancialChart'))
 const IDR = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 })
@@ -11,6 +25,8 @@ const PERIODS = [{ key: '30', label: '30 hari' }, { key: '90', label: '90 hari' 
 
 type PeriodKey = typeof PERIODS[number]['key']
 type MovementScope = 'all' | 'external' | 'internal' | 'income' | 'expense'
+type CashflowView = { period?: PeriodKey; company?: string; year?: string }
+type WalletView = { selectedName?: string; query?: string; scope?: MovementScope }
 
 function amount(value: number) { return `Rp ${IDR.format(value)}` }
 function day(value: string) { return new Intl.DateTimeFormat('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(`${value.slice(0, 10)}T12:00:00Z`)) }
@@ -107,11 +123,13 @@ function MovementLedger({ rows, onOpenProject }: { rows: Transaction[]; onOpenPr
 }
 
 export function CashflowWorkspace({ transactions, cashTrend, wallets = [], internalOpen = 0, dataThrough, onOpenProject }: { transactions: Transaction[]; cashTrend: CashTrendPoint[]; wallets?: WalletSnapshot[]; internalOpen?: number; dataThrough?: string | null; onOpenProject: (name: string) => void }) {
-  const [period, setPeriod] = useState<PeriodKey>('90')
-  const [company, setCompany] = useState('Semua unit')
   const years = useMemo(() => [...new Set(transactions.map((row) => row.transaction_date.slice(0, 4)))].sort((a, b) => b.localeCompare(a)), [transactions])
-  const [year, setYear] = useState(years[0] ?? 'all')
   const companies = useMemo(() => [...new Set(transactions.filter((row) => !isInternal(row)).map((row) => row.company).filter(Boolean))].sort(), [transactions])
+  const [initialView] = useState(() => storedView<CashflowView>(CASHFLOW_VIEW_KEY))
+  const [period, setPeriod] = useState<PeriodKey>(() => PERIODS.some((item) => item.key === initialView.period) ? initialView.period! : '90')
+  const [company, setCompany] = useState(() => initialView.company && ['Semua unit', ...companies].includes(initialView.company) ? initialView.company : 'Semua unit')
+  const [year, setYear] = useState(() => initialView.year && ['all', ...years].includes(initialView.year) ? initialView.year : years[0] ?? 'all')
+  useEffect(() => { storeView(CASHFLOW_VIEW_KEY, { period, company, year }) }, [company, period, year])
   const yearRows = useMemo(() => transactions.filter((row) => year === 'all' || row.transaction_date.startsWith(year)), [transactions, year])
   const activeDataThrough = yearRows.reduce((latest, row) => row.transaction_date > latest ? row.transaction_date : latest, '') || dataThrough
   const periodRows = useMemo(() => filterPeriod(yearRows, period, activeDataThrough), [yearRows, period, activeDataThrough])
@@ -154,9 +172,11 @@ export function CashflowWorkspace({ transactions, cashTrend, wallets = [], inter
 }
 
 export function WalletWorkspace({ transactions, wallets, dataThrough, onOpenProject }: { transactions: Transaction[]; wallets: WalletSnapshot[]; dataThrough?: string | null; onOpenProject: (name: string) => void }) {
-  const [selectedName, setSelectedName] = useState(wallets[0]?.name ?? '')
-  const [query, setQuery] = useState('')
-  const [scope, setScope] = useState<MovementScope>('all')
+  const [initialView] = useState(() => storedView<WalletView>(WALLET_VIEW_KEY))
+  const [selectedName, setSelectedName] = useState(() => initialView.selectedName && wallets.some((wallet) => wallet.name === initialView.selectedName) ? initialView.selectedName : wallets[0]?.name ?? '')
+  const [query, setQuery] = useState(() => typeof initialView.query === 'string' ? initialView.query : '')
+  const [scope, setScope] = useState<MovementScope>(() => ['all', 'external', 'internal', 'income', 'expense'].includes(initialView.scope ?? '') ? initialView.scope! : 'all')
+  useEffect(() => { storeView(WALLET_VIEW_KEY, { selectedName, query, scope }) }, [query, scope, selectedName])
   const selected = wallets.find((wallet) => wallet.name === selectedName) ?? wallets[0]
   const rows = selected ? transactions.filter((row) => row.wallet === selected.name) : []
   const visible = rows.filter((row) => [row.notes, row.project, row.company, row.source_key].some((value) => String(value ?? '').toLowerCase().includes(query.toLowerCase())))

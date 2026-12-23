@@ -78,6 +78,7 @@ import { createDebtAttempt, createDebtCorrectionAttempt, createDebtRepaymentAtte
 import { PendingWriteGuard, canonicalSignature } from './pendingWriteGuard'
 import RefreshButton from './RefreshButton'
 import PendingWriteNotice from './PendingWriteNotice'
+import { RouteActivityProvider } from './RouteActivity'
 import {
   NO_PROJECT_DOCUMENT_WRITES,
   projectDocumentRoute,
@@ -963,7 +964,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
             hidden={active !== page}
             aria-hidden={active !== page || undefined}
           >
-            {standardPageContent(page)}
+            <RouteActivityProvider active={active === page}>{standardPageContent(page)}</RouteActivityProvider>
           </div>)}
         </div>
       </main>

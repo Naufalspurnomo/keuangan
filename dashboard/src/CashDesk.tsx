@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Search } from 'lucide-react'
 import { transactionCash, type FinanceWorkspace, type FinanceTransaction } from './financeWorkspace'
 import { dateLabel, IDR } from './financeView'
@@ -9,6 +9,15 @@ const money = (value: number) => IDR.format(value)
 const tone = (value: number) => value < 0 ? 'negative' : value > 0 ? 'positive' : ''
 const compact = new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 })
 const pageSize = 6
+const CASH_DESK_VIEW_KEY = 'hollawall-cash-desk-view-v1'
+type CashDeskView = { month?: string; unit?: string; query?: string; order?: 'expense' | 'income' | 'net' }
+
+function storedCashDeskView(): CashDeskView {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(CASH_DESK_VIEW_KEY) ?? '{}')
+    return value && typeof value === 'object' ? value as CashDeskView : {}
+  } catch { return {} }
+}
 
 function Entries({ rows }: { rows: FinanceTransaction[] }) {
   const [limit, setLimit] = useState(pageSize)
@@ -35,19 +44,23 @@ type Props = {
 }
 
 export default function CashDesk({ workspace, through, consolidated, onProject, onOffice }: Props) {
-  const [month, selectMonth] = useState('')
-  const [unit, selectUnit] = useState('')
-  const [query, setQuery] = useState('')
-  const [order, setOrder] = useState<'expense' | 'income' | 'net'>('expense')
-  const [page, setPage] = useState(0)
-  const [expanded, expand] = useState('')
   const projects = useMemo(() => new Map(workspace.projects.map(project => [project.id, project])), [workspace.projects])
   const months = useMemo(() => cashMonths(workspace.transactions, through), [workspace.transactions, through])
+  const [initialView] = useState(storedCashDeskView)
+  const [month, selectMonth] = useState(() => initialView.month && months.some(item => item.key === initialView.month) ? initialView.month : '')
   const selected = months.find(item => item.key === month) ?? months[11]
   const maximum = Math.max(1, ...months.flatMap(item => [item.income, item.expense]))
   const units = groupMovement(selected.rows, row => row.scope === 'office' ? 'Operasional kantor' : row.company ?? projects.get(row.project_id ?? '')?.company ?? 'Tanpa unit')
     .sort((a, b) => Math.abs(b.net) - Math.abs(a.net))
+  const [unit, selectUnit] = useState(() => initialView.unit && units.some(item => item.key === initialView.unit) ? initialView.unit : '')
+  const [query, setQuery] = useState(() => typeof initialView.query === 'string' ? initialView.query : '')
+  const [order, setOrder] = useState<'expense' | 'income' | 'net'>(() => ['expense', 'income', 'net'].includes(initialView.order ?? '') ? initialView.order! : 'expense')
+  const [page, setPage] = useState(0)
+  const [expanded, expand] = useState('')
   const active = units.find(item => item.key === unit)
+  useEffect(() => {
+    try { sessionStorage.setItem(CASH_DESK_VIEW_KEY, JSON.stringify({ month: selected.key, unit: active?.key ?? '', query, order })) } catch { /* Keep view state in memory when storage is unavailable. */ }
+  }, [active?.key, order, query, selected.key])
   const rows = active?.rows ?? selected.rows
   const search = query.trim().toLocaleLowerCase('id-ID')
   const groups = groupMovement(rows, row => row.scope === 'office' ? 'office' : 'p:' + (row.project_id ?? ''))

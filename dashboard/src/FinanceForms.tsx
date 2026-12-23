@@ -25,6 +25,7 @@ import { CANONICAL_WALLETS, OFFICE_WRITE_CATEGORIES, PROJECT_CURRENT_INCOME_CATE
 import { jakartaToday } from './transactionApi'
 import { compressEvidenceImage } from './evidenceImage'
 import { useNotification } from './Notifications'
+import { useRouteActivity } from './RouteActivity'
 import { projectTransactionEvidenceKey, type ProjectEvidenceApi, type ProjectTransactionEvidence } from './projectEvidenceApi'
 import type { ProjectDocumentSession } from './projectDocumentApi'
 
@@ -32,10 +33,14 @@ const today = jakartaToday
 const tendonNumber = (category?: string | null) => category?.match(/^Tendon\s+(\d+)$/i)?.[1] ?? ''
 
 export function Modal({ title, copy, context, onClose, children, busy = false }: { title: string; copy?: string; context?: ReactNode; onClose: () => void; children: ReactNode; busy?: boolean }) {
+  const routeActive = useRouteActivity()
   const modalRef = useRef<HTMLElement>(null)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = () => { if (!busy) onClose() }
+  const routeActiveRef = useRef(routeActive)
+  routeActiveRef.current = routeActive
   useEffect(() => {
+    if (!routeActive) return
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const modal = modalRef.current
     const focusable = () => [...(modal?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? [])]
@@ -51,8 +56,11 @@ export function Modal({ title, copy, context, onClose, children, busy = false }:
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
     }
     document.addEventListener('keydown', handleKey)
-    return () => { document.removeEventListener('keydown', handleKey); previous?.focus() }
-  }, [])
+    return () => {
+      document.removeEventListener('keydown', handleKey)
+      if (routeActiveRef.current) previous?.focus()
+    }
+  }, [routeActive])
   return <ModalLayer className="finance-modal-backdrop" onMouseDown={(event) => { if (event.currentTarget === event.target) onCloseRef.current() }}>
     <section ref={modalRef} className="finance-modal" role="dialog" aria-modal="true" aria-busy={busy || undefined} aria-labelledby="finance-modal-title">
       <header><div><h2 id="finance-modal-title">{title}</h2>{copy && <p>{copy}</p>}{context}</div><button type="button" className="icon-button" disabled={busy} onClick={() => onCloseRef.current()} aria-label="Tutup"><X size={20} /></button></header>
