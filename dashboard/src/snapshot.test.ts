@@ -193,6 +193,13 @@ describe('snapshotFinanceWorkspace', () => {
     })
   })
 
+  it('carries the canonical cash balance from snapshot metrics for opening and adjustment cases', () => {
+    const source = snapshot('HOLLA')
+    source.overview.metrics.cash_balance = 1_250_000
+    const workspace = snapshotFinanceWorkspace(source)
+    expect(workspace.live_cash_balance).toBe(1_250_000)
+  })
+
   it('preserves partial debt repayment from canonical PostgreSQL projection', () => {
     const source = snapshot('HOLLA')
     source.debts = [{

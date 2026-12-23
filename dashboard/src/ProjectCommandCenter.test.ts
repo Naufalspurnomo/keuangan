@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import ProjectCommandCenter, { projectAsOf, projectOverlapsYear, projectSnapshotDate, projectSnapshotYear, projectYearOptions } from './ProjectCommandCenter'
+import { dateLabel } from './financeView'
 import { seedFinanceWorkspace } from './financeWorkspace'
 
 afterEach(() => {
@@ -144,5 +145,25 @@ describe('projectAsOf', () => {
     expect([...statusFilter.options].map((option) => option.textContent)).not.toContain('Direncanakan')
     fireEvent.click(action)
     expect(onComplete).toHaveBeenCalledWith(active)
+  })
+
+  it('keeps future-start active projects visible in their start year and shows a concise start-date column', () => {
+    const workspace = seedFinanceWorkspace()
+    const base = workspace.projects[0]
+    const future = { ...base, id: 'future-2027', name: 'Project 2027', status: 'active' as const, started_on: '2027-02-23', completed_on: null }
+    workspace.projects = [future]
+    workspace.updated_at = '2026-12-23T03:00:00.000Z'
+
+    expect(projectYearOptions(workspace)).toEqual([2026, 2027])
+    expect(projectOverlapsYear(future, 2027, '2026-12-23')).toBe(true)
+    expect(projectOverlapsYear(future, 2026, '2026-12-23')).toBe(false)
+
+    render(createElement(ProjectCommandCenter, { workspace, onAdd: vi.fn(), onEdit: vi.fn(), onComplete: vi.fn(), onQuickComplete: vi.fn(), onDelete: vi.fn(), onOpen: vi.fn() }))
+    expect(screen.getByText('Project tidak ditemukan')).toBeTruthy()
+    fireEvent.change(screen.getByRole('combobox', { name: 'Project per tahun' }), { target: { value: '2027' } })
+    expect(screen.getByRole('region', { name: 'Daftar Project 2027' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Buka Project Project 2027' })).toBeTruthy()
+    expect(screen.getByText('Tanggal mulai')).toBeTruthy()
+    expect(screen.getByText(dateLabel('2027-02-23'))).toBeTruthy()
   })
 })

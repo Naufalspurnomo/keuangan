@@ -15,6 +15,17 @@ const session = {
 const response = (data: unknown, status = 200, headers: Record<string, string> = { 'content-type': 'application/json' }) => new Response(JSON.stringify({ api_version: 'dashboard.v1', data, meta: { capabilities: {} } }), { status, headers })
 
 describe('projectEvidenceApi', () => {
+  it('shares concurrent reads, reuses metadata, and invalidates after removal', async () => {
+    const request = vi.fn(async (url: string) => response(url.includes('action=list') ? { items: [item] } : { removed: true }))
+    const api = createProjectEvidenceApi({ request: request as typeof fetch, keyFactory: () => 'evidence-command-key-0001' })
+    const [first, second] = await Promise.all([api.list(projectId), api.list(projectId)])
+    expect(first).toEqual(second)
+    await api.list(projectId)
+    expect(request).toHaveBeenCalledTimes(1)
+    await api.remove(first[0], 'Hapus bukti', session)
+    await api.list(projectId)
+    expect(request).toHaveBeenCalledTimes(3)
+  })
   it('uploads multipart evidence without forcing a content-type and reads authoritative status', async () => {
     const request = vi.fn(async (_url: string, init?: RequestInit) => {
       expect(init?.body).toBeInstanceOf(FormData)

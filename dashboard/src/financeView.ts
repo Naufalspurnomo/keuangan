@@ -4,6 +4,7 @@ import {
   projectTotals,
   sumMoney,
   transactionCash,
+  workspaceTotals,
   type CompanyId,
   type FinanceProject,
   type FinanceTransaction,
@@ -55,6 +56,12 @@ export function walletBalances(workspace: FinanceWorkspace) {
     const adjusted = sumMoney([balance, lent, -borrowed], `saldo penyesuaian ${wallet}`)
     return { wallet, income, expense, balance, lent, borrowed, adjusted }
   })
+}
+
+export function consolidatedCash(workspace: FinanceWorkspace) {
+  if (typeof workspace.live_cash_balance === 'number') return sumMoney([workspace.live_cash_balance], 'kas konsolidasi')
+  if (workspace.live_wallets) return sumMoney(workspace.live_wallets.map((wallet) => wallet.balance), 'kas konsolidasi')
+  return workspaceTotals(workspace).net
 }
 
 export function projectView(project: FinanceProject, workspace: FinanceWorkspace) {

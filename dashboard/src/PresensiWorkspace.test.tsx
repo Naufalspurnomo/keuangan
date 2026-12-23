@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import PresensiWorkspace from './PresensiWorkspace'
+import { NotificationProvider } from './Notifications'
 
 const today = new Date().toISOString()
 const evidence = {
@@ -144,10 +145,9 @@ describe('global presensi workspace', () => {
     )
   })
 
-  it('deletes a session through the authoritative endpoint and disables the action while pending', async () => {
+  it('deletes a session through the authoritative endpoint after dialog confirmation and disables the action while pending', async () => {
     const deleteResponse = deferred<Response>()
-    vi.stubGlobal('confirm', vi.fn(() => true))
-    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    fetchMock.mockImplementation(async (url: string) => {
       if (String(url).includes('presensi-delete.php')) return deleteResponse.promise
       return {
         ok: true,
@@ -157,21 +157,73 @@ describe('global presensi workspace', () => {
         }),
       }
     })
-    render(<PresensiWorkspace csrfToken="csrf-token-123456789" />)
+    render(<NotificationProvider><PresensiWorkspace csrfToken="csrf-token-123456789" /></NotificationProvider>)
     expect(await screen.findByText('Anton')).toBeTruthy()
-    const deleteButton = screen.getAllByRole('button', { name: 'Hapus sesi' })[0]
+    fireEvent.click(screen.getAllByRole('button', { name: 'Hapus sesi' })[0])
 
-    fireEvent.click(deleteButton)
+    const dialog = screen.getByRole('alertdialog', { name: 'Hapus sesi presensi?' })
+    expect(within(dialog).getByText('Anton')).toBeTruthy()
+    expect(within(dialog).getByText(new Intl.DateTimeFormat('id-ID', {
+      weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta',
+    }).format(new Date(evidence.occurred_at)))).toBeTruthy()
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('presensi-delete.php'))).toBe(false)
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Hapus sesi' }))
     expect(fetchMock).toHaveBeenCalledWith('/admin/api/presensi-delete.php', expect.objectContaining({
       method: 'POST', credentials: 'same-origin', cache: 'no-store',
       headers: expect.objectContaining({ 'X-CSRF-Token': 'csrf-token-123456789', 'Content-Type': 'application/json' }),
       body: JSON.stringify({ pair_id: 'prs-office' }),
     }))
-    expect(screen.getByRole('button', { name: 'Menghapus…' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Menghapus…' })).toBeDisabled()
 
     deleteResponse.resolve({ ok: true, json: async () => ({ pair_id: 'prs-office' }) } as Response)
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Hapus sesi' })).toBeTruthy())
-    expect(vi.mocked(window.confirm)).toHaveBeenCalledWith('Hapus sesi presensi Anton secara permanen?')
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(await screen.findByText('Sesi presensi Anton dihapus.')).toBeTruthy()
+  })
+
+  it('cancels attendance deletion safely with focus on Batal', async () => {
+    render(<NotificationProvider><PresensiWorkspace csrfToken="csrf-token-123456789" /></NotificationProvider>)
+    expect(await screen.findByText('Anton')).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Hapus sesi' })[0])
+
+    const dialog = screen.getByRole('alertdialog', { name: 'Hapus sesi presensi?' })
+    const cancel = within(dialog).getByRole('button', { name: 'Batal' })
+    await waitFor(() => expect(cancel).toHaveFocus())
+    fireEvent.click(cancel)
+
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('presensi-delete.php'))).toBe(false)
+  })
+
+  it('shows an error toast when deleting a session fails and keeps the dialog open', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (String(url).includes('presensi-delete.php')) return {
+        ok: false,
+        json: async () => ({ error: { message: 'Sesi presensi sedang dipakai.' } }),
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          version: 'presensi.admin.feed.v1', records, summary: { total: 2, active: 1, completed: 1 },
+          pagination: { limit: 50, offset: 0, next_offset: null },
+        }),
+      }
+    })
+    render(<NotificationProvider><PresensiWorkspace csrfToken="csrf-token-123456789" /></NotificationProvider>)
+    expect(await screen.findByText('Anton')).toBeTruthy()
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Hapus sesi' })[0])
+    const dialog = screen.getByRole('alertdialog', { name: 'Hapus sesi presensi?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Hapus sesi' }))
+
+    expect(await screen.findByText('Sesi presensi sedang dipakai.', { selector: '.app-notification p' })).toBeTruthy()
+    expect(screen.getByRole('alertdialog', { name: 'Hapus sesi presensi?' })).toBeTruthy()
+  })
+
+  it('does not toast automatic load success', async () => {
+    const { container } = render(<NotificationProvider><PresensiWorkspace /></NotificationProvider>)
+    expect(await screen.findByText('Anton')).toBeTruthy()
+    expect(container.querySelector('.app-notification')).toBeNull()
   })
 })
 

@@ -181,6 +181,8 @@ export default function ProjectPresensiPanel({ project, local = false }: { proje
   const active = filtered.filter((record) => record.status === 'active').length
   const completed = filtered.length - active
   const summary = useMemo(() => summarizeProjectSessions(filtered), [filtered])
+  const allDays = [...new Set(records.map(row => jakartaDateKey(row.check_in.occurred_at)))].sort()
+  const elapsedDays = allDays.length ? Math.max(1, Math.floor((Date.parse(today + 'T00:00:00Z') - Date.parse(allDays[0] + 'T00:00:00Z')) / 86400000) + 1) : 0
 
   if (!project.id) return <div className="project-detail-empty" role="status"><strong>Presensi belum tersedia</strong><span>Project ini belum terhubung ke presensi.</span></div>
   if (error) return <div className="project-detail-empty presensi-error" role="alert"><strong>Data presensi belum dapat dimuat.</strong><span>Data lama tidak ditampilkan.</span><button type="button" className="secondary-button" onClick={() => loadRecords(true)}>Coba lagi</button></div>
@@ -196,13 +198,14 @@ export default function ProjectPresensiPanel({ project, local = false }: { proje
       <article><small>Sedang bekerja</small><strong className="positive">{active}</strong></article>
       <article><small>Selesai</small><strong>{completed}</strong></article>
       <article><small>Karyawan</small><strong>{summary.people}</strong></article>
-      <article><small>Hari pengerjaan</small><strong>{summary.days}</strong></article>
+      <article><small>Hari kerja</small><strong>{allDays.length}</strong></article>
+      <article><small>Sejak mulai</small><strong>{elapsedDays} hari</strong></article>
       <article><small>Durasi sesi selesai</small><strong>{durationLabel(summary.completedMinutes)}</strong></article>
     </section>
     {summary.employees.length > 0 && <details className="presensi-employee-summary" onToggle={event => setSummaryOpen(event.currentTarget.open)}>
       <summary>Rekap per karyawan</summary>
       {summaryOpen && <>
-      <p>Hari dihitung berdasarkan tanggal mulai di WIB. Durasi sesi selesai dihitung penuh sekali dalam rentang yang dipilih.</p>
+
       <div className="presensi-summary-scroll"><table>
         <thead><tr><th scope="col">Karyawan</th><th scope="col">Hari</th><th scope="col">Sesi</th><th scope="col">Durasi selesai</th></tr></thead>
         <tbody>{summary.employees.map(person => <tr key={person.id}><th scope="row">{person.name}</th><td>{person.days}</td><td>{person.sessions}</td><td>{durationLabel(person.minutes)}</td></tr>)}</tbody>
@@ -220,7 +223,7 @@ export default function ProjectPresensiPanel({ project, local = false }: { proje
       disabledReason={view === 'review' ? 'Pilih Semua, Belum pulang, atau Selesai untuk ekspor.' : loading ? 'Tunggu pembaruan data selesai.' : undefined}
       getRecords={async () => filtered.filter(row => view === 'all' || row.status === view)}
     />
-    {filtered.length ? <PresensiRecords records={filtered} view={view} setView={setView} /> : records.length
+    {filtered.length ? <PresensiRecords records={filtered} view={view} setView={setView} groupByDay /> : records.length
       ? query.trim()
         ? <div className="project-detail-empty"><strong>Tidak ada presensi yang cocok dengan pencarian.</strong><span>Coba kata kunci lain atau tampilkan kembali semua data.</span><button type="button" className="secondary-button" onClick={() => setQuery('')}>Hapus pencarian</button></div>
         : period === 'today'
@@ -248,13 +251,14 @@ function reviewReason(record: PresensiRecord, failed: ReadonlySet<string>) {
   return ''
 }
 
-export function PresensiRecords({ records, total = records.length, view, setView, onDelete, deleteBusyId = '' }: {
+export function PresensiRecords({ records, total = records.length, view, setView, onDelete, deleteBusyId = '', groupByDay = false }: {
   records: PresensiRecord[]
   total?: number
   view: string
   setView: (key: string) => void
   onDelete?: (record: PresensiRecord) => void
   deleteBusyId?: string
+  groupByDay?: boolean
 }) {
   const [failedPhotos, setFailedPhotos] = useState<Set<string>>(() => new Set())
   const visible = records.filter(record => view === 'all' || (view === 'review' ? reviewReason(record, failedPhotos) : record.status === view))
@@ -279,13 +283,15 @@ export function PresensiRecords({ records, total = records.length, view, setView
     </div>
     <p className="book-count" aria-live="polite">{visible.length} ditampilkan · {records.length} dari {total} sesi dimuat{total > records.length && view !== 'all' && ' · Status hanya untuk data yang dimuat'}</p>
     <div className="book-line book-head" aria-hidden="true"><span>Pegawai / tujuan</span><span>Masuk</span><span>Pulang</span><span>Durasi</span><span>Status</span><span>Bukti</span></div>
-    {visible.map(record => {
+    {[...visible].sort((a, b) => groupByDay ? b.check_in.occurred_at.localeCompare(a.check_in.occurred_at) : 0).map((record, index, sorted) => {
       const issue = reviewReason(record, failedPhotos)
       const destination = record.destination_name || record.project_name || 'Kantor'
       const employee = record.employee_id?.startsWith('sample-') && record.employee_name.endsWith(' · ' + destination)
         ? record.employee_name.slice(0, -destination.length - 3)
         : record.employee_name
-      return <details key={record.id} className="book-session">
+      const day = jakartaDateKey(record.check_in.occurred_at)
+      const heading = groupByDay && (index === 0 || jakartaDateKey(sorted[index - 1].check_in.occurred_at) !== day)
+      return <div key={record.id}>{heading && <h3 className="presensi-day-heading">{new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' }).format(new Date(record.check_in.occurred_at))}<small>{sorted.filter(item => jakartaDateKey(item.check_in.occurred_at) === day).length} presensi</small></h3>}<details className="book-session">
         <summary className="book-line">
           <span className="book-employee"><strong>{employee}</strong><small>{destination}</small></span>
           <SessionTime evidence={record.check_in} />
@@ -300,7 +306,7 @@ export function PresensiRecords({ records, total = records.length, view, setView
           <EvidenceCard label="Check-in" employee={record.employee_name} evidence={record.check_in} />
           <EvidenceCard label="Check-out" employee={record.employee_name} evidence={record.check_out} />
         </div>
-      </details>
+      </details></div>
     })}
     {!visible.length && <div className="project-detail-empty"><strong>Tidak ada sesi yang cocok dalam data yang dimuat.</strong><button type="button" className="secondary-button" onClick={() => setView('all')}>Semua status</button></div>}
   </section>

@@ -83,12 +83,24 @@ export function createProjectEvidenceApi(options: EvidenceApiOptions = {}) {
     if (!/^\S{16,128}$/.test(idempotencyKey)) throw new Error('Idempotency key tidak valid.')
     return { idempotencyKey, csrf: session.csrfToken }
   }
+  const cache = new Map<string, { items: ProjectTransactionEvidence[]; expires: number }>()
+  const pending = new Map<string, Promise<ProjectTransactionEvidence[]>>()
   return {
     async list(projectId: string) {
+      const cached = cache.get(projectId)
+      if (cached && cached.expires > Date.now()) return cached.items
+      const existing = pending.get(projectId)
+      if (existing) return existing
+      const task = (async () => {
       const response = await request(`${endpoint}?action=list&project_id=${encodeURIComponent(uuid(projectId))}`, { credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: { Accept: 'application/json' } })
       const data = await jsonResponse(response)
       if (!Array.isArray(data.items)) throw new Error('Daftar bukti tidak lengkap.')
-      return data.items.map(normalize)
+      const items = data.items.map(normalize)
+      cache.set(projectId, { items, expires: Date.now() + 60_000 })
+      return items
+      })()
+      pending.set(projectId, task)
+      try { return await task } finally { pending.delete(projectId) }
     },
     async upload(projectId: string, ledgerSourceKey: string, file: File, session: ProjectDocumentSession) {
       validateImage(file)
@@ -100,7 +112,9 @@ export function createProjectEvidenceApi(options: EvidenceApiOptions = {}) {
         method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
         headers: { Accept: 'application/json', 'X-CSRF-Token': csrf, 'Idempotency-Key': idempotencyKey }, body,
       })
-      return normalize(await jsonResponse(response))
+      const item = normalize(await jsonResponse(response))
+      cache.delete(item.project_id)
+      return item
     },
     async replace(evidence: ProjectTransactionEvidence, file: File, reason: string, session: ProjectDocumentSession) {
       validateImage(file)
@@ -118,7 +132,9 @@ export function createProjectEvidenceApi(options: EvidenceApiOptions = {}) {
           'Idempotency-Key': idempotencyKey, 'If-Match': `"${evidence.lock_version}"`,
         }, body,
       })
-      return normalize(await jsonResponse(response))
+      const item = normalize(await jsonResponse(response))
+      cache.delete(item.project_id)
+      return item
     },
     async remove(evidence: ProjectTransactionEvidence, reason: string, session: ProjectDocumentSession) {
       const cleanReason = reason.trim()
@@ -133,6 +149,7 @@ export function createProjectEvidenceApi(options: EvidenceApiOptions = {}) {
         }, body: JSON.stringify({ idempotency_key: idempotencyKey, expected_version: evidence.lock_version, reason: cleanReason }),
       })
       await jsonResponse(response)
+      cache.delete(evidence.project_id)
     },
     async download(evidenceId: string) {
       const response = await request(`${endpoint}?action=download&evidence_id=${encodeURIComponent(uuid(evidenceId))}`, { credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: { Accept: 'image/jpeg, image/png, image/webp' } })

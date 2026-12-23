@@ -139,6 +139,7 @@ export interface FinanceWorkspace {
   updated_at: string
   live_wallets?: Array<{ source_key: string; name: string; balance: number }>
   live_cash_trend?: Array<{ month: string; balance: number; net_movement: number }>
+  live_cash_balance?: number
   live_source?: string
   live_data_through?: string | null
 }

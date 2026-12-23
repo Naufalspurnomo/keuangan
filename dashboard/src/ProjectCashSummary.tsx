@@ -8,6 +8,7 @@ import ProjectIdealSimulation from './ProjectIdealSimulation'
 import { exportProjectCashPdf } from './projectCashPdf'
 
 const COLORS = ['#168b82', '#dc8d36', '#5f7fb2', '#b55e73', '#8a75a9', '#87a153', '#598c9d', '#c77a57']
+const REMAINING_COLOR = '#168464'
 const CATEGORY_COLORS: Record<string, string> = { bahan: '#a16a3b', 'bahan alat': '#b05a8b', gaji: '#be6058', konsumsi: '#879344', bonus: '#8b6bb4', akomodasi: '#4d879b', alat: '#748a49' }
 
 function categoryColor(name: string) {
@@ -88,14 +89,27 @@ export default function ProjectCashSummary({ project, rows, api, onOpenContract,
     { id: 'income', title: 'Pemasukan Project', empty: 'Belum ada pemasukan.', total: totals.income, label: 'Total pemasukan', groups: income },
     { id: 'expense', title: 'Pengeluaran Project', empty: 'Belum ada pengeluaran.', total: totals.expense, label: 'Total pengeluaran', groups: expenses },
   ]
-  let offset = 0
+  const incomeTotal = totals.income
+  const expenseTotal = totals.expense
+  const remaining = Math.max(incomeTotal - expenseTotal, 0)
+  const deficit = Math.max(expenseTotal - incomeTotal, 0)
+  const deficitMode = deficit > 0
+  const compositionEmpty = incomeTotal <= 0 && expenseTotal <= 0
+  const compositionScale = deficitMode ? (expenseTotal > 0 ? 100 / expenseTotal : 0) : (incomeTotal > 0 ? 100 / incomeTotal : 0)
+  const remainingShare = !deficitMode && incomeTotal > 0 ? remaining / incomeTotal * 100 : 0
+  let offset = remainingShare
+  const remainingSegment = remainingShare > 0 ? (() => {
+    const angle = remainingShare * Math.PI / 100 - Math.PI / 2
+    return { name: 'Sisa pemasukan', amount: remaining, share: remainingShare, start: 0, color: REMAINING_COLOR, x: 60 + 45 * Math.cos(angle), y: 60 + 45 * Math.sin(angle) }
+  })() : null
   const segments = expenses.map((item) => {
-    const share = totals.expense > 0 ? item.amount / totals.expense * 100 : 0
+    const share = item.amount * compositionScale
     const start = offset
     offset += share
     const angle = (start + share / 2) * Math.PI / 50 - Math.PI / 2
     return { ...item, share, start, color: categoryColor(item.name), x: 60 + 45 * Math.cos(angle), y: 60 + 45 * Math.sin(angle) }
   })
+  const donutSegments = remainingSegment ? [remainingSegment, ...segments] : segments
   return <section className="project-cash-summary" aria-label={`Ringkasan kas ${project.name}`}>
     <header className="project-cash-heading"><h2>Ringkasan kas</h2><p>Seluruh transaksi yang tercatat untuk Project ini.</p></header>
     <div className="project-cash-totals">
@@ -146,10 +160,13 @@ export default function ProjectCashSummary({ project, rows, api, onOpenContract,
       </section>
       <ProjectIdealSimulation projectId={project.id} income={totals.income} actualExpense={totals.expense} investorRate={totals.investorRate} expenses={expenses} storageMode={simulationStorage} api={api} session={session} />
       </div>
-      <section className="project-cash-composition" aria-label="Komposisi pengeluaran Project">
-        <header><h3>Komposisi pengeluaran</h3><p>Persentase dari total kas keluar.</p></header>
-        <div className="project-donut-wrap"><svg className="project-donut" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="45" fill="none" stroke="var(--surface-muted)" strokeWidth="16" />{segments.map((item) => <circle key={item.name} cx="60" cy="60" r="45" fill="none" stroke={item.color} strokeWidth="16" pathLength="100" strokeDasharray={`${item.share} ${100 - item.share}`} strokeDashoffset={-item.start} transform="rotate(-90 60 60)" />)}{segments.filter((item) => item.share >= 8).map((item) => <text key={item.name} x={item.x} y={item.y} fill={labelColor(item.color)} className="project-donut-percent" textAnchor="middle" dominantBaseline="central">{formatShare(item.share)}</text>)}</svg><div className="project-donut-center"><span>Kas masuk</span><strong>{IDR.format(totals.income)}</strong><small>seluruh periode</small></div></div>
-        {expenses.length ? <ul className="project-donut-legend">{segments.map((item) => <li key={item.name}><span className="project-donut-category"><i style={{ backgroundColor: item.color }} aria-hidden="true" />{item.name}</span><span>{formatShare(item.share)} <strong>{IDR.format(item.amount)}</strong></span></li>)}</ul> : <p className="project-donut-empty">Belum ada pengeluaran untuk ditampilkan.</p>}
+      <section className="project-cash-composition" aria-label="Komposisi kas Project">
+        <header><h3>Komposisi kas</h3>{deficitMode && <small>Pengeluaran melebihi pemasukan</small>}</header>
+        <div className="project-donut-wrap"><svg className="project-donut" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="45" fill="none" stroke="var(--surface-muted)" strokeWidth="16" />{donutSegments.map((item) => <circle key={item.name} cx="60" cy="60" r="45" fill="none" stroke={item.color} strokeWidth="16" pathLength="100" strokeDasharray={`${item.share} ${100 - item.share}`} strokeDashoffset={-item.start} transform="rotate(-90 60 60)" />)}{donutSegments.filter((item) => item.share >= 8).map((item) => <text key={item.name} x={item.x} y={item.y} fill={labelColor(item.color)} className="project-donut-percent" textAnchor="middle" dominantBaseline="central">{formatShare(item.share)}</text>)}</svg><div className="project-donut-center">{deficitMode ? <><span>Defisit</span><strong className="negative">{IDR.format(deficit)}</strong><small>pengeluaran &gt; pemasukan</small></> : <><span>Kas masuk</span><strong>{IDR.format(incomeTotal)}</strong><small>{compositionEmpty ? 'belum ada kas' : 'seluruh periode'}</small></>}</div></div>
+        {compositionEmpty ? <p className="project-donut-empty">Belum ada pemasukan atau pengeluaran.</p> : <ul className="project-donut-legend">
+          {remainingSegment && <li><span className="project-donut-category"><i style={{ backgroundColor: remainingSegment.color }} aria-hidden="true" />Sisa pemasukan</span><span>{formatShare(remainingSegment.share)} <strong>{IDR.format(remainingSegment.amount)}</strong></span></li>}
+          {segments.map((item) => <li key={item.name}><span className="project-donut-category"><i style={{ backgroundColor: item.color }} aria-hidden="true" />{item.name}</span><span>{formatShare(item.share)} <strong>{IDR.format(item.amount)}</strong></span></li>)}
+        </ul>}
       </section>
     </div>
 

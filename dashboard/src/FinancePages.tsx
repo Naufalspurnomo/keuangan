@@ -7,12 +7,13 @@ import { actionProps } from './actionRegistry'
 import { CashflowWorkspace, WalletWorkspace } from './FinancialOperationsWorkspace'
 import ProjectReportTimeline from './ProjectReportTimeline'
 import { sumMoney, transactionTotal, workspaceTotals, type FinanceDebt, type FinanceProject, type FinanceTransaction, type FinanceWorkspace } from './financeWorkspace'
-import { cashTrend, chartProjects, chartTransactions, chartWallets, dateLabel, directionLabel, IDR, projectLabel, scopeLabel, walletBalances, workspaceDataThrough } from './financeView'
+import { cashTrend, chartProjects, chartTransactions, chartWallets, consolidatedCash, dateLabel, directionLabel, IDR, projectLabel, scopeLabel, walletBalances, workspaceDataThrough } from './financeView'
 
 const FinancialChart = lazy(() => import('./FinancialChart'))
 
 export function OverviewWorkspace({ workspace, onProject, onOpenProjects, onAddProject, onOpenOffice, onOpenReviews, readOnly = false }: { workspace: FinanceWorkspace; onProject: (id: string) => void; onOpenProjects: () => void; onAddProject?: () => void; onOpenOffice: () => void; onOpenReviews?: () => void; readOnly?: boolean }) {
   const totals = workspaceTotals(workspace)
+  const consolidated = consolidatedCash(workspace)
   const balances = walletBalances(workspace)
   const transactions = chartTransactions(workspace)
   const wallets = chartWallets(workspace)
@@ -49,13 +50,13 @@ export function OverviewWorkspace({ workspace, onProject, onOpenProjects, onAddP
       </select>
     </nav>
     <div id="overview-monthly" tabIndex={-1}>
-      {through ? <CashDesk consolidated={totals.net} workspace={workspace} through={through} onProject={onProject} onOffice={onOpenOffice} />
+      {through ? <CashDesk consolidated={consolidated} workspace={workspace} through={through} onProject={onProject} onOffice={onOpenOffice} />
         : <section aria-label="Tren kas 12 bulan"><h2>Pergerakan kas</h2><p className="workbench-empty">Belum ada transaksi untuk dianalisis.</p></section>}
     </div>
     <div className="overview-workbench" id="overview-position" tabIndex={-1}>
       <section className="workbench-position" aria-label="Posisi keuangan">
         <h2>Kas konsolidasi · seluruh periode</h2>
-        <strong className={totals.net < 0 ? 'negative' : undefined}>{IDR.format(totals.net)}</strong>
+        <strong className={consolidated < 0 ? 'negative' : undefined}>{IDR.format(consolidated)}</strong>
         <dl>
           <div><dt>Pemasukan</dt><dd className="positive">{IDR.format(totals.income)}</dd></div>
           <div><dt>Pengeluaran</dt><dd className="negative">{IDR.format(totals.expense)}</dd></div>

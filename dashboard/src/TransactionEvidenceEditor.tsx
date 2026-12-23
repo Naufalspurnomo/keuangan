@@ -36,11 +36,10 @@ export default function TransactionEvidenceEditor({ row, api, session }: { row: 
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Bukti gagal dihapus.') }
     finally { setBusy(false) }
   }
-  return <fieldset disabled={busy} className="transaction-evidence-editor"><legend>Foto bukti transaksi</legend>
-    <p>Perubahan foto langsung disimpan, terpisah dari koreksi nominal.</p>
-    {busy ? <p role="status">Memuat atau menyimpan bukti…</p> : error ? <p role="alert">{error}</p> : <>
-      {item ? <><span>{item.original_name}</span><button type="button" onClick={() => void remove()} aria-label="Hapus foto bukti">Hapus foto</button></> : <p>Belum ada foto.</p>}
-      <label>{item ? 'Ganti foto' : 'Pilih foto'}<input aria-label={item ? 'Ganti foto bukti' : 'Pilih foto bukti'} type="file" accept="image/jpeg,image/png,image/webp" onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; void change(file) }} /></label>
+  return <fieldset disabled={busy} className="transaction-evidence-editor" aria-busy={busy}><legend>Foto bukti transaksi</legend>
+    {busy ? <p role="status">Menyiapkan foto…</p> : error ? <p role="alert">{error}</p> : <>
+      {item ? <><span className="transaction-evidence-attached">Foto terlampir</span><button type="button" onClick={() => void remove()} aria-label="Hapus foto bukti">Hapus foto</button></> : <p>Belum ada foto.</p>}
+      <label>{item ? 'Ganti foto' : 'Pilih foto'}<input aria-label={item ? 'Ganti foto bukti' : 'Pilih foto bukti'} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; void change(file) }} /></label>
     </>}
   </fieldset>
 }

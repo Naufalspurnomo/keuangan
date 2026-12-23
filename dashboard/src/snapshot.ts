@@ -136,6 +136,7 @@ export function snapshotFinanceWorkspace(snapshot: DashboardSnapshot): FinanceWo
   return {
     version: 3, mode: 'live', projects, transactions, debts, audit: [], updated_at: updatedAt,
     live_wallets: snapshot.wallets, live_cash_trend: snapshot.cash_trend,
+    live_cash_balance: snapshot.overview.metrics.cash_balance,
     live_source: snapshot.meta.source,
     live_data_through: snapshot.meta.data_through ?? null,
   }

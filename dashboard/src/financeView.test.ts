@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildReportModel, cashTrend, chartProjects, chartTransactions, chartWallets, dateLabel, defaultReportFilters, walletBalances } from './financeView'
+import { buildReportModel, cashTrend, chartProjects, chartTransactions, chartWallets, consolidatedCash, dateLabel, defaultReportFilters, walletBalances } from './financeView'
 import { seedFinanceWorkspace, workspaceTotals } from './financeWorkspace'
 import { buildCanonicalReportDataset } from './canonicalReports'
 
@@ -17,6 +17,19 @@ describe('finance report model', () => {
     expect(chartTransactions(workspace)[0].admin_fee).toBe(1_000_000)
     expect(buildCanonicalReportDataset(workspace, model, 'cashflow').totals.map((item) => item[1])).toEqual(expect.arrayContaining(['Rp\u00a010.000.000', 'Rp\u00a01.000.000', 'Rp\u00a09.000.000']))
   })
+  it('uses the canonical snapshot cash balance when opening or adjustments make it differ from transaction net', () => {
+    const workspace = { ...seedFinanceWorkspace(), live_wallets: [{ source_key: 'w1', name: 'CV HB(101)', balance: 1_250_000 }], live_cash_balance: 1_250_000 }
+    expect(workspaceTotals(workspace).net).not.toBe(1_250_000)
+    expect(consolidatedCash(workspace)).toBe(1_250_000)
+  })
+
+  it('falls back to live wallet balances and then transaction net without a canonical cash metric', () => {
+    const seeded = seedFinanceWorkspace()
+    const withWallets = { ...seeded, live_wallets: [{ source_key: 'w1', name: 'CV HB(101)', balance: 2_000_000 }, { source_key: 'w2', name: 'TX Bali', balance: -500_000 }] }
+    expect(consolidatedCash(withWallets)).toBe(1_500_000)
+    expect(consolidatedCash(seeded)).toBe(workspaceTotals(seeded).net)
+  })
+
   it('renders empty or missing optional report dates without crashing', () => {
     expect(dateLabel('')).toBe('Belum dipilih')
     expect(dateLabel(null)).toBe('Belum dipilih')
