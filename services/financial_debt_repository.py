@@ -4,9 +4,25 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 from services.interwallet_debt_service import DebtConflict, DebtNotFound
+
+
+def _record(columns: Sequence[str], row: Sequence[Any]) -> dict[str, Any]:
+    """Use the domain's text identities and timestamps instead of driver objects.
+
+    The debt service compares identities as strings and serializes whole events
+    for the outbox, so raw UUID and datetime values break every later event.
+    """
+    return {
+        column: str(value) if isinstance(value, UUID)
+        else value.isoformat() if isinstance(value, datetime)
+        else value
+        for column, value in zip(columns, row)
+    }
 
 
 class PostgresInterwalletDebtRepository:
@@ -137,7 +153,7 @@ class PostgresInterwalletDebtRepository:
                 row = cursor.fetchone()
                 if row is None:
                     raise DebtNotFound("interwallet debt not found")
-                debt = dict(zip(self._DEBT_COLUMNS, row))
+                debt = _record(self._DEBT_COLUMNS, row)
                 cursor.execute("SELECT count(*) FROM interwallet_debt_events WHERE debt_id = %s", (debt_id,))
                 version_row = cursor.fetchone()
                 observed = int(version_row[0]) if version_row else 0
@@ -255,18 +271,18 @@ class PostgresInterwalletDebtRepository:
                 row = cursor.fetchone()
                 if row is None:
                     raise DebtNotFound("interwallet debt not found")
-                debt = dict(zip(self._DEBT_COLUMNS, row))
+                debt = _record(self._DEBT_COLUMNS, row)
                 cursor.execute(
                     """
                     SELECT id, debt_id, event_type, amount, corrects_event_id,
                            reverses_event_id, actor, occurred_at, description, reason,
                            corrected_event_type, created_at
                     FROM interwallet_debt_events
-                    WHERE debt_id = %s ORDER BY occurred_at, id
+                    WHERE debt_id = %s ORDER BY created_at, occurred_at, id
                     """,
                     (debt_id,),
                 )
-                events = [dict(zip(self._EVENT_COLUMNS, item)) for item in cursor.fetchall()]
+                events = [_record(self._EVENT_COLUMNS, item) for item in cursor.fetchall()]
                 for event in events:
                     cursor.execute(
                         """
@@ -277,7 +293,7 @@ class PostgresInterwalletDebtRepository:
                         (event["id"],),
                     )
                     event["postings"] = [
-                        dict(zip(("id", "wallet_id", "business_unit_id", "account_class", "signed_amount", "currency"), item))
+                        _record(("id", "wallet_id", "business_unit_id", "account_class", "signed_amount", "currency"), item)
                         for item in cursor.fetchall()
                     ]
                 return debt, events
@@ -309,7 +325,7 @@ class PostgresInterwalletDebtRepository:
                            reverses_event_id, actor, occurred_at, description,
                            reason, corrected_event_type, created_at
                     FROM interwallet_debt_events
-                    ORDER BY debt_id, occurred_at, id
+                    ORDER BY debt_id, created_at, occurred_at, id
                     """
                 )
                 postings_cursor = connection.cursor()
@@ -335,7 +351,7 @@ class PostgresInterwalletDebtRepository:
         debts: list[dict[str, Any]] = []
         debts_by_id: dict[str, dict[str, Any]] = {}
         for row in debt_rows:
-            debt: dict[str, Any] = dict(zip(self._DEBT_COLUMNS, row))
+            debt: dict[str, Any] = _record(self._DEBT_COLUMNS, row)
             debt_id = str(debt.get("id") or "")
             if not debt_id or debt_id in debts_by_id:
                 raise RuntimeError("invalid interwallet debt read model")
@@ -347,7 +363,7 @@ class PostgresInterwalletDebtRepository:
         }
         events_by_id: dict[str, dict[str, Any]] = {}
         for row in event_rows:
-            event: dict[str, Any] = dict(zip(self._EVENT_COLUMNS, row))
+            event: dict[str, Any] = _record(self._EVENT_COLUMNS, row)
             event_id = str(event.get("id") or "")
             debt_id = str(event.get("debt_id") or "")
             if (
@@ -371,7 +387,7 @@ class PostgresInterwalletDebtRepository:
             if selected_event is None:
                 raise RuntimeError("orphan interwallet debt posting")
             selected_event["postings"].append(
-                dict(zip(posting_columns, row[1:]))
+                _record(posting_columns, row[1:])
             )
 
         return [

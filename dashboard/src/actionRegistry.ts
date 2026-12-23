@@ -1,4 +1,4 @@
-export type OwnerRoute = 'dashboard' | 'cashflow' | 'wallets' | 'projects' | 'presensi' | 'office' | 'debts' | 'reports' | 'shell'
+export type OwnerRoute = 'dashboard' | 'cashflow' | 'wallets' | 'projects' | 'presensi' | 'office' | 'debts' | 'reports' | 'agent' | 'shell'
 export type ActionKind = 'navigate' | 'mutate' | 'filter' | 'export' | 'preference'
 
 export interface RegisteredAction {
@@ -16,6 +16,7 @@ export const ACTION_REGISTRY = {
   'nav.office': { owner: 'office', kind: 'navigate', label: 'Buka Operasional Kantor' },
   'nav.debts': { owner: 'debts', kind: 'navigate', label: 'Buka Hutang' },
   'nav.reports': { owner: 'reports', kind: 'navigate', label: 'Buka Laporan' },
+  'nav.agent': { owner: 'agent', kind: 'navigate', label: 'Buka Agent' },
   'shell.navigation-open': { owner: 'shell', kind: 'navigate', label: 'Buka navigasi' },
   'shell.navigation-close': { owner: 'shell', kind: 'navigate', label: 'Tutup navigasi' },
   'shell.theme-toggle': { owner: 'shell', kind: 'preference', label: 'Ubah tema' },

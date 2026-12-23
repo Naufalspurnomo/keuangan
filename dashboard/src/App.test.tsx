@@ -86,19 +86,19 @@ describe('Hollawall finance workspace', () => {
     expect(localStorage.getItem('hollawall-finance-demo-v3')).toBeNull()
   })
 
-  it('renders the canonical shell with exactly eight owned navigation views', () => {
+  it('renders the canonical shell with exactly nine owned navigation views', () => {
     renderApp()
     expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/demo/i)
     expect(screen.queryByRole('button', { name: /Reset data/i })).toBeNull()
     const menu = screen.getByRole('navigation', { name: 'Menu utama' })
-    expect(within(menu).getAllByRole('button')).toHaveLength(8)
+    expect(within(menu).getAllByRole('button')).toHaveLength(9)
     expect([...menu.querySelectorAll<SVGElement>('.nav-glyph')].map((icon) => icon.dataset.navIcon)).toEqual([
-      'gauge', 'cash-transfer', 'wallet', 'project-plan', 'attendance', 'operations', 'debt', 'report-book',
+      'gauge', 'cash-transfer', 'wallet', 'project-plan', 'attendance', 'operations', 'debt', 'report-book', 'agent',
     ])
     for (const [label, id] of [
       ['Dashboard', 'nav.dashboard'], ['Arus Kas', 'nav.cashflow'], ['Dompet', 'nav.wallets'],
-      ['Project', 'nav.projects'], ['Presensi', 'nav.presensi'], ['Operasional Kantor', 'nav.office'], ['Hutang', 'nav.debts'], ['Laporan', 'nav.reports'],
+      ['Project', 'nav.projects'], ['Presensi', 'nav.presensi'], ['Operasional Kantor', 'nav.office'], ['Hutang', 'nav.debts'], ['Laporan', 'nav.reports'], ['Agent', 'nav.agent'],
     ] as const) {
       const item = within(menu).getByRole('button', { name: new RegExp(`^${label}`) })
       expect(item.getAttribute('data-action-id')).toBe(id)
