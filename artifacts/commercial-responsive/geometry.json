@@ -1,38 +1,62 @@
 [
   {
+    "kind": "invoice",
     "width": 320,
-    "height": 720,
-    "scroll": 320,
-    "offenders": []
+    "scroll": 320
   },
   {
+    "kind": "quotation",
+    "width": 320,
+    "scroll": 320
+  },
+  {
+    "kind": "invoice",
     "width": 390,
-    "height": 844,
-    "scroll": 390,
-    "offenders": []
+    "scroll": 390
   },
   {
+    "kind": "quotation",
+    "width": 390,
+    "scroll": 390
+  },
+  {
+    "kind": "invoice",
     "width": 844,
-    "height": 390,
-    "scroll": 844,
-    "offenders": []
+    "scroll": 844
   },
   {
+    "kind": "quotation",
+    "width": 844,
+    "scroll": 844
+  },
+  {
+    "kind": "invoice",
     "width": 768,
-    "height": 1024,
-    "scroll": 768,
-    "offenders": []
+    "scroll": 768
   },
   {
+    "kind": "quotation",
+    "width": 768,
+    "scroll": 768
+  },
+  {
+    "kind": "invoice",
     "width": 1024,
-    "height": 768,
-    "scroll": 1024,
-    "offenders": []
+    "scroll": 1024
   },
   {
+    "kind": "quotation",
+    "width": 1024,
+    "scroll": 1024
+  },
+  {
+    "kind": "invoice",
     "width": 1440,
-    "height": 1000,
-    "scroll": 1440,
-    "offenders": []
+    "scroll": 1440
+  },
+  {
+    "kind": "quotation",
+    "width": 1440,
+    "scroll": 1440
   }
 ]

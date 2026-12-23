@@ -82,7 +82,9 @@ function nullableText(value: unknown) {
 }
 
 function decimalText(value: unknown, fallback = '0') {
-  return typeof value === 'string' || typeof value === 'number' ? String(value) : fallback
+  if (typeof value !== 'string' && typeof value !== 'number') return fallback
+  const raw = String(value)
+  return raw.includes('.') ? raw.replace(/\.?0+$/, '') : raw
 }
 
 function normalizedCommercialMeta(item: Record<string, unknown>) {
@@ -109,8 +111,10 @@ function normalizeLine(value: unknown, index: number) {
 function wireValues(values: ProjectQuotationValues) {
   return {
     ...values,
-    lines: values.lines.map(({ discount_percent, ...line }) => ({
+    lines: values.lines.map(({ discount_percent, pricing_mode, ...line }) => ({
       ...line,
+      // A plain line has no brand pricing; the server knows it by the missing mode.
+      ...(pricing_mode && pricing_mode !== 'legacy_generic' ? { pricing_mode } : {}),
       line_discount_percent: discount_percent,
     })),
   }

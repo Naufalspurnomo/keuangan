@@ -563,7 +563,10 @@ def _signature(
     """Company on the right; the client signs beside it only when named."""
     document = _mapping(snapshot.get("document"))
     issuer = _mapping(snapshot.get("issuer"))
-    display = _paragraph_text(issuer.get("display_name"), brand.identity)
+    # HOJJA bills through Hollawall's legal entity but signs under its own name.
+    display = _paragraph_text(
+        None if brand.key == "hojja" else issuer.get("display_name"), brand.identity
+    )
     prepared = str(document.get("prepared_by") or "").strip()
     client = str(document.get("client_signatory") or "").strip()
     receipt = _document_type(snapshot) == "receipt"

@@ -1,4 +1,4 @@
-import { calculateInstallmentSchedule } from './ProjectQuotationPanel'
+import { calculateInstallmentSchedule } from './commercialFlow'
 import type { ExpenseClassification, IdealBasis, ProjectDocumentApi, ProjectDocumentCommand, ProjectDocumentSession } from './projectDocumentApi'
 import type { ProjectQuotationApi } from './projectQuotationApi'
 import {
@@ -14,7 +14,7 @@ import {
   type ReceiptAllocation,
   type ReceiptOptions,
 } from './projectDocuments'
-import { localPaymentAllocations, type FinanceWorkspace } from './financeWorkspace'
+import { localPaymentAllocations, localPaymentAvailable, type FinanceTransaction, type FinanceWorkspace } from './financeWorkspace'
 import { localProjectPdf } from './localProjectPdf'
 
 const STORAGE_KEY = 'hollawall-finance-local-project-documents-v1'
@@ -90,6 +90,13 @@ function allocationMatches(allocation: ReceiptAllocation, transactionId: string)
   return allocation.source_key === transactionId || allocation.transaction_id === transactionId
 }
 
+/** The part of an income that no invoice claims: neither when it was recorded nor through a receipt. */
+function looseAmount(row: FinanceTransaction, receipts: ProjectDocumentRecord[]) {
+  const linked = new Set(localPaymentAllocations(row).map((entry) => entry.invoice_id))
+  const used = receipts.filter((receipt) => !linked.has(receipt.applies_to_invoice_id ?? '')).flatMap((receipt) => receipt.allocations).filter((item) => allocationMatches(item, row.id)).reduce((sum, item) => sum + item.amount, 0)
+  return Math.max(0, localPaymentAvailable(row) - used)
+}
+
 function validateReceipt(draft: ProjectDocumentDraft, state: LocalDocumentState, workspace: Readonly<FinanceWorkspace>) {
   if (draft.type !== 'receipt') return
   const invoice = draft.applies_to_invoice_id && state.documents.find((item) => item.id === draft.applies_to_invoice_id && item.project_id === draft.project_id && item.type === 'invoice' && item.status === 'issued')
@@ -101,8 +108,9 @@ function validateReceipt(draft: ProjectDocumentDraft, state: LocalDocumentState,
     if (seen.has(row.id)) throw new Error('Pembayaran yang sama tidak bisa dipilih dua kali.')
     seen.add(row.id)
     const invoiceLinks = localPaymentAllocations(row)
-    if (draft.applies_to_invoice_id && !invoiceLinks.some((entry) => entry.invoice_id === draft.applies_to_invoice_id)) throw new Error('Pembayaran ini belum terhubung ke invoice yang dipilih. Hubungkan pembayaran ke invoice terlebih dahulu.')
     const linkedInvoice = invoiceLinks.find((entry) => entry.invoice_id === draft.applies_to_invoice_id)
+    const otherReceipts = state.documents.filter((item) => item.id !== draft.id && item.project_id === draft.project_id && item.type === 'receipt' && (item.status === 'issued' || item.status === 'draft'))
+    if (draft.applies_to_invoice_id && !linkedInvoice && allocation.amount > looseAmount(row, otherReceipts)) throw new Error('Pemasukan ini sudah terhubung ke invoice lain.')
     if (linkedInvoice) {
       const usedForInvoice = state.documents.filter((item) => item.id !== draft.id && item.project_id === draft.project_id && item.type === 'receipt' && item.applies_to_invoice_id === draft.applies_to_invoice_id && (item.status === 'issued' || item.status === 'draft')).flatMap((item) => item.allocations).filter((item) => allocationMatches(item, row.id)).reduce((sum, item) => sum + item.amount, 0)
       if (allocation.amount > linkedInvoice.amount - usedForInvoice) throw new Error('Nominal kuitansi melebihi pembayaran yang dialokasikan ke invoice ini.')
@@ -134,12 +142,17 @@ function paymentSummary(projectId: string, workspace: Readonly<FinanceWorkspace>
     const total = (receiptUsage.get(row.id) ?? 0) + allocation.amount
     if (total > row.amount) localReviewNeeded = true
     const links = localPaymentAllocations(row)
-    if (links.length && receipt.applies_to_invoice_id && !links.some((entry) => entry.invoice_id === receipt.applies_to_invoice_id)) localReviewNeeded = true
     const linkedInvoice = links.find((entry) => entry.invoice_id === receipt.applies_to_invoice_id)
     if (linkedInvoice) {
       const key = `${row.id}:${linkedInvoice.invoice_id}`
       const used = (invoiceReceiptUsage.get(key) ?? 0) + allocation.amount
       if (used > linkedInvoice.amount) localReviewNeeded = true
+      invoiceReceiptUsage.set(key, used)
+    }
+    else if (links.length && receipt.applies_to_invoice_id) {
+      const key = `${row.id}:loose`
+      const used = (invoiceReceiptUsage.get(key) ?? 0) + allocation.amount
+      if (used > localPaymentAvailable(row)) localReviewNeeded = true
       invoiceReceiptUsage.set(key, used)
     }
     if (receipt.applies_to_invoice_id && !invoices.some((invoice) => invoice.id === receipt.applies_to_invoice_id)) localReviewNeeded = true
@@ -166,9 +179,9 @@ function paymentSummary(projectId: string, workspace: Readonly<FinanceWorkspace>
       const byId = transactionsById.get(allocation.transaction_id)
       if (bySource && byId && bySource !== byId) continue
       const transaction = bySource ?? byId
-      if (!transaction || localPaymentAllocations(transaction).length > 0 || !Number.isFinite(allocation.amount) || allocation.amount <= 0) continue
+      if (!transaction || localPaymentAllocations(transaction).some((entry) => entry.invoice_id === receipt.applies_to_invoice_id) || !Number.isFinite(allocation.amount) || allocation.amount <= 0) continue
       const alreadyAllocated = receiptAmounts.get(transaction.id) ?? 0
-      const amount = Math.min(allocation.amount, Math.max(0, transaction.amount - alreadyAllocated))
+      const amount = Math.min(allocation.amount, Math.max(0, localPaymentAvailable(transaction) - alreadyAllocated))
       receiptAmounts.set(transaction.id, alreadyAllocated + amount)
       allocateInvoice(receipt.applies_to_invoice_id, amount)
     }
@@ -272,10 +285,12 @@ export function createLocalProjectDocumentApis(getWorkspace: () => Readonly<Fina
       const transactions = getWorkspace().transactions.filter((row) => row.project_id === projectId && row.direction === 'income').map((row) => {
         const available = Math.max(0, row.amount - receipts.flatMap((receipt) => receipt.allocations).filter((allocation) => allocationMatches(allocation, row.id)).reduce((sum, allocation) => sum + allocation.amount, 0))
         const links = localPaymentAllocations(row)
-        const invoiceAvailable = Object.fromEntries(links.map((link) => {
+        const loose = looseAmount(row, receipts)
+        const invoiceAvailable: Record<string, number> = Object.fromEntries(summary.invoices.map((item) => [item.invoice_id, Math.min(loose, item.outstanding)]))
+        for (const link of links) {
           const used = receipts.filter((receipt) => receipt.applies_to_invoice_id === link.invoice_id).flatMap((receipt) => receipt.allocations).filter((allocation) => allocationMatches(allocation, row.id)).reduce((sum, allocation) => sum + allocation.amount, 0)
-          return [link.invoice_id, Math.max(0, Math.min(available, link.amount - used))]
-        }))
+          invoiceAvailable[link.invoice_id] = Math.max(0, Math.min(available, link.amount - used))
+        }
         return { transaction_id: row.id, source_key: row.id, amount: row.amount, available_amount: available, invoice_available_amounts: invoiceAvailable, description: row.notes, transaction_date: row.date }
       }).filter((row) => row.available_amount > 0)
       return { invoices: summary.invoices, transactions }

@@ -275,6 +275,12 @@ function normalizeProject(value: unknown): ProjectRecord {
   }
 }
 
+/** "11.0000" from the database reads as "11" in a form. */
+export function plainDecimal(value: unknown) {
+  const raw = text(value)
+  return (raw.includes('.') ? raw.replace(/\.?0+$/, '') : raw) || '0'
+}
+
 function normalizeLine(value: unknown, index: number): DocumentLineInput {
   const item = record(value) ?? {}
   const commercialMeta = record(item.commercial_meta) ?? {}
@@ -284,7 +290,7 @@ function normalizeLine(value: unknown, index: number): DocumentLineInput {
     quantity: text(item.quantity) || '1',
     unit: text(item.unit) || 'unit',
     unit_price: Number(item.unit_price) || 0,
-    discount_percent: text(item.line_discount_percent ?? item.discount_percent) || '0',
+    discount_percent: plainDecimal(item.line_discount_percent ?? item.discount_percent),
     ...Object.fromEntries(COMMERCIAL_META_FIELDS.flatMap((field) => (
       commercialMeta[field] === undefined ? [] : [[field, commercialMeta[field]]]
     ))),
@@ -382,7 +388,7 @@ function normalizeDocument(value: unknown): ProjectDocumentRecord {
   const lines = Array.isArray(item.lines) ? item.lines.map(normalizeLine) : []
   const allocations = Array.isArray(item.allocations) ? item.allocations.map(normalizeAllocation) : []
   const fixedDiscount = Number(item.document_discount_amount) || 0
-  const percentDiscount = text(item.document_discount_percent) || '0'
+  const percentDiscount = plainDecimal(item.document_discount_percent)
   const base = createEmptyDocumentDraft(item.project_id, type, text(item.issue_date) || new Date().toISOString().slice(0, 10))
   const draft: ProjectDocumentDraft = {
     ...base,
@@ -403,7 +409,7 @@ function normalizeDocument(value: unknown): ProjectDocumentRecord {
     allocations,
     discount_mode: fixedDiscount ? 'fixed' : Number(percentDiscount) ? 'percent' : 'none',
     discount_value: fixedDiscount ? String(fixedDiscount) : percentDiscount,
-    tax_percent: text(item.tax_percent) || '0',
+    tax_percent: plainDecimal(item.tax_percent),
   }
   const immutable = record(item.immutable_snapshot)
   const immutableTotals = record(immutable?.totals)
@@ -483,7 +489,9 @@ function documentValues(document: ProjectDocumentDraft) {
     document_discount_percent: percentage,
     tax_percent: document.tax_percent,
     lines: document.lines.map((line) => {
-      const commercial_meta = Object.fromEntries(COMMERCIAL_META_FIELDS.flatMap((field) => {
+      // A plain line has no brand pricing; the server knows it by the missing metadata.
+      const plain = !line.pricing_mode || line.pricing_mode === 'legacy_generic'
+      const commercial_meta = plain ? {} : Object.fromEntries(COMMERCIAL_META_FIELDS.flatMap((field) => {
         const value = line[field as keyof typeof line]
         return value === undefined ? [] : [[field, value]]
       }))
@@ -497,6 +505,12 @@ function documentValues(document: ProjectDocumentDraft) {
       }
     }),
   }
+}
+
+/** The letterhead is fixed when a document is created, so an update never carries it. */
+function documentChanges(document: ProjectDocumentDraft) {
+  const { template_key: _key, template_version: _version, payment_profile_key: _profile, ...changes } = documentValues(document)
+  return changes
 }
 
 export function createProjectDocumentApi(options: ApiOptions = {}) {
@@ -659,7 +673,7 @@ export function createProjectDocumentApi(options: ApiOptions = {}) {
     },
     updateDocument(documentId: string, document: ProjectDocumentDraft, expectedVersion: number) {
       uuid(documentId)
-      return command(documentsEndpoint, { action: 'update', document_id: documentId, changes: documentValues(document) }, expectedVersion, 'documentWrites', normalizeDocument)
+      return command(documentsEndpoint, { action: 'update', document_id: documentId, changes: documentChanges(document) }, expectedVersion, 'documentWrites', normalizeDocument)
     },
     issueDocument(documentId: string, expectedVersion: number) {
       uuid(documentId)

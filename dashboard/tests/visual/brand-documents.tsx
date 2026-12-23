@@ -5,6 +5,7 @@ import { createEmptyDocumentDraft, createEmptyProjectDraft, type ProjectDocument
 import '../../src/styles.css'
 import '../../src/style.css'
 import '../../src/finance-workspace-v2.css'
+import '../../src/document-paper.css'
 
 function project(issuer_key: string, company: string): ProjectRecord {
   return {

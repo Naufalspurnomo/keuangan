@@ -55,6 +55,8 @@ def repository():
         # legacy quotation contract kept below.
         (migration_root / "033_project_referral_name.sql").read_text(encoding="utf-8"),
         (migration_root / "034_project_ideal_targets.sql").read_text(encoding="utf-8"),
+        # From 028: issuing a Sales Order reads the agreed deposit.
+        "ALTER TABLE project_quotation_handoffs ADD COLUMN IF NOT EXISTS deposit_percent NUMERIC(7,4)",
     ]
     with psycopg.connect(dsn, autocommit=True) as connection:
         with connection.cursor() as cursor:

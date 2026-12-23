@@ -560,7 +560,7 @@ class PlanBuilder:
         if summary["contract_total"] is None:
             raise DataError(
                 f"Project {found['nama']} belum punya Sales Order terbit, jadi invoice belum bisa dibuat. "
-                "Penawaran, Deal, dan Sales Order dikerjakan di halaman Project karena butuh gambar project."
+                "Quotation, Deal, dan Sales Order dikerjakan di tab Quotation & Invoice pada Project."
             )
         residual = int(summary["unbilled_total"])
         if residual <= 0:
@@ -664,13 +664,16 @@ class PlanBuilder:
 
     def void_document(self, data: Mapping[str, Any], key: str) -> dict[str, Any]:
         document = self._document(data.get("dokumen"), data.get("project"))
-        if document["status"] != "terbit":
-            raise DataError(f"Hanya dokumen terbit yang bisa dibatalkan; dokumen ini {document['status']}.")
+        if document["status"] not in {"terbit", "draf"}:
+            raise DataError(f"Dokumen ini sudah {document['status']}.")
+        draft = document["status"] == "draf"
         self._touch(document["id"])
         reason = _clean(data.get("alasan"), "alasan", 500)
-        fields = [["Dokumen", f"{document['jenis']} {document['nomor']}"], ["Project", document["project"]],
+        name = f"{document['jenis']} (draf)" if draft else f"{document['jenis']} {document['nomor']}"
+        fields = [["Dokumen", name], ["Project", document["project"]],
                   ["Nilai", document["nilai"]], ["Alasan", reason]]
-        return self._result("Batalkan dokumen", fields, ["Dokumen menjadi batal dan nomornya tidak dipakai lagi."], {
+        warning = "Draf ini dihapus." if draft else "Dokumen menjadi batal dan nomornya tidak dipakai lagi."
+        return self._result("Batalkan dokumen", fields, [warning], {
             "op": "void_document", "key": key, "id": document["id"], "reason": reason,
             "expected_version": document["version"]})
 

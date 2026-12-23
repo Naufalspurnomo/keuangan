@@ -214,8 +214,9 @@ describe('project/document API', () => {
     })
     await api.updateDocument(document.id, loaded, 4).submit(session)
     const body = JSON.parse(String(request.mock.calls[1][1]?.body)) as { changes: Record<string, unknown> }
+    // The server refuses an update that names the letterhead again.
+    for (const field of ['template_key', 'template_version', 'payment_profile_key']) expect(body.changes).not.toHaveProperty(field)
     expect(body.changes).toMatchObject({
-      template_key: 'texturin', template_version: 'commercial-v3', payment_profile_key: 'cv-holla-berkreasi',
       lines: [expect.objectContaining({
         commercial_meta: expect.objectContaining({
           pricing_mode: 'ppm_area', width: '3', billed_area_m2: '6', asset_ref: 'asset://diagram-1',
