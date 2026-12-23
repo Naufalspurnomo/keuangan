@@ -6,6 +6,16 @@
     "page_size": "A5",
     "default_deposit_percent": 30,
     "default_validity_days": 7,
+    "terms": {
+      "offer": [
+        "If you agree to do this offer, please pay {percent}% of the total as a signature fee and will send you a receipt - and we can go further to the concept part",
+        "The expiration date of this special offer is {days} days since the release of this quotation"
+      ],
+      "always": [
+        "All amounts are in Indonesian Rupiah, made thru wire transfer"
+      ],
+      "footnote": "*Revisions beyond the agreed scope or excessive revision requests may be subject to additional charges"
+    },
     "labels": {
       "description": "DESCRIPTION",
       "quantity": "AREA",
@@ -21,12 +31,23 @@
     "page_size": "A4",
     "default_deposit_percent": 50,
     "default_validity_days": 7,
+    "terms": {
+      "offer": [
+        "This offer is valid for {days} days."
+      ],
+      "always": [
+        "All prices are stated in Indonesian Rupiah (IDR).",
+        "Revisions beyond the agreed scope or excessive revision requests may be subject to additional charges.",
+        "All payment are made thru wire transfer :"
+      ],
+      "footnote": ""
+    },
     "labels": {
       "description": "Description",
       "quantity": "Qty",
       "unit_price": "Agreed price",
       "line_total": "Total",
-      "deposit": "Total DP"
+      "deposit": "Down Payment"
     }
   },
   "texturin": {
@@ -36,12 +57,22 @@
     "page_size": "A4",
     "default_deposit_percent": 30,
     "default_validity_days": 14,
+    "terms": {
+      "offer": [
+        "Pengecatan dilakukan pada bidang tembok/plafon yang siap dicat. Perbaikan tambahan dikenakan biaya sesuai kondisi lapangan dan ditagihkan di akhir pekerjaan. Kami tidak bertanggung jawab atas ketidaksempurnaan akibat kondisi dasar bidang atau pekerjaan sebelumnya.",
+        "Hasil aplikasi ditargetkan 80% sesuai sampel karena proses handmade. Revisi setelah pekerjaan selesai dikenakan biaya tambahan.",
+        "Persetujuan penawaran disertai pembayaran signature fee sebesar {percent}% dari total biaya. Tanda terima diberikan setelah pembayaran diterima. Penawaran berlaku {validity} sejak diterbitkan."
+      ],
+      "always": [],
+      "footnote": ""
+    },
     "labels": {
       "description": "DESCRIPTION",
-      "quantity": "LUAS",
+      "quantity": "QTY/LUAS",
       "unit_price": "PPM",
       "line_total": "TOTAL",
-      "deposit": "Signature fee"
+      "deposit": "Signature fee",
+      "invoice_quantity": "AREA (M²)"
     }
   },
   "texturin-surabaya": {
@@ -51,17 +82,22 @@
     "page_size": "A4",
     "default_deposit_percent": 30,
     "default_validity_days": 14,
-    "default_terms": [
-      "Pengecatan dilakukan pada bidang tembok/plafon yang siap dicat. Perbaikan tambahan dikenakan biaya sesuai kondisi lapangan dan ditagihkan di akhir pekerjaan. Kami tidak bertanggung jawab atas ketidaksempurnaan akibat kondisi dasar bidang atau pekerjaan sebelumnya.",
-      "Hasil aplikasi ditargetkan 80% sesuai sampel karena proses handmade. Revisi setelah pekerjaan selesai dikenakan biaya tambahan.",
-      "Persetujuan penawaran disertai pembayaran signature fee sebesar 30% dari total biaya. Tanda terima diberikan setelah pembayaran diterima. Penawaran berlaku 2 minggu sejak diterbitkan."
-    ],
+    "terms": {
+      "offer": [
+        "Pengecatan dilakukan pada bidang tembok/plafon yang siap dicat. Perbaikan tambahan dikenakan biaya sesuai kondisi lapangan dan ditagihkan di akhir pekerjaan. Kami tidak bertanggung jawab atas ketidaksempurnaan akibat kondisi dasar bidang atau pekerjaan sebelumnya.",
+        "Hasil aplikasi ditargetkan 80% sesuai sampel karena proses handmade. Revisi setelah pekerjaan selesai dikenakan biaya tambahan.",
+        "Persetujuan penawaran disertai pembayaran signature fee sebesar {percent}% dari total biaya. Tanda terima diberikan setelah pembayaran diterima. Penawaran berlaku {validity} sejak diterbitkan."
+      ],
+      "always": [],
+      "footnote": ""
+    },
     "labels": {
       "description": "DESCRIPTION",
       "quantity": "QTY/LUAS",
       "unit_price": "PPM",
       "line_total": "TOTAL",
-      "deposit": "Signature fee"
+      "deposit": "Signature fee",
+      "invoice_quantity": "AREA (M²)"
     }
   },
   "texturin-bali": {
@@ -71,12 +107,22 @@
     "page_size": "A4",
     "default_deposit_percent": 30,
     "default_validity_days": 14,
+    "terms": {
+      "offer": [
+        "Pengecatan dilakukan pada bidang tembok/plafon yang siap dicat. Perbaikan tambahan dikenakan biaya sesuai kondisi lapangan dan ditagihkan di akhir pekerjaan. Kami tidak bertanggung jawab atas ketidaksempurnaan akibat kondisi dasar bidang atau pekerjaan sebelumnya.",
+        "Hasil aplikasi ditargetkan 80% sesuai sampel karena proses handmade. Revisi setelah pekerjaan selesai dikenakan biaya tambahan.",
+        "Persetujuan penawaran disertai pembayaran signature fee sebesar {percent}% dari total biaya. Tanda terima diberikan setelah pembayaran diterima. Penawaran berlaku {validity} sejak diterbitkan."
+      ],
+      "always": [],
+      "footnote": ""
+    },
     "labels": {
       "description": "DESCRIPTION",
-      "quantity": "AREA (M²)",
+      "quantity": "QTY/LUAS",
       "unit_price": "PPM",
       "line_total": "TOTAL",
-      "deposit": "Signature fee"
+      "deposit": "Signature fee",
+      "invoice_quantity": "AREA (M²)"
     }
   }
 }

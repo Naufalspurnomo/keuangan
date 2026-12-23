@@ -459,6 +459,10 @@ html[data-theme='dark'] .year-command nav button.active { color: #0c2028; }
 /* Brand document proofs — fixed paper systems scaled as one canvas. */
 @font-face { font-family: 'Open Sauce One'; src: url('./assets/OpenSauceOne-Regular.ttf') format('truetype'); font-weight: 400; font-display: swap; }
 @font-face { font-family: 'Open Sauce One'; src: url('./assets/OpenSauceOne-Bold.ttf') format('truetype'); font-weight: 700; font-display: swap; }
+@font-face { font-family: 'Open Sauce One'; src: url('./assets/OpenSauceOne-SemiBold.woff2') format('woff2'); font-weight: 600; font-display: swap; }
+@font-face { font-family: 'Open Sauce One'; src: url('./assets/OpenSauceOne-Italic.woff2') format('woff2'); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: 'Jost Document'; src: url('./assets/Jost-Bold.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+@font-face { font-family: 'Roboto Document'; src: url('./assets/Roboto-Italic.woff2') format('woff2'); font-weight: 400; font-style: italic; font-display: swap; }
 @font-face { font-family: 'Hanken Grotesk'; src: url('./assets/HankenGrotesk-Regular.ttf') format('truetype'); font-weight: 400; font-display: swap; }
 @font-face { font-family: 'Hanken Grotesk'; src: url('./assets/HankenGrotesk-Italic.ttf') format('truetype'); font-weight: 400; font-style: italic; font-display: swap; }
 @font-face { font-family: 'Hanken Grotesk'; src: url('./assets/HankenGrotesk-Bold.ttf') format('truetype'); font-weight: 700; font-display: swap; }

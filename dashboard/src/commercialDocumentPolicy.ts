@@ -19,8 +19,8 @@ export interface CommercialPolicy {
   page_size: 'A4' | 'A5'
   default_deposit_percent: number
   default_validity_days: number
-  default_terms?: string[]
-  labels: { description: string; quantity: string; unit_price: string; line_total: string; deposit: string }
+  terms: { offer: string[]; always: string[]; footnote: string }
+  labels: { description: string; quantity: string; invoice_quantity?: string; unit_price: string; line_total: string; deposit: string }
 }
 
 export interface CommercialLineInput {

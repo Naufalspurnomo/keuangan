@@ -380,6 +380,11 @@ def test_repository_invoice_command_applies_dp_progress_and_final_policy(reposit
         actor=ACTOR,
     )
     assert dp["lines"][0]["line_total"] == 500_001
+    snapshot = issue(repository, dp, "invoice-policy-dp-issue-0001")["immutable_snapshot"]
+    # The invoice sheet lists the ordered work, so its snapshot carries it.
+    assert snapshot["agreement"]["totals"]["total"] == 1_000_001
+    assert snapshot["agreement"]["lines"]
+    assert snapshot["totals"]["total"] == 500_001
 
     with pytest.raises(Exception, match="PROGRESS invoice requires explicit lines"):
         subject.create_invoice(

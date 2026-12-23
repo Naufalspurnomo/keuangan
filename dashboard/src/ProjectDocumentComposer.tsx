@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 
 import CommercialLinesEditor from './CommercialLinesEditor'
 import DocumentEditorShell from './DocumentEditorShell'
-import ProjectDocumentPreview from './ProjectDocumentPreview'
+import ProjectDocumentPreview, { type PreviewAgreement } from './ProjectDocumentPreview'
 import ProjectImageField from './ProjectImageField'
 import { DiscountField } from './QuotationEditor'
 import RupiahAmountInput from './RupiahAmountInput'
@@ -33,6 +33,7 @@ interface ProjectDocumentComposerProps {
   /** What a final invoice bills: everything not invoiced yet. */
   residual?: number | null
   invoiceNumber?: string
+  agreement?: PreviewAgreement
   onSave: (document: ProjectDocumentDraft, issue: boolean) => void
   onClose: () => void
   onDiscard?: () => void
@@ -53,7 +54,7 @@ function editable(document: ProjectDocumentDraft | ProjectDocumentRecord, projec
   }
 }
 
-export default function ProjectDocumentComposer({ project, document, writesEnabled, saving = false, saveError = '', receiptOptions = null, residual = null, invoiceNumber, onSave, onClose, onDiscard, onRecordPayment }: ProjectDocumentComposerProps) {
+export default function ProjectDocumentComposer({ project, document, writesEnabled, saving = false, saveError = '', receiptOptions = null, residual = null, invoiceNumber, agreement, onSave, onClose, onDiscard, onRecordPayment }: ProjectDocumentComposerProps) {
   const [draft, setDraft] = useState(() => editable(document, project))
   const [dirty, setDirty] = useState(false)
   const [error, setError] = useState('')
@@ -101,7 +102,7 @@ export default function ProjectDocumentComposer({ project, document, writesEnabl
   return <DocumentEditorShell
     title={document.id ? `Edit ${name}` : `${name} baru`} label={`Editor ${name}`} total={total} dirty={dirty} busy={saving} error={error || saveError}
     onClose={onClose} onDiscard={writesEnabled ? onDiscard : undefined} onSubmit={submit}
-    preview={<ProjectDocumentPreview project={project} document={shown} invoiceNumber={invoiceNumber ?? target?.official_number} />}
+    preview={<ProjectDocumentPreview project={project} document={shown} invoiceNumber={invoiceNumber ?? target?.official_number} agreement={agreement} />}
     actions={<><button type="submit" className="secondary-button" disabled={disabled}>Simpan draf</button><button type="submit" data-action="issue" className="primary-button" disabled={disabled}>{issueLabel}</button></>}
   >
     {receipt ? <>
