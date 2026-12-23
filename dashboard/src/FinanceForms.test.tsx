@@ -171,7 +171,7 @@ describe('TransactionForm project lock', () => {
     fireEvent.change(screen.getByLabelText('Keterangan *'), { target: { value: 'Bahan Project pertama' } })
     fireEvent.click(screen.getByRole('button', { name: 'Tambah Transaksi' }))
 
-    expect(screen.getByText('Pencatatan belum tersedia untuk pilihan ini.')).toBeTruthy()
+    expect(screen.getByText('Pilihan ini belum bisa dipakai mencatat.')).toBeTruthy()
     expect(onSave).not.toHaveBeenCalled()
   })
 
@@ -225,7 +225,7 @@ describe('TransactionForm project lock', () => {
     const view = render(
       <TransactionForm projects={[]} initialScope="project" liveWrite currentDate="2026-11-10" onSave={onSave} onClose={vi.fn()} />,
     )
-    expect(screen.getByText('Belum ada Project aktif. Buat atau aktifkan Project sebelum mencatat transaksi Project.')).toBeTruthy()
+    expect(screen.getByText('Belum ada Project aktif. Buat atau aktifkan Project dulu.')).toBeTruthy()
 
     view.rerender(
       <TransactionForm projects={projects} initialScope="project" liveWrite currentDate="2026-11-10" onSave={onSave} onClose={vi.fn()} />,
@@ -241,7 +241,7 @@ describe('TransactionForm project lock', () => {
     fireEvent.change(screen.getByLabelText('Jumlah *'), { target: { value: '1' } })
     fireEvent.change(screen.getByLabelText('Keterangan *'), { target: { value: 'Tidak boleh' } })
     fireEvent.click(screen.getByRole('button', { name: 'Tambah Transaksi' }))
-    expect(screen.getByRole('alert').textContent).toContain('Project terkunci tidak tersedia')
+    expect(screen.getByRole('alert').textContent).toContain('Project ini tidak bisa dicatat')
     expect(onSave).not.toHaveBeenCalled()
   })
 })

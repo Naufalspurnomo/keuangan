@@ -26,7 +26,11 @@
 .inbox-review-empty, .inbox-review-readonly { color: var(--text-secondary); padding: 1rem; }
 .inbox-review-readonly { background: var(--surface-muted); border-radius: var(--radius-md); }
 .inbox-review-notice { border: 1px solid var(--positive); background: var(--positive-soft); color: var(--positive-strong); border-radius: var(--radius-md); padding: .8rem 1rem; }
-.inbox-review-confirm { max-width: 32rem; }
+.inbox-review-confirm { max-width: 32rem; padding: 22px 24px; }
+.inbox-review-confirm h2 { margin: 0; font-size: 20px; }
+.inbox-review-confirm p { margin: 8px 0 20px; color: var(--text-secondary); line-height: 1.5; }
+.inbox-review-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding: .85rem 1rem; border-top: 1px solid var(--border); color: var(--text-secondary); }
+.inbox-review-pagination > div { display: flex; gap: .5rem; }
 .inbox-review-workspace .danger-button, .inbox-review-workspace .primary-button, .inbox-review-workspace .secondary-button { cursor: pointer; font: inherit; font-weight: 700; }
 .inbox-review-workspace .danger-button:disabled, .inbox-review-workspace .primary-button:disabled, .inbox-review-workspace .secondary-button:disabled { cursor: not-allowed; }
 @media (max-width: 800px) { .inbox-review-grid { grid-template-columns: 1fr; } .inbox-review-heading { align-items: stretch; flex-direction: column; } .inbox-review-facts { grid-template-columns: 1fr; } }

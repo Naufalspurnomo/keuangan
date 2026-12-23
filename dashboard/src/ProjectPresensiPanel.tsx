@@ -1,9 +1,10 @@
-import { Clock3, ImageOff, LocateFixed, RefreshCw, Search, ChevronDown } from 'lucide-react'
+import { Clock3, ImageOff, LocateFixed, Search, ChevronDown } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { localAttendance } from './localAttendance'
 import { sessionTouchesDay, summarizeProjectSessions } from './presensiSummary'
 import PresensiExportActions from './PresensiExportActions'
+import RefreshButton from './RefreshButton'
 
 type WhatsAppDeliveryStatus = 'sent' | 'pending' | 'failed' | 'unknown'
 
@@ -81,7 +82,7 @@ function WhatsAppDeliveryBadge({ label, delivery }: { label: string; delivery?: 
 function EvidencePhoto({ url, label, employee, expired }: { url: string; label: string; employee: string; expired?: boolean }) {
   const [failedUrl, setFailedUrl] = useState('')
   if (!url?.startsWith('/admin/api/presensi-photo.php?id=') || failedUrl === url) {
-    return <div className="presensi-photo-placeholder is-unavailable" role="img" aria-label={expired ? 'Foto telah melewati masa simpan' : 'Foto tidak tersedia'}><ImageOff size={20} /><span>{expired ? 'Foto telah melewati masa simpan' : 'Foto tidak tersedia'}</span></div>
+    return <div className="presensi-photo-placeholder is-unavailable" role="img" aria-label={expired ? 'Foto sudah kedaluwarsa' : 'Foto tidak tersedia'}><ImageOff size={20} /><span>{expired ? 'Foto sudah kedaluwarsa' : 'Foto tidak tersedia'}</span></div>
   }
   return <a className="presensi-photo-link" href={url} target="_blank" rel="noreferrer" aria-label={`Buka foto ${label} ${employee} di tab baru`}>
     <img src={url} alt={`Selfie ${label.toLocaleLowerCase('id-ID')} ${employee}`} loading="lazy" onError={() => setFailedUrl(url)} />
@@ -97,7 +98,7 @@ function validLocation(evidence: PresensiEvidence) {
 }
 
 function EvidenceCard({ label, employee, evidence }: { label: string; employee: string; evidence: PresensiEvidence | null }) {
-  if (!evidence) return <article className="presensi-evidence is-empty"><div className="presensi-photo-placeholder"><Clock3 size={24} /></div><div><small>{label}</small><strong>Belum dilakukan</strong><span>Menunggu selfie dan lokasi baru.</span></div></article>
+  if (!evidence) return <article className="presensi-evidence is-empty"><div className="presensi-photo-placeholder"><Clock3 size={24} /></div><div><small>{label}</small><strong>Belum dilakukan</strong><span>Belum ada selfie dan lokasi.</span></div></article>
   const hasLocation = validLocation(evidence)
   const coordinate = hasLocation ? `${evidence.latitude},${evidence.longitude}` : ''
   const locationLabel = hasLocation ? `${evidence.latitude!.toFixed(6)}, ${evidence.longitude!.toFixed(6)}` : ''
@@ -110,7 +111,7 @@ function EvidenceCard({ label, employee, evidence }: { label: string; employee: 
         <span>{locationLabel}</span>
         <span>Akurasi GPS ±{Math.round(evidence.accuracy_m)} m</span>
         <a href={`https://www.google.com/maps?q=${encodeURIComponent(coordinate)}`} target="_blank" rel="noreferrer" aria-label={`Buka lokasi ${label} ${employee} di peta`}><LocateFixed size={13} /> Buka peta</a>
-      </> : <span>Lokasi tidak tersedia pada data lama.</span>}
+      </> : <span>Data lama tidak punya lokasi.</span>}
       <WhatsAppDeliveryBadge label={label} delivery={evidence.whatsapp_delivery} />
     </div>
   </article>
@@ -144,11 +145,11 @@ export default function ProjectPresensiPanel({ project, local = false }: { proje
     if (clear) setRecords([])
     fetch(`/admin/api/presensi.php?project_id=${encodeURIComponent(project.id)}`, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
       .then(async (response) => {
-        if (!response.ok) throw new Error(`Presensi unavailable (${response.status})`)
+        if (!response.ok) throw new Error(`Presensi belum bisa dibuka (${response.status})`)
         return response.json() as Promise<{ version: string; records: PresensiRecord[] }>
       })
       .then((payload) => {
-        if (payload.version !== 'presensi.admin.v1' || !Array.isArray(payload.records)) throw new Error('Invalid presensi response')
+        if (payload.version !== 'presensi.admin.v1' || !Array.isArray(payload.records)) throw new Error('Data presensi tidak terbaca. Coba lagi.')
         setRecords(payload.records.filter((row) => row.project_id === project.id))
       })
       .catch((reason: unknown) => { if (!(reason instanceof DOMException && reason.name === 'AbortError')) setError(true) })
@@ -184,14 +185,14 @@ export default function ProjectPresensiPanel({ project, local = false }: { proje
   const allDays = [...new Set(records.map(row => jakartaDateKey(row.check_in.occurred_at)))].sort()
   const elapsedDays = allDays.length ? Math.max(1, Math.floor((Date.parse(today + 'T00:00:00Z') - Date.parse(allDays[0] + 'T00:00:00Z')) / 86400000) + 1) : 0
 
-  if (!project.id) return <div className="project-detail-empty" role="status"><strong>Presensi belum tersedia</strong><span>Project ini belum terhubung ke presensi.</span></div>
-  if (error) return <div className="project-detail-empty presensi-error" role="alert"><strong>Data presensi belum dapat dimuat.</strong><span>Data lama tidak ditampilkan.</span><button type="button" className="secondary-button" onClick={() => loadRecords(true)}>Coba lagi</button></div>
-  if (loading && !records.length) return <div className="project-detail-empty" role="status" aria-live="polite"><strong>Memuat data presensi…</strong><span>Mengambil bukti terbaru dari server.</span></div>
+  if (!project.id) return <div className="project-detail-empty" role="status"><strong>Presensi belum bisa dibuka</strong><span>Project ini belum terhubung ke presensi.</span></div>
+  if (error) return <div className="project-detail-empty presensi-error" role="alert"><strong>Presensi belum bisa dimuat.</strong><span>Data lama disembunyikan.</span><button type="button" className="secondary-button" onClick={() => loadRecords(true)}>Coba lagi</button></div>
+  if (loading && !records.length) return <div className="project-detail-empty" role="status" aria-live="polite"><strong>Memuat data presensi…</strong><span>Sebentar, data terbaru sedang diambil.</span></div>
 
   return <div className="project-presensi-panel" aria-busy={loading}>
     <div className="presensi-panel-actions">
       <span role="status" aria-live="polite">{loading ? 'Memperbarui data…' : local ? 'Data contoh lokal' : 'Data presensi terbaru'}</span>
-      <button type="button" className="secondary-button" onClick={() => loadRecords()} disabled={loading}><RefreshCw size={15} /> Perbarui presensi</button>
+      <RefreshButton label="Perbarui presensi" loading={loading} onClick={() => loadRecords()} />
     </div>
     <section className="attendance-totals" aria-label={`Ringkasan presensi ${project.name}`}>
       <article><small>Total presensi</small><strong>{filtered.length}</strong></article>
@@ -200,36 +201,36 @@ export default function ProjectPresensiPanel({ project, local = false }: { proje
       <article><small>Karyawan</small><strong>{summary.people}</strong></article>
       <article><small>Hari kerja</small><strong>{allDays.length}</strong></article>
       <article><small>Sejak mulai</small><strong>{elapsedDays} hari</strong></article>
-      <article><small>Durasi sesi selesai</small><strong>{durationLabel(summary.completedMinutes)}</strong></article>
+      <article><small>Total jam kerja</small><strong>{durationLabel(summary.completedMinutes)}</strong></article>
     </section>
     {summary.employees.length > 0 && <details className="presensi-employee-summary" onToggle={event => setSummaryOpen(event.currentTarget.open)}>
       <summary>Rekap per karyawan</summary>
       {summaryOpen && <>
 
       <div className="presensi-summary-scroll"><table>
-        <thead><tr><th scope="col">Karyawan</th><th scope="col">Hari</th><th scope="col">Sesi</th><th scope="col">Durasi selesai</th></tr></thead>
+        <thead><tr><th scope="col">Karyawan</th><th scope="col">Hari</th><th scope="col">Sesi</th><th scope="col">Total jam kerja</th></tr></thead>
         <tbody>{summary.employees.map(person => <tr key={person.id}><th scope="row">{person.name}</th><td>{person.days}</td><td>{person.sessions}</td><td>{durationLabel(person.minutes)}</td></tr>)}</tbody>
       </table></div>
       </>}
     </details>}
     <section className="workspace-filters project-detail-filter presensi-filters" aria-label="Cari presensi Project">
       <label className="command-search"><Search size={17} /><input aria-label="Cari presensi" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama pegawai" /></label>
-      <label className="presensi-period-filter"><span>Periode</span><select aria-label="Rentang tanggal presensi" value={period} onChange={(event) => setPeriod(event.target.value as 'today' | 'all' | 'range')}><option value="today">Hari ini + sesi aktif</option><option value="all">Semua riwayat</option><option value="range">Pilih tanggal</option></select></label>
+      <label className="presensi-period-filter"><span>Periode</span><select aria-label="Rentang tanggal presensi" value={period} onChange={(event) => setPeriod(event.target.value as 'today' | 'all' | 'range')}><option value="today">Hari ini + yang belum pulang</option><option value="all">Semua riwayat</option><option value="range">Pilih tanggal</option></select></label>
       {period === 'range' && <><label className="presensi-date-filter">Mulai<input type="date" aria-label="Tanggal mulai presensi" value={fromDate} max={toDate || undefined} onChange={event => setFromDate(event.target.value)} /></label><label className="presensi-date-filter">Sampai<input type="date" aria-label="Tanggal akhir presensi" value={toDate} min={fromDate || undefined} onChange={event => setToDate(event.target.value)} /></label></>}
       <span><strong>{filtered.length}</strong> presensi</span>
     </section>
     <PresensiExportActions
       scope={`Project ${project.name} · ${period === 'range' ? `${fromDate || 'awal'} sampai ${toDate || 'sekarang'}` : period === 'today' ? 'Hari ini dan sesi aktif' : 'Semua riwayat'} · ${view === 'active' ? 'Sesi berjalan' : view === 'completed' ? 'Sesi selesai' : 'Semua status'}${query.trim() ? ' · Pencarian: ' + query.trim() : ''} · WIB`}
-      disabledReason={view === 'review' ? 'Pilih Semua, Belum pulang, atau Selesai untuk ekspor.' : loading ? 'Tunggu pembaruan data selesai.' : undefined}
+      disabledReason={view === 'review' ? 'Untuk mengunduh, pilih Semua, Belum pulang, atau Selesai.' : loading ? 'Tunggu sebentar, data sedang diperbarui.' : undefined}
       getRecords={async () => filtered.filter(row => view === 'all' || row.status === view)}
     />
     {filtered.length ? <PresensiRecords records={filtered} view={view} setView={setView} groupByDay /> : records.length
       ? query.trim()
-        ? <div className="project-detail-empty"><strong>Tidak ada presensi yang cocok dengan pencarian.</strong><span>Coba kata kunci lain atau tampilkan kembali semua data.</span><button type="button" className="secondary-button" onClick={() => setQuery('')}>Hapus pencarian</button></div>
+        ? <div className="project-detail-empty"><strong>Tidak ada presensi yang cocok.</strong><span>Coba kata lain atau tampilkan semua.</span><button type="button" className="secondary-button" onClick={() => setQuery('')}>Hapus pencarian</button></div>
         : period === 'today'
-          ? <div className="project-detail-empty"><strong>Belum ada presensi hari ini untuk {project.name}</strong><span>Riwayat Project tetap tersedia untuk diperiksa.</span><button type="button" className="secondary-button" onClick={() => setPeriod('all')}>Lihat semua riwayat</button></div>
-          : <div className="project-detail-empty"><strong>Tidak ada presensi pada rentang ini.</strong><span>Ubah tanggal atau tampilkan semua riwayat.</span><button type="button" className="secondary-button" onClick={() => setPeriod('all')}>Lihat semua riwayat</button></div>
-      : <div className="project-detail-empty"><strong>Belum ada presensi untuk {project.name}</strong><span>Check-in pegawai akan muncul di sini.</span><a className="secondary-button" href="/presensi/" target="_blank" rel="noreferrer">Buka halaman presensi pegawai</a></div>}
+          ? <div className="project-detail-empty"><strong>Belum ada presensi hari ini untuk {project.name}</strong><span>Riwayat sebelumnya masih bisa dilihat.</span><button type="button" className="secondary-button" onClick={() => setPeriod('all')}>Lihat semua riwayat</button></div>
+          : <div className="project-detail-empty"><strong>Tidak ada presensi di tanggal ini.</strong><span>Ganti tanggal atau tampilkan semua.</span><button type="button" className="secondary-button" onClick={() => setPeriod('all')}>Lihat semua riwayat</button></div>
+      : <div className="project-detail-empty"><strong>Belum ada presensi untuk {project.name}</strong><span>Presensi pegawai muncul di sini.</span><a className="secondary-button" href="/presensi/" target="_blank" rel="noreferrer">Buka halaman presensi pegawai</a></div>}
   </div>
 }
 
@@ -247,7 +248,7 @@ function reviewReason(record: PresensiRecord, failed: ReadonlySet<string>) {
   if (proofs.some(proof => proof.whatsapp_delivery?.status === 'failed')) return 'WhatsApp gagal'
   if (proofs.some(proof => !proof.photo_expired && (failed.has(proof.photo_url) || !proof.photo_url?.startsWith('/admin/api/presensi-photo.php?id=')))) return 'Foto tidak tersedia'
   if (proofs.some(proof => !validLocation(proof))) return 'GPS tidak tersedia'
-  if (record.status === 'completed' && !record.check_out) return 'Data pulang kosong'
+  if (record.status === 'completed' && !record.check_out) return 'Belum ada data pulang'
   return ''
 }
 
@@ -262,7 +263,7 @@ export function PresensiRecords({ records, total = records.length, view, setView
 }) {
   const [failedPhotos, setFailedPhotos] = useState<Set<string>>(() => new Set())
   const visible = records.filter(record => view === 'all' || (view === 'review' ? reviewReason(record, failedPhotos) : record.status === view))
-  return <section className="attendance-book" aria-label="Daftar sesi"
+  return <section className="attendance-book" aria-label="Daftar presensi"
     onErrorCapture={event => {
       if (!(event.target instanceof HTMLImageElement)) return
       const url = event.target.getAttribute('src')
@@ -277,11 +278,11 @@ export function PresensiRecords({ records, total = records.length, view, setView
         return remaining
       })
     }}>
-    <div className="book-switch" role="group" aria-label="Status sesi">
-      {[['all', 'Semua'], ['active', 'Belum pulang'], ['completed', 'Selesai'], ['review', 'Perlu diperiksa']].map(([key, label]) =>
+    <div className="book-switch" role="group" aria-label="Status">
+      {[['all', 'Semua'], ['active', 'Belum pulang'], ['completed', 'Selesai'], ['review', 'Perhatian']].map(([key, label]) =>
         <button type="button" key={key} aria-pressed={key === view} onClick={() => setView(key)}>{label}</button>)}
     </div>
-    <p className="book-count" aria-live="polite">{visible.length} ditampilkan · {records.length} dari {total} sesi dimuat{total > records.length && view !== 'all' && ' · Status hanya untuk data yang dimuat'}</p>
+    <p className="book-count" aria-live="polite">{visible.length} ditampilkan · {records.length} dari {total} presensi{total > records.length && view !== 'all' && ' · Status hanya untuk data yang dimuat'}</p>
     <div className="book-line book-head" aria-hidden="true"><span>Pegawai / tujuan</span><span>Masuk</span><span>Pulang</span><span>Durasi</span><span>Status</span><span>Bukti</span></div>
     {[...visible].sort((a, b) => groupByDay ? b.check_in.occurred_at.localeCompare(a.check_in.occurred_at) : 0).map((record, index, sorted) => {
       const issue = reviewReason(record, failedPhotos)
@@ -300,7 +301,7 @@ export function PresensiRecords({ records, total = records.length, view, setView
           <span className="book-status">{record.status === 'active' ? 'Belum pulang' : 'Selesai'}{issue && <small>{issue}</small>}</span>
           <span className="book-toggle"><span>Lihat</span><span>Tutup</span><ChevronDown size={15} aria-hidden="true" /></span>
         </summary>
-        {onDelete && <div className="book-session-actions"><button type="button" className="danger-button" onClick={() => onDelete(record)} disabled={deleteBusyId === record.id} aria-busy={deleteBusyId === record.id}>{deleteBusyId === record.id ? 'Menghapus…' : 'Hapus sesi'}</button></div>}
+        {onDelete && <div className="book-session-actions"><button type="button" className="danger-button" onClick={() => onDelete(record)} disabled={deleteBusyId === record.id} aria-busy={deleteBusyId === record.id}>{deleteBusyId === record.id ? 'Menghapus…' : 'Hapus presensi'}</button></div>}
         <div className="book-context">{durationLabel(record.duration_minutes)} · WIB</div>
         <div className="presensi-evidence-grid">
           <EvidenceCard label="Check-in" employee={record.employee_name} evidence={record.check_in} />
@@ -308,7 +309,7 @@ export function PresensiRecords({ records, total = records.length, view, setView
         </div>
       </details></div>
     })}
-    {!visible.length && <div className="project-detail-empty"><strong>Tidak ada sesi yang cocok dalam data yang dimuat.</strong><button type="button" className="secondary-button" onClick={() => setView('all')}>Semua status</button></div>}
+    {!visible.length && <div className="project-detail-empty"><strong>Tidak ada presensi yang cocok.</strong><button type="button" className="secondary-button" onClick={() => setView('all')}>Semua status</button></div>}
   </section>
 }
 

@@ -186,8 +186,7 @@
 .holla-report-head h2,
 .vertical-project-section h3,
 .project-timeline-detail h3,
-.vertical-timeline-empty strong,
-.readonly-modal h3 { font-family: inherit; }
+.vertical-timeline-empty strong { font-family: inherit; }
 .revenue-matrix {
   margin-top: 0;
   border: 0;
@@ -206,17 +205,6 @@
 }
 .timeline-section-heading { border-color: var(--border-subtle); }
 .vertical-project-card { border-color: var(--border-subtle); background: transparent; box-shadow: none; }
-.new-project-button {
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-secondary);
-  text-transform: none;
-  letter-spacing: 0;
-}
-.new-project-button:hover,
-.new-project-button:focus-visible { background: transparent; color: var(--chart-primary); }
 .mobile-project-list { display: none; }
 
 @media (max-width: 900px) {

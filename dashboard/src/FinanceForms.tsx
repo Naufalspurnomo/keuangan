@@ -1,3 +1,4 @@
+import ModalLayer from './ModalLayer'
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowDownLeft, ArrowUpRight, Check, Eye, Paperclip, RefreshCw, Trash2, X } from 'lucide-react'
 
@@ -52,12 +53,12 @@ export function Modal({ title, copy, context, onClose, children, busy = false }:
     document.addEventListener('keydown', handleKey)
     return () => { document.removeEventListener('keydown', handleKey); previous?.focus() }
   }, [])
-  return <div className="finance-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) onCloseRef.current() }}>
+  return <ModalLayer className="finance-modal-backdrop" onMouseDown={(event) => { if (event.currentTarget === event.target) onCloseRef.current() }}>
     <section ref={modalRef} className="finance-modal" role="dialog" aria-modal="true" aria-busy={busy || undefined} aria-labelledby="finance-modal-title">
       <header><div><h2 id="finance-modal-title">{title}</h2>{copy && <p>{copy}</p>}{context}</div><button type="button" className="icon-button" disabled={busy} onClick={() => onCloseRef.current()} aria-label="Tutup"><X size={20} /></button></header>
       {children}
     </section>
-  </div>
+  </ModalLayer>
 }
 
 function ErrorNote({ error }: { error: string }) {
@@ -78,16 +79,16 @@ export function ProjectForm({ project, onSave, onClose }: { project?: FinancePro
     event.preventDefault()
     if (submitting.current) return
     submitting.current = true
-    try { onSave({ name, company, status: project?.status ?? 'active', started_on: started, completed_on: project?.completed_on ?? null, client, contract_value: value, notes }); onClose() } catch (reason) { submitting.current = false; setError(reason instanceof Error ? reason.message : 'Data belum dapat disimpan.') }
+    try { onSave({ name, company, status: project?.status ?? 'active', started_on: started, completed_on: project?.completed_on ?? null, client, contract_value: value, notes }); onClose() } catch (reason) { submitting.current = false; setError(reason instanceof Error ? reason.message : 'Data belum bisa disimpan.') }
   }
   const changeWallet = (nextWallet: WalletId) => {
     setWallet(nextWallet)
     setCompany(WALLET_COMPANIES[nextWallet][0])
   }
-  return <Modal title={project ? 'Ubah Project' : 'Tambah Project'} copy="Pilih dompet, lalu unit usaha yang memang berada di dalamnya. Project baru langsung aktif." onClose={onClose}>
+  return <Modal title={project ? 'Ubah Project' : 'Tambah Project'} copy="Pilih dompet dulu, lalu unit usahanya. Project langsung aktif." onClose={onClose}>
     <form className="finance-form" onSubmit={submit}>
       <div className="form-grid"><label className="wide"><span>Nama Project *</span><input autoFocus required value={name} onChange={(event) => setName(event.target.value)} /></label>
-        <label><span>Dompet pencatatan *</span><select value={wallet} onChange={(event) => changeWallet(event.target.value as WalletId)}>{WALLETS.map((item) => <option key={item}>{item}</option>)}</select></label>
+        <label><span>Dompet *</span><select value={wallet} onChange={(event) => changeWallet(event.target.value as WalletId)}>{WALLETS.map((item) => <option key={item}>{item}</option>)}</select></label>
         <label><span>Unit usaha *</span><select value={company} onChange={(event) => setCompany(event.target.value as CompanyId)}>{WALLET_COMPANIES[wallet].map((item) => <option key={item}>{item}</option>)}</select></label>
         <label><span>Tanggal mulai *</span><input type="date" required value={started} onChange={(event) => setStarted(event.target.value)} /></label>
         <label><span>Klien</span><input value={client} onChange={(event) => setClient(event.target.value)} /></label>
@@ -138,7 +139,7 @@ export function TransactionForm({ projects, transaction, initialScope = 'project
       const rows = await evidenceApi.list(transaction.project_id ?? '')
       setEvidence(rows.find((item) => item.ledger_source_key === evidenceSourceKey) ?? null)
     } catch (reason) {
-      setEvidenceError(reason instanceof Error ? reason.message : 'Bukti transaksi belum dapat dimuat.')
+      setEvidenceError(reason instanceof Error ? reason.message : 'Bukti transaksi belum bisa dimuat.')
       setEvidence(null)
     } finally { setEvidenceReady(true) }
   }, [evidenceApi, evidenceSourceKey, transaction])
@@ -152,7 +153,7 @@ export function TransactionForm({ projects, transaction, initialScope = 'project
       const url = URL.createObjectURL(blob)
       window.open(url, '_blank', 'noopener,noreferrer')
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
-    } catch (reason) { const message = reason instanceof Error ? reason.message : 'Bukti belum dapat dibuka.'; setEvidenceError(message); notify(message, 'error') }
+    } catch (reason) { const message = reason instanceof Error ? reason.message : 'Bukti belum bisa dibuka.'; setEvidenceError(message); notify(message, 'error') }
     finally { setEvidenceBusy(false) }
   }
   const changeEvidence = async (file: File | undefined) => {
@@ -160,11 +161,11 @@ export function TransactionForm({ projects, transaction, initialScope = 'project
     setEvidenceBusy(true); setEvidenceError('')
     try {
       const compressed = await compressEvidenceImage(file)
-      if (evidence) await evidenceApi.replace(evidence, compressed, 'Penggantian foto bukti dari modal transaksi', evidenceSession)
+      if (evidence) await evidenceApi.replace(evidence, compressed, 'Ganti foto bukti transaksi', evidenceSession)
       else if (evidenceSourceKey) await evidenceApi.upload(transaction.project_id ?? '', evidenceSourceKey, compressed, evidenceSession)
       await loadEvidence()
       notify('Foto bukti tersimpan.', 'success')
-    } catch (reason) { const message = reason instanceof Error ? reason.message : 'Foto bukti belum dapat disimpan.'; setEvidenceError(message); notify(message, 'error') }
+    } catch (reason) { const message = reason instanceof Error ? reason.message : 'Foto bukti belum bisa disimpan.'; setEvidenceError(message); notify(message, 'error') }
     finally { setEvidenceBusy(false) }
   }
   const [confirmingEvidenceRemoval, setConfirmingEvidenceRemoval] = useState(false)
@@ -172,7 +173,7 @@ export function TransactionForm({ projects, transaction, initialScope = 'project
     if (!evidence || !evidenceApi || !evidenceSession) return
     setEvidenceBusy(true); setEvidenceError('')
     try {
-      await evidenceApi.remove(evidence, 'Penghapusan foto bukti dari modal transaksi', evidenceSession)
+      await evidenceApi.remove(evidence, 'Hapus foto bukti transaksi', evidenceSession)
       await loadEvidence()
       notify('Foto bukti dihapus.', 'success')
     } finally { setEvidenceBusy(false) }
@@ -201,7 +202,7 @@ export function TransactionForm({ projects, transaction, initialScope = 'project
     submitting.current = false
     setBusy(false)
     setRetryOnly(Boolean(reason && typeof reason === 'object' && 'uncertain' in reason && reason.uncertain))
-    setError(reason instanceof Error ? reason.message : 'Data belum dapat disimpan.')
+    setError(reason instanceof Error ? reason.message : 'Data belum bisa disimpan.')
   }
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -210,8 +211,8 @@ export function TransactionForm({ projects, transaction, initialScope = 'project
     setBusy(true)
     setError('')
     try {
-      if (locked && (!lockedProject || (liveWrite ? visibleProjectStatus(lockedProject.status) !== 'active' : visibleProjectStatus(lockedProject.status) === 'cancelled'))) throw new Error('Project terkunci tidak tersedia untuk transaksi.')
-      if (!writeMappingAvailable) throw new Error('Pilihan dompet, perusahaan, dan Project belum tersedia.')
+      if (locked && (!lockedProject || (liveWrite ? visibleProjectStatus(lockedProject.status) !== 'active' : visibleProjectStatus(lockedProject.status) === 'cancelled'))) throw new Error('Project ini tidak bisa dicatat transaksinya.')
+      if (!writeMappingAvailable) throw new Error('Pilihan dompet, perusahaan, dan Project belum siap.')
       const pair = projectScoped ? projectWritePair : officeWritePair
       if (projectScoped && direction === 'income' && writeCategory === 'Tendon' && (!/^[1-9]\d{0,2}$/.test(tendonSequence))) throw new Error('Isi nomor Tendon antara 1 dan 999.')
       const result = onSave({
@@ -243,9 +244,9 @@ export function TransactionForm({ projects, transaction, initialScope = 'project
         <label className={`transaction-direction-option income${direction === 'income' ? ' selected' : ''}`}><input type="radio" name="transaction-direction" value="income" checked={direction === 'income'} disabled={!locked && scope === 'office'} onChange={() => setDirection('income')} /><ArrowDownLeft size={19} aria-hidden="true" /><span>Pemasukan</span>{direction === 'income' && <Check size={17} aria-hidden="true" />}</label>
       </div></fieldset>
       <div className="form-grid"><label><span>Tanggal *</span><input type="date" required value={date} onChange={(event) => setDate(event.target.value)} /></label>
-        {projectScoped ? !locked && <label className="wide"><span>Project *</span><select value={projectId} onChange={(event) => setProjectId(event.target.value)}>{selectable.map((project) => <option value={project.id} key={project.id}>{project.name} · {project.company}</option>)}</select></label> : liveWrite ? <label className="wide"><span>Dompet sumber *</span><select aria-label="Dompet sumber *" value={writeWallet} onChange={(event) => setWriteWallet(event.target.value)}>{CANONICAL_WALLETS.map((item) => <option key={item}>{item}</option>)}</select><small>Biaya kantor terpisah dari Project; pilih dompet yang membayar.</small></label> : <><label><span>Dompet *</span><select value={wallet} onChange={(event) => setWallet(event.target.value as WalletId)}>{WALLETS.map((item) => <option key={item}>{item}</option>)}</select></label><label><span>Kategori *</span><select value={category} onChange={(event) => setCategory(event.target.value as OfficeCategory)}>{OFFICE_CATEGORIES.map((item) => <option key={item}>{item}</option>)}</select></label></>}
+        {projectScoped ? !locked && <label className="wide"><span>Project *</span><select value={projectId} onChange={(event) => setProjectId(event.target.value)}>{selectable.map((project) => <option value={project.id} key={project.id}>{project.name} · {project.company}</option>)}</select></label> : liveWrite ? <label className="wide"><span>Dibayar dari *</span><select aria-label="Dibayar dari *" value={writeWallet} onChange={(event) => setWriteWallet(event.target.value)}>{CANONICAL_WALLETS.map((item) => <option key={item}>{item}</option>)}</select><small>Pilih dompet yang dipakai membayar.</small></label> : <><label><span>Dompet *</span><select value={wallet} onChange={(event) => setWallet(event.target.value as WalletId)}>{WALLETS.map((item) => <option key={item}>{item}</option>)}</select></label><label><span>Kategori *</span><select value={category} onChange={(event) => setCategory(event.target.value as OfficeCategory)}>{OFFICE_CATEGORIES.map((item) => <option key={item}>{item}</option>)}</select></label></>}
         {canonicalContext && <label className="transaction-category"><span>Kategori *</span><select value={writeCategory} onChange={(event) => setWriteCategory(event.target.value)}>{transaction && !writeCategory && <option value="">Tidak tercatat</option>}{writeCategory && !availableWriteCategories.some((item) => item === writeCategory) && <option value={writeCategory}>{writeCategory}</option>}{availableWriteCategories.map((item) => <option key={item}>{item}</option>)}</select></label>}
-        {!liveWrite && transaction?.contract_payment?.invoice_id && direction !== 'income' && <p className="wide form-guidance">Menyimpan perubahan akan melepaskan pembayaran ini dari invoice yang terkait.</p>}
+        {!liveWrite && transaction?.contract_payment?.invoice_id && direction !== 'income' && <p className="wide form-guidance">Kalau disimpan, pembayaran ini lepas dari invoicenya.</p>}
         {projectScoped && direction === 'income' && writeCategory === 'Tendon' && <label><span>Tendon ke- *</span><input type="number" min="1" max="999" step="1" required value={tendonSequence} onChange={(event) => setTendonSequence(event.target.value)} /></label>}
         {showPurchasedBy && <label className="wide"><span>Dibeli oleh</span><input maxLength={100} value={purchasedBy} onChange={(event) => setPurchasedBy(event.target.value)} /></label>}
         <AmountInput label="Jumlah" value={amount} onChange={setAmount} />
@@ -253,13 +254,13 @@ export function TransactionForm({ projects, transaction, initialScope = 'project
         <label className="wide"><span>Keterangan *</span><textarea rows={3} required maxLength={liveWrite ? ((locked || scope === 'project') ? 200 : 150) : undefined} value={notes} onChange={(event) => setNotes(event.target.value)} /></label></div>
       </fieldset>
       {transaction && evidenceApi && transaction.project_id && <section className="transaction-evidence-editor" aria-label="Foto bukti transaksi">
-        <header><strong>Foto bukti transaksi</strong><span>Satu foto · privat · view-only saat dibuka</span></header>
+        <header><strong>Foto bukti transaksi</strong><span>Satu foto per transaksi, hanya admin yang bisa lihat</span></header>
         {!evidenceReady ? <p role="status">Memuat foto bukti…</p> : evidence ? <div className="transaction-evidence-current"><button type="button" className="secondary-button" disabled={evidenceBusy} onClick={() => void openEvidence()}><Eye size={14} /> Lihat foto</button><label className="secondary-button"><RefreshCw size={14} /> Ganti foto<input type="file" aria-label="Ganti foto bukti transaksi" accept="image/jpeg,image/png,image/webp" disabled={evidenceBusy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void changeEvidence(file) }} /></label><button type="button" className="danger-button" disabled={evidenceBusy} onClick={() => setConfirmingEvidenceRemoval(true)}><Trash2 size={14} /> Hapus foto</button></div> : <label className="secondary-button"><Paperclip size={14} /> Tambah foto<input type="file" aria-label="Tambah foto bukti transaksi" accept="image/jpeg,image/png,image/webp" disabled={evidenceBusy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void changeEvidence(file) }} /></label>}
         {evidenceError && <p className="form-error" role="alert">{evidenceError}</p>}
       </section>}
-      {projectCreationUnavailable && <p className="form-guidance" role="status">Belum ada Project aktif. Buat atau aktifkan Project sebelum mencatat transaksi Project.</p>}
-      {!writeMappingAvailable && <p className="form-error" role="status">Pencatatan belum tersedia untuk pilihan ini.</p>}
-      <ErrorNote error={error} /><footer><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Batal</button><button className="primary-button" disabled={busy || !writeMappingAvailable}>{busy ? 'Memverifikasi pencatatan…' : retryOnly ? 'Coba lagi permintaan yang sama' : transaction ? 'Simpan perubahan' : 'Tambah Transaksi'}</button></footer>
+      {projectCreationUnavailable && <p className="form-guidance" role="status">Belum ada Project aktif. Buat atau aktifkan Project dulu.</p>}
+      {!writeMappingAvailable && <p className="form-error" role="status">Pilihan ini belum bisa dipakai mencatat.</p>}
+      <ErrorNote error={error} /><footer><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>Batal</button><button className="primary-button" disabled={busy || !writeMappingAvailable}>{busy ? 'Mengecek…' : retryOnly ? 'Coba lagi' : transaction ? 'Simpan perubahan' : 'Tambah Transaksi'}</button></footer>
     </form>
     {confirmingEvidenceRemoval && <DeleteConfirmationDialog confirmation={{ title: 'Hapus foto bukti?', description: 'Foto bukti transaksi ini akan dihapus. Transaksinya tetap tersimpan.', confirmLabel: 'Hapus foto', onConfirm: removeEvidence }} onClose={() => setConfirmingEvidenceRemoval(false)} />}
   </Modal>
@@ -278,9 +279,9 @@ export function DebtForm({ debt, project, onSave, onClose }: { debt?: FinanceDeb
     event.preventDefault()
     if (submitting.current) return
     submitting.current = true
-    try { onSave({ date, borrower, lender, amount: amount ?? 0, repaid: repaid ?? 0, project_id: debt?.project_id ?? project?.id ?? null, notes }); onClose() } catch (reason) { submitting.current = false; setError(reason instanceof Error ? reason.message : 'Data belum dapat disimpan.') }
+    try { onSave({ date, borrower, lender, amount: amount ?? 0, repaid: repaid ?? 0, project_id: debt?.project_id ?? project?.id ?? null, notes }); onClose() } catch (reason) { submitting.current = false; setError(reason instanceof Error ? reason.message : 'Data belum bisa disimpan.') }
   }
-  return <Modal title={debt ? 'Ubah hutang internal' : 'Tambah hutang internal'} copy="Hutang antar-dompet tidak mengubah kas konsolidasi." onClose={onClose}>
-    <form className="finance-form" onSubmit={submit}>{project && <div className="wide locked-project-context" aria-label="Project terkait"><small>Project</small><strong>{project.name}</strong></div>}<div className="form-grid"><label><span>Tanggal *</span><input type="date" required value={date} onChange={(event) => setDate(event.target.value)} /></label><label><span>Dompet peminjam *</span><select value={borrower} onChange={(event) => setBorrower(event.target.value as WalletId)}>{WALLETS.map((item) => <option key={item}>{item}</option>)}</select></label><label><span>Pemberi dana *</span><select value={lender} onChange={(event) => setLender(event.target.value as WalletId)}>{WALLETS.map((item) => <option key={item}>{item}</option>)}</select></label><AmountInput label="Jumlah hutang" value={amount} onChange={setAmount} /><AmountInput label="Sudah dibayar" value={repaid} onChange={setRepaid} /><label className="wide"><span>Keterangan *</span><textarea required rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} /></label></div><ErrorNote error={error} /><footer><button type="button" className="secondary-button" onClick={onClose}>Batal</button><button className="primary-button">Simpan hutang</button></footer></form>
+  return <Modal title={debt ? 'Ubah hutang internal' : 'Tambah hutang internal'} copy="Total kas tidak berubah." onClose={onClose}>
+    <form className="finance-form" onSubmit={submit}>{project && <div className="wide locked-project-context" aria-label="Project terkait"><small>Project</small><strong>{project.name}</strong></div>}<div className="form-grid"><label><span>Tanggal *</span><input type="date" required value={date} onChange={(event) => setDate(event.target.value)} /></label><label><span>Dompet peminjam *</span><select value={borrower} onChange={(event) => setBorrower(event.target.value as WalletId)}>{WALLETS.map((item) => <option key={item}>{item}</option>)}</select></label><label><span>Pemberi pinjaman *</span><select value={lender} onChange={(event) => setLender(event.target.value as WalletId)}>{WALLETS.map((item) => <option key={item}>{item}</option>)}</select></label><AmountInput label="Jumlah hutang" value={amount} onChange={setAmount} /><AmountInput label="Sudah dibayar" value={repaid} onChange={setRepaid} /><label className="wide"><span>Keterangan *</span><textarea required rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} /></label></div><ErrorNote error={error} /><footer><button type="button" className="secondary-button" onClick={onClose}>Batal</button><button className="primary-button">Simpan hutang</button></footer></form>
   </Modal>
 }

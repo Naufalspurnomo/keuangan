@@ -112,7 +112,7 @@ describe('ProjectQuotationPanel', () => {
     render(<ProjectQuotationPanel project={project} session={session} api={api()} onApplied={vi.fn()} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Buat quotation' }))
 
-    for (const name of ['Data penerima dan Project', 'Rincian item', 'Ringkasan dan ketentuan']) {
+    for (const name of ['Data penerima dan Project', 'Rincian item', 'Diskon, pajak, dan ketentuan']) {
       const heading = screen.getByRole('heading', { name })
       expect(heading.closest('fieldset')).toBeTruthy()
     }
@@ -185,7 +185,7 @@ describe('ProjectQuotationPanel', () => {
     render(<ProjectQuotationPanel project={project} session={session} api={subject} onApplied={vi.fn()} onNotice={onNotice} />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Buat quotation' }))
-    expect(screen.getByLabelText('Template merek')).toHaveValue('HOLLAWALL · A5')
+    expect(screen.getByLabelText('Merek')).toHaveValue('HOLLAWALL · A5')
     expect(screen.getByLabelText('Nama penerima')).toHaveValue('Ibu Rani')
     expect(screen.queryByLabelText(/pilih.*merek/i)).toBeNull()
     expect(screen.getByLabelText('Gambar Project')).toBeRequired()
@@ -206,7 +206,7 @@ describe('ProjectQuotationPanel', () => {
     await screen.findByAltText('Pratinjau gambar Project')
 
     fireEvent.change(screen.getByLabelText('Subjek'), { target: { value: 'Penawaran backdrop premium' } })
-    expect(screen.getByLabelText('Berlaku sampai')).toHaveValue('Ditetapkan 7 hari dari tanggal kirim')
+    expect(screen.getByLabelText('Berlaku sampai')).toHaveValue('7 hari dari tanggal kirim')
     fireEvent.change(screen.getByLabelText('Deskripsi item 1'), { target: { value: 'Backdrop premium' } })
     fireEvent.change(screen.getByLabelText('Luas tagihan item 1 (m²)'), { target: { value: '2' } })
     fireEvent.change(screen.getByLabelText('HARGA/M² item 1 *'), { target: { value: '5000000' } })
@@ -234,7 +234,7 @@ describe('ProjectQuotationPanel', () => {
     await waitFor(() => expect(subject.list).toHaveBeenCalledTimes(3))
     expect(subject.create).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('heading', { name: 'Buat quotation' })).toBeNull()
-    expect(onNotice).toHaveBeenCalledWith('Quotation tersimpan dan berhasil dipulihkan.', 'success')
+    expect(onNotice).toHaveBeenCalledWith('Quotation ternyata sudah tersimpan.', 'success')
     expect(document.body.textContent).not.toMatch(/Quotation Canva|Link desain Canva/i)
   })
 
@@ -275,8 +275,8 @@ describe('ProjectQuotationPanel', () => {
     render(<ProjectQuotationPanel project={project} salesOrder={salesOrder} session={session} api={subject} onApplied={applied} />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Tandai Deal versi 1' }))
-    const dialog = screen.getByRole('dialog', { name: 'Setup DP dan cicilan' })
-    expect(within(dialog).getByText(/mengikuti quotation terkirim/)).toHaveTextContent('DP 30%')
+    const dialog = screen.getByRole('dialog', { name: 'Atur DP dan cicilan' })
+    expect(within(dialog).getByText(/sesuai quotation yang dikirim/)).toHaveTextContent('DP 30%')
     expect(within(dialog).queryByRole('radio', { name: /DP/ })).toBeNull()
     fireEvent.click(within(dialog).getByRole('radio', { name: '3 kali pelunasan' }))
 
@@ -284,8 +284,8 @@ describe('ProjectQuotationPanel', () => {
     expect(within(dialog).getByText('Pelunasan 1').parentElement).toHaveTextContent('Rp2.916.667')
     expect(within(dialog).getByText('Pelunasan 2').parentElement).toHaveTextContent('Rp2.916.667')
     expect(within(dialog).getByText('Pelunasan 3').parentElement).toHaveTextContent('Rp2.916.667')
-    expect(within(dialog).getByText(/Tidak ada selisih pembagian/)).toBeTruthy()
-    expect(within(dialog).getByText(/Total alokasi/)).toHaveTextContent('Rp12.500.001')
+    expect(within(dialog).getByText(/Total cicilan sama dengan total/)).toBeTruthy()
+    expect(within(dialog).getByText(/Total DP/)).toHaveTextContent('Rp12.500.001')
     expect(within(dialog).queryByText(/sudah (?:lunas|dibayar)|telah (?:lunas|dibayar)/i)).toBeNull()
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Konfirmasi Deal & Buat Draf DP' }))
@@ -301,12 +301,12 @@ describe('ProjectQuotationPanel', () => {
     vi.mocked(subject.deal).mockImplementationOnce(() => pending.promise)
     render(<ProjectQuotationPanel project={project} salesOrder={salesOrder} session={session} api={subject} onApplied={vi.fn()} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Tandai Deal versi 1' }))
-    const dialog = screen.getByRole('dialog', { name: 'Setup DP dan cicilan' })
+    const dialog = screen.getByRole('dialog', { name: 'Atur DP dan cicilan' })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Konfirmasi Deal & Buat Draf DP' }))
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Mengonfirmasi…' })).toBeDisabled())
 
     fireEvent.keyDown(dialog, { key: 'Escape' })
-    expect(screen.getByRole('dialog', { name: 'Setup DP dan cicilan' })).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'Atur DP dan cicilan' })).toBeTruthy()
 
     await act(async () => {
       pending.resolve({
@@ -317,16 +317,16 @@ describe('ProjectQuotationPanel', () => {
       })
       await pending.promise
     })
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Setup DP dan cicilan' })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Atur DP dan cicilan' })).toBeNull())
   })
 
   it('locks DP to the sent quotation while keeping installments bounded', async () => {
     const subject = api([item])
     render(<ProjectQuotationPanel project={project} salesOrder={salesOrder} session={session} api={subject} onApplied={vi.fn()} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Tandai Deal versi 1' }))
-    const dialog = screen.getByRole('dialog', { name: 'Setup DP dan cicilan' })
+    const dialog = screen.getByRole('dialog', { name: 'Atur DP dan cicilan' })
 
-    expect(within(dialog).getByText(/mengikuti quotation terkirim/)).toHaveTextContent('DP 30%')
+    expect(within(dialog).getByText(/sesuai quotation yang dikirim/)).toHaveTextContent('DP 30%')
     expect(within(dialog).queryByText('DP kustom')).toBeNull()
     fireEvent.click(within(dialog).getByRole('radio', { name: 'Jumlah pelunasan kustom' }))
     fireEvent.change(within(dialog).getAllByLabelText('Jumlah pelunasan kustom').at(-1)!, { target: { value: '25' } })
@@ -347,8 +347,8 @@ describe('ProjectQuotationPanel', () => {
     render(<ProjectQuotationPanel project={project} salesOrder={salesOrder} session={session} api={subject} onApplied={vi.fn()} />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Tandai ditolak' }))
-    const dialog = screen.getByRole('dialog', { name: 'Catat alasan penolakan' })
-    const confirm = within(dialog).getByRole('button', { name: 'Konfirmasi ditolak' })
+    const dialog = screen.getByRole('dialog', { name: 'Kenapa ditolak?' })
+    const confirm = within(dialog).getByRole('button', { name: 'Simpan' })
     expect(confirm).toBeDisabled()
     fireEvent.change(within(dialog).getByLabelText('Alasan penolakan'), { target: { value: 'Anggaran klien berubah' } })
     fireEvent.click(confirm)
@@ -360,13 +360,13 @@ describe('ProjectQuotationPanel', () => {
     const legacy = { ...item, lines: [], project_image_url: null, canva_url: 'https://www.canva.com/design/legacy' }
     render(<ProjectQuotationPanel project={project} session={session} api={api([legacy])} onApplied={vi.fn()} />)
 
-    await screen.findByText('Referensi desain lama:')
+    await screen.findByText('Desain lama:')
     expect(screen.queryByRole('button', { name: 'Unduh PDF versi 1' })).toBeNull()
   })
 
   it('offers PDF history download and reports uncertain deal state without claiming success', async () => {
     const subject = api([item])
-    vi.mocked(subject.deal).mockRejectedValueOnce(Object.assign(new Error('Hasil Deal belum dapat dipastikan.'), { uncertain: true }))
+    vi.mocked(subject.deal).mockRejectedValueOnce(Object.assign(new Error('Hasil Deal belum pasti.'), { uncertain: true }))
     const createObjectURL = vi.fn(() => 'blob:quotation')
     const revokeObjectURL = vi.fn()
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL })
@@ -378,7 +378,7 @@ describe('ProjectQuotationPanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Tandai Deal versi 1' }))
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Konfirmasi Deal & Buat Draf DP' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('belum dapat dipastikan')
+    expect(await screen.findByRole('alert')).toHaveTextContent('belum pasti')
     expect(screen.queryByText(/berhasil dibuat/i)).toBeNull()
   })
 })

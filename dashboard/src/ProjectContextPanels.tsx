@@ -23,20 +23,20 @@ export function ProjectOverviewPanel({ project, workspace }: { project: FinanceP
 export function ProjectDebtPanel({ project, workspace }: { project: FinanceProject; workspace: Readonly<FinanceWorkspace> }) {
   const debts = workspace.debts.filter((debt) => debt.project_id === project.id)
   return <section className="project-context-panel">
-    <header><p className="eyebrow">PINJAMAN Project</p><h2>Pinjaman terkait Project</h2><p>Hanya pinjaman yang ditautkan langsung ke Project ini yang ditampilkan.</p></header>
+    <header><p className="eyebrow">PINJAMAN Project</p><h2>Pinjaman untuk Project</h2><p>Pinjaman antar dompet untuk Project ini.</p></header>
     {debts.length ? <div className="project-context-list">{debts.map((debt) => <article key={debt.id}>
-      <div><strong>{debt.notes || 'Pinjaman antar-dompet'}</strong><span>{debt.lender} → {debt.borrower}</span></div>
+      <div><strong>{debt.notes || 'Pinjaman antar dompet'}</strong><span>{debt.lender} → {debt.borrower}</span></div>
       <b>{IDR.format(debt.amount - debt.repaid)}</b>
-    </article>)}</div> : <p className="write-disabled-note">Belum ada pinjaman yang tertaut langsung ke Project ini.</p>}
+    </article>)}</div> : <p className="write-disabled-note">Belum ada pinjaman untuk Project ini.</p>}
   </section>
 }
 
 export function ProjectAuditPanel({ project, workspace }: { project: FinanceProject; workspace: Readonly<FinanceWorkspace> }) {
   const events = workspace.audit.filter((event) => event.entity === 'project' && event.entity_id === project.id)
   return <section className="project-context-panel">
-    <header><p className="eyebrow">AUDIT Project</p><h2>Riwayat perubahan Project</h2><p>Jejak audit hanya untuk identitas Project terpilih.</p></header>
+    <header><p className="eyebrow">RIWAYAT</p><h2>Riwayat perubahan Project</h2><p>Siapa mengubah apa di Project ini.</p></header>
     {events.length ? <ol className="project-context-list">{events.map((event) => <li key={event.id}>
       <div><strong>{event.summary}</strong><span>{new Date(event.at).toLocaleString('id-ID')}</span></div>
-    </li>)}</ol> : <p className="write-disabled-note">Belum ada peristiwa audit Project.</p>}
+    </li>)}</ol> : <p className="write-disabled-note">Belum ada perubahan.</p>}
   </section>
 }

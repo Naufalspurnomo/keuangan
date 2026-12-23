@@ -228,6 +228,6 @@ describe('projectQuotationApi production proxy contract', () => {
 
     await custom.list(projectId)
     expect(request).toHaveBeenCalledWith(`/custom/documents.php?action=quotations&project_id=${projectId}`, expect.any(Object))
-    expect(() => createProjectQuotationApi({ endpoint: 'https://other.example/api' })).toThrow('same-origin')
+    expect(() => createProjectQuotationApi({ endpoint: 'https://other.example/api' })).toThrow('Alamat server tidak sesuai')
   })
 })

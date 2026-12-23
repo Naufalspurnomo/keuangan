@@ -79,7 +79,7 @@ export default function ProjectIdealSimulation({ projectId, income, actualExpens
     let active = true
     setSharedLoading(true)
     setSharedError('')
-    if (!api) { setSharedLoading(false); setSharedError('Target simulasi belum dapat dimuat.'); return }
+    if (!api) { setSharedLoading(false); setSharedError('Target simulasi belum bisa dimuat.'); return }
     void api.getIdealTargets(projectId).then((result) => {
       if (!active) return
       setTargets(result.targets)
@@ -88,7 +88,7 @@ export default function ProjectIdealSimulation({ projectId, income, actualExpens
     }).catch(() => {
       if (!active) return
       setSharedLoading(false)
-      setSharedError('Target simulasi belum dapat dimuat.')
+      setSharedError('Target simulasi belum bisa dimuat.')
     })
     return () => { active = false }
   }, [api, projectId, reloadSequence, storageMode])
@@ -147,7 +147,7 @@ export default function ProjectIdealSimulation({ projectId, income, actualExpens
     } catch (error) {
       if (error instanceof ProjectDocumentApiError && error.uncertain) {
         setUncertain(true)
-        const message = 'Status penyimpanan belum pasti. Coba simpan lagi untuk memastikan hasilnya.'
+        const message = 'Belum pasti tersimpan. Coba simpan lagi.'
         setSharedError(message)
         notify(message, 'warning')
       } else {
@@ -155,11 +155,11 @@ export default function ProjectIdealSimulation({ projectId, income, actualExpens
         setUncertain(false)
         if (error instanceof ProjectDocumentApiError && error.stale) {
           setEditing(false)
-          const message = 'Target telah diubah pengguna lain. Muat ulang target sebelum mengubahnya lagi.'
+          const message = 'Target baru saja diubah orang lain. Muat ulang dulu sebelum mengubah lagi.'
           setSharedError(message)
           notify(message, 'warning')
         } else {
-          const message = error instanceof Error ? error.message : 'Target belum dapat disimpan.'
+          const message = error instanceof Error ? error.message : 'Target belum bisa disimpan.'
           setSharedError(message)
           notify(message, 'error')
         }
@@ -172,26 +172,26 @@ export default function ProjectIdealSimulation({ projectId, income, actualExpens
   if (storageMode === 'shared' && sharedError && !editing) return <section className="project-ideal" aria-label="Simulasi ideal"><h3>Simulasi ideal</h3><p role="alert">{sharedError}</p><button type="button" className="secondary-button" onClick={() => setReloadSequence((current) => current + 1)}>Muat ulang target</button></section>
 
   return <section className="project-ideal" aria-label="Simulasi ideal">
-    <header className="project-ideal-header"><div><h3>Simulasi ideal</h3><p>Berdasarkan kas masuk Project</p></div>{(storageMode !== 'shared' || canEditShared) && (storageMode === 'shared' && editing ? <div><button type="button" className="project-ideal-edit" disabled={saving || uncertain} onClick={() => { if (previousTargets.current) setTargets(previousTargets.current); setEditing(false); setSharedError('') }}>Batal</button><button type="button" className="project-ideal-edit" disabled={saving} onClick={() => void saveSharedTargets()}>{saving ? 'Menyimpan…' : uncertain ? 'Coba simpan lagi' : 'Simpan target'}</button></div> : <button type="button" className="project-ideal-edit" onClick={() => { previousTargets.current = targets; setSaved(false); setEditing((current) => !current) }}>{editing ? 'Selesai' : 'Atur target'}</button>)}</header>
+    <header className="project-ideal-header"><div><h3>Simulasi ideal</h3><p>Dihitung dari uang masuk Project</p></div>{(storageMode !== 'shared' || canEditShared) && (storageMode === 'shared' && editing ? <div><button type="button" className="project-ideal-edit" disabled={saving || uncertain} onClick={() => { if (previousTargets.current) setTargets(previousTargets.current); setEditing(false); setSharedError('') }}>Batal</button><button type="button" className="project-ideal-edit" disabled={saving} onClick={() => void saveSharedTargets()}>{saving ? 'Menyimpan…' : uncertain ? 'Coba simpan lagi' : 'Simpan target'}</button></div> : <button type="button" className="project-ideal-edit" onClick={() => { previousTargets.current = targets; setSaved(false); setEditing((current) => !current) }}>{editing ? 'Selesai' : 'Atur target'}</button>)}</header>
     <div className="project-ideal-tabs" role="group" aria-label="Pilihan simulasi ideal">{(['A', 'B', 'C'] as const).map((item) => <button type="button" key={item} aria-pressed={ideal === item} onClick={() => setIdeal(item)}>Ideal {item}</button>)}</div>
-    <p className="project-ideal-hint">Target awal adalah contoh dan dapat diubah.</p>
-    {storageMode === 'temporary' && <p className="project-ideal-hint">Perubahan target hanya untuk sesi ini dan tidak tersimpan bersama.</p>}
+    <p className="project-ideal-hint">Angka awal hanya contoh, silakan diubah.</p>
+    {storageMode === 'temporary' && <p className="project-ideal-hint">Perubahan target hanya sementara, tidak disimpan.</p>}
     {storageMode === 'shared' && saved && <p role="status" className="project-ideal-hint">Target tersimpan.</p>}
     {storageMode === 'shared' && sharedError && <p role="alert" className="project-ideal-hint">{sharedError}</p>}
-    {needsMaterialReview && <p className="project-ideal-hint">Target lama Bahan Alat belum dibagi. Atur target Bahan dan Alat secara terpisah.</p>}
+    {needsMaterialReview && <p className="project-ideal-hint">Target Bahan Alat sekarang dipisah. Isi target Bahan dan target Alat.</p>}
     {saveError && <p role="alert" className="project-ideal-hint">Target belum tersimpan di browser.</p>}
-    {income <= 0 && <p className="project-ideal-hint">Simulasi nominal tersedia setelah ada kas masuk.</p>}
+    {income <= 0 && <p className="project-ideal-hint">Nominal muncul setelah ada uang masuk.</p>}
     <table className="project-ideal-table"><thead><tr><th scope="col">Uraian</th><th scope="col">Target</th><th scope="col">Jumlah</th></tr></thead><tbody>
       <tr className="project-ideal-section"><th scope="row" colSpan={2}>Kas masuk</th><td>{IDR.format(income)}</td></tr>
       {entries.map((item) => <tr key={item.name}><th scope="row">{item.name}</th><td>{editing ? <label className="project-ideal-input"><input aria-label={`Target ${item.name}`} type="number" inputMode="decimal" min="0" max="100" step="0.1" disabled={saving || uncertain} value={item.raw} onChange={(event) => updateTarget(item.name, event.target.value)} /><span>%</span></label> : item.usingActual ? 'Aktual' : item.value === null ? '—' : percent(item.value)}</td><td>{item.amount === null || income <= 0 ? '—' : IDR.format(item.amount)}</td></tr>)}
       <tr className="project-ideal-total"><th scope="row" colSpan={2}>Total pengeluaran</th><td>{simulatedExpense === null ? '—' : IDR.format(simulatedExpense)}</td></tr>
-      <tr><th scope="row" colSpan={2}>Akumulasi kas</th><td>{net === null ? '—' : IDR.format(net)}</td></tr>
+      <tr><th scope="row" colSpan={2}>Sisa kas</th><td>{net === null ? '—' : IDR.format(net)}</td></tr>
       <tr><th scope="row" colSpan={2}>Bagian investor{investorRate > 0 ? ' (5% dari pemasukan)' : ''}</th><td>{investor === null ? '—' : investorRate ? `${investor > 0 ? '−' : ''}${IDR.format(investor)}` : 'Tidak berlaku'}</td></tr>
       <tr className="project-ideal-balance"><th scope="row" colSpan={2}>Laba bersih simulasi</th><td>{profit === null ? '—' : IDR.format(profit)}</td></tr>
       <tr><th scope="row" colSpan={2}>Margin laba simulasi</th><td>{profit === null || income <= 0 ? '—' : `${(profit / income * 100).toLocaleString('id-ID', { maximumFractionDigits: 2 })}%`}</td></tr>
     </tbody></table>
     {usingActual.length > 0 && income > 0 && <p className="project-ideal-hint">{usingActual.map((item) => item.name).join(', ')} memakai nominal aktual karena target belum diatur.</p>}
     {invalidTargets.length > 0 && <p role="alert" className="project-ideal-hint">Target {invalidTargets.map((item) => item.name).join(', ')} harus antara 0% dan 100%.</p>}
-    {difference !== null && <p className="project-ideal-difference">Selisih pengeluaran aktual <strong className={difference > 0 ? 'negative' : 'positive'}>{difference > 0 ? '+' : difference < 0 ? '−' : ''}{IDR.format(Math.abs(difference))}</strong> <span>{difference > 0 ? 'Di atas target' : difference < 0 ? 'Di bawah target' : 'Sesuai target'}</span></p>}
+    {difference !== null && <p className="project-ideal-difference">Selisih dengan pengeluaran asli <strong className={difference > 0 ? 'negative' : 'positive'}>{difference > 0 ? '+' : difference < 0 ? '−' : ''}{IDR.format(Math.abs(difference))}</strong> <span>{difference > 0 ? 'Di atas target' : difference < 0 ? 'Di bawah target' : 'Sesuai target'}</span></p>}
   </section>
 }

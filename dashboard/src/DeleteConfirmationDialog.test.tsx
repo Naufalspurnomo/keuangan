@@ -28,7 +28,7 @@ describe('delete confirmation', () => {
     let finish!: () => void
     const onConfirm = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))
     const onClose = vi.fn()
-    render(<DeleteConfirmationDialog confirmation={{ title: 'Hapus Project permanen?', description: 'Data akan dihapus.', confirmationWord: 'hapus', confirmLabel: 'Hapus permanen', onConfirm }} onClose={onClose} />)
+    render(<DeleteConfirmationDialog confirmation={{ title: 'Hapus Project selamanya?', description: 'Data akan dihapus.', confirmationWord: 'hapus', confirmLabel: 'Hapus permanen', onConfirm }} onClose={onClose} />)
     const dialog = screen.getByRole('alertdialog')
     const button = within(dialog).getByRole('button', { name: 'Hapus permanen' })
     fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Hapus' } })

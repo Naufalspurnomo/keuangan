@@ -36,7 +36,7 @@ describe('projectAsOf', () => {
     expect(projectYearOptions(workspace)).toContain(2026)
     render(createElement(ProjectCommandCenter, { workspace, onAdd: vi.fn(), onEdit: vi.fn(), onComplete: vi.fn(), onQuickComplete: vi.fn(), onDelete: vi.fn(), onOpen: vi.fn() }))
     expect(screen.getByRole('combobox', { name: 'Project per tahun' })).toHaveValue('2026')
-    expect(screen.getByRole('region', { name: 'Ringkasan portfolio 2026' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Ringkasan unit 2026' })).toBeTruthy()
     expect(document.querySelectorAll('[data-company-summary]')).toHaveLength(4)
   })
 
@@ -58,20 +58,20 @@ describe('projectAsOf', () => {
     const onOpen = vi.fn()
     render(createElement(ProjectCommandCenter, { workspace, onAdd: vi.fn(), onEdit: vi.fn(), onComplete: vi.fn(), onQuickComplete: vi.fn(), onDelete: vi.fn(), onOpen }))
 
-    expect(screen.getByRole('navigation', { name: 'Pagination Project' })).toBeTruthy()
+    expect(screen.getByRole('navigation', { name: 'Halaman Project' })).toBeTruthy()
     expect(screen.getByText('Halaman 1 / 2')).toBeTruthy()
-    expect(screen.getByRole('region', { name: /Ringkasan portfolio/ })).toBeTruthy()
+    expect(screen.getByRole('region', { name: /Ringkasan unit/ })).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Halaman Project berikutnya' }))
     expect(screen.getByText('Halaman 2 / 2')).toBeTruthy()
-    expect(screen.getByRole('region', { name: /Ringkasan portfolio/ })).toBeTruthy()
+    expect(screen.getByRole('region', { name: /Ringkasan unit/ })).toBeTruthy()
   })
 
   it('places registry filters and project registry before the lifecycle chart', () => {
     const workspace = seedFinanceWorkspace()
     render(createElement(ProjectCommandCenter, { workspace, onAdd: vi.fn(), onEdit: vi.fn(), onComplete: vi.fn(), onQuickComplete: vi.fn(), onDelete: vi.fn(), onOpen: vi.fn() }))
 
-    const chart = screen.getByRole('region', { name: /Lifecycle Project/ })
+    const chart = screen.getByRole('region', { name: /Umur Project/ })
     const filters = screen.getByRole('region', { name: 'Filter daftar Project' })
     const registry = screen.getByRole('region', { name: /Daftar Project/ })
     expect(filters.compareDocumentPosition(registry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()

@@ -153,7 +153,7 @@ export default function FinancialChart({ kind, cashTrend = [], cashLabel = 'Sald
           <Bar dataKey="keluar" name="Pengeluaran" fill="url(#expenseHatch)" radius={[3, 3, 0, 0]} barSize={18} />
         </ComposedChart>
       </ResponsiveContainer>
-      {hasGap && <p className="chart-note">Beberapa periode belum memiliki transaksi tercatat.</p>}
+      {hasGap && <p className="chart-note">Ada bulan yang belum punya transaksi.</p>}
     </div>
   }
 
@@ -165,7 +165,7 @@ export default function FinancialChart({ kind, cashTrend = [], cashLabel = 'Sald
         <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: 'var(--text-secondary)', fontSize: 10 }} />
         <YAxis width={58} axisLine={false} tickLine={false} tick={{ fill: 'var(--text-secondary)', fontSize: 10 }} tickFormatter={(value) => compact.format(value)} />
         <Tooltip cursor={{ fill: 'var(--surface-muted)' }} content={<ChartTooltip />} />
-        <Bar dataKey="value" name="Hutang terbuka" fill="var(--warning)" radius={[5, 5, 0, 0]} barSize={32} />
+        <Bar dataKey="value" name="Hutang belum lunas" fill="var(--warning)" radius={[5, 5, 0, 0]} barSize={32} />
       </BarChart>
     </ResponsiveContainer>
   }

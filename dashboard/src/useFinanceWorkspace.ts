@@ -52,7 +52,7 @@ function loadWorkspace(storageKey: string) {
   try {
     parsed = JSON.parse(raw)
   } catch {
-    throw new Error('Data demo tidak dapat dibaca. Data lama tidak dihapus; pulihkan dari cadangan sebelum melanjutkan.')
+    throw new Error('Data demo tidak bisa dibaca. Data lama tidak dihapus; pulihkan dari cadangan sebelum melanjutkan.')
   }
   if (!isFinanceWorkspace(parsed)) throw new Error('Data demo tidak valid. Data lama tidak dihapus; pulihkan dari cadangan sebelum melanjutkan.')
     const needsSeedCategories = parsed.transactions.some((row) => row.scope === 'project' && (!row.category?.trim() || (row.direction === 'expense' && ['operasional project', 'bahan alat'].includes(row.category.trim().toLocaleLowerCase('id-ID')))))
@@ -101,12 +101,12 @@ export function useFinanceWorkspace(externalWorkspace?: Readonly<FinanceWorkspac
     setWorkspaceState(externalWorkspace as FinanceWorkspace)
   }, [externalWorkspace])
   const setWorkspace = useCallback((updater: (current: FinanceWorkspace) => FinanceWorkspace) => {
-    if (readOnly) throw new Error('Workspace live hanya baca.')
+    if (readOnly) throw new Error('Data ini hanya bisa dilihat.')
     const base = workspaceRef.current
     const raw = localStorage.getItem(storageKey.current)
     if (raw === null) throw new Error('Data demo tidak tersedia. Muat ulang halaman sebelum mencoba lagi.')
     let latest: unknown
-    try { latest = JSON.parse(raw) } catch { throw new Error('Data demo tidak dapat dibaca. Perubahan tidak disimpan.') }
+    try { latest = JSON.parse(raw) } catch { throw new Error('Data demo tidak bisa dibaca. Perubahan tidak disimpan.') }
     if (!isFinanceWorkspace(latest)) throw new Error('Data demo tidak valid. Perubahan tidak disimpan.')
     const proposed = updater(base)
     for (const key of ['projects', 'transactions', 'debts'] as const) {
@@ -130,7 +130,7 @@ export function useFinanceWorkspace(externalWorkspace?: Readonly<FinanceWorkspac
     addProject: (input: ProjectInput) => setWorkspace((current) => createProject(current, input)).projects.at(-1)!,
     editProject: (id: string, input: ProjectInput) => setWorkspace((current) => updateProject(current, id, input)),
     removeProject: (id: string) => {
-      if (localProjectHasDocuments(id)) throw new Error('Project masih memiliki dokumen. Simpan Project agar riwayat dokumen tetap tersedia.')
+      if (localProjectHasDocuments(id)) throw new Error('Project masih punya dokumen, jadi tidak bisa dihapus.')
       return setWorkspace((current) => deleteProject(current, id))
     },
     addTransaction: (input: TransactionInput) => setWorkspace((current) => createTransaction(current, input)),

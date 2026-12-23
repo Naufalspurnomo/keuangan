@@ -135,10 +135,10 @@ describe('ProjectDocumentsWorkspace', () => {
   it('shows a review state instead of a definitive paid balance for inconsistent local records', async () => {
     const localApi = api({ getPaymentSummary: vi.fn(async () => ({ ...paymentSummary, local_review_needed: true })) })
     render(<ProjectDocumentsWorkspace project={project} api={localApi} session={session} route={{ projectId: project.id, tab: 'documents' }} onRouteChange={vi.fn()} paymentRevision="1" />)
-    expect(await screen.findByText(/Data kontrak atau pembayaran perlu diperiksa/)).toHaveAttribute('role', 'alert')
+    expect(await screen.findByText(/Ada kontrak atau pembayaran yang belum cocok/)).toHaveAttribute('role', 'alert')
     expect(screen.getByText('Sudah dibayar').parentElement).toHaveTextContent('—')
     expect(screen.getByText('Belum dibayar').parentElement).toHaveTextContent('—')
-    expect(screen.getByText('Pembayaran perlu diperiksa.')).toBeVisible()
+    expect(screen.getByText('Pembayaran belum cocok.')).toBeVisible()
   })
   it('does not repeat the current contract in the document list when it already has a shortcut', async () => {
     render(<ProjectDocumentsWorkspace project={project} api={api()} session={session} route={{ projectId: project.id, tab: 'documents' }} onRouteChange={vi.fn()} paymentRevision="1" />)
@@ -151,14 +151,14 @@ describe('ProjectDocumentsWorkspace', () => {
     const income = seedFinanceWorkspace().transactions.find((row) => row.direction === 'income')!
     const onLinkPayment = vi.fn(() => true)
     render(<ProjectDocumentsWorkspace project={project} api={api()} session={session} route={{ projectId: project.id, tab: 'documents' }} onRouteChange={vi.fn()} paymentRevision="1" onRecordPayment={vi.fn()} paymentCandidates={[income]} onLinkPayment={onLinkPayment} />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Pakai pemasukan tercatat' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Pakai pemasukan yang ada' }))
     fireEvent.change(screen.getByLabelText('Pilih pemasukan'), { target: { value: income.id } })
     fireEvent.click(screen.getByRole('button', { name: 'Hubungkan' }))
     expect(onLinkPayment).toHaveBeenCalledWith(expect.objectContaining({ invoice_id: issued.id }), income)
   })
   it('offers a receipt as an option after recording a local payment', async () => {
     render(<ProjectDocumentsWorkspace project={project} api={api()} session={session} route={{ projectId: project.id, tab: 'documents' }} onRouteChange={vi.fn()} paymentRevision="1" recentPayment={{ projectId: project.id, transactionId: 'ledger:income-1', amount: 200_000 }} />)
-    expect(await screen.findByText('Kuitansi dapat dibuat sekarang atau nanti.')).toBeVisible()
+    expect(await screen.findByText('Mau langsung buat kuitansinya?')).toBeVisible()
   })
   it('ignores stale list responses after switching projects', async () => {
     const oldList = deferred<Awaited<ReturnType<ProjectDocumentApi['listDocuments']>>>()
@@ -205,7 +205,7 @@ describe('ProjectDocumentsWorkspace', () => {
 
     const broken = api({ listDocuments: vi.fn(async () => { throw new Error('offline') }) })
     rerender(<ProjectDocumentsWorkspace project={project} api={broken} session={session} route={{ tab: 'documents' }} onRouteChange={vi.fn()} />)
-    expect(await screen.findByText(/Dokumen belum dapat dimuat\. Periksa koneksi/)).toBeTruthy()
+    expect(await screen.findByText(/Dokumen belum bisa dimuat\. Cek internet/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Coba lagi' }))
     expect(broken.listDocuments).toHaveBeenCalledTimes(2)
   })
@@ -215,7 +215,7 @@ describe('ProjectDocumentsWorkspace', () => {
     render(<ProjectDocumentsWorkspace project={project} api={api()} session={session} route={{ tab: 'documents' }} onRouteChange={onRouteChange} />)
     expect(await screen.findByText('INV/HW/2026/000001')).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Penawaran & pembayaran' })).toBeTruthy()
-    expect(screen.getByText('Quotation dan invoice tidak mencatat kas. Kuitansi memakai transaksi pemasukan yang sudah tercatat.')).toBeTruthy()
+    expect(screen.getByText('Quotation dan invoice tidak mengubah kas. Kuitansi dibuat dari pemasukan yang sudah dicatat.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Buat invoice' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Buat kuitansi' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Sales Order baru/ })).toBeNull()
@@ -273,7 +273,7 @@ describe('ProjectDocumentsWorkspace', () => {
     const subject = api()
     const recentPayment = { projectId: project.id, transactionId: 'ledger:income-1', invoiceId: issued.id, amount: 200_000 }
     const { rerender } = render(<ProjectDocumentsWorkspace project={project} api={subject} session={session} route={{ tab: 'documents' }} onRouteChange={onRouteChange} recentPayment={recentPayment} onDismissRecentPayment={onDismiss} />)
-    const banner = await screen.findByRole('region', { name: 'Pemasukan baru tercatat' })
+    const banner = await screen.findByRole('region', { name: 'Pemasukan tersimpan' })
     fireEvent.click(within(banner).getByRole('button', { name: 'Buat kuitansi' }))
     expect(onDismiss).toHaveBeenCalledOnce()
     expect(onRouteChange).toHaveBeenCalledWith({ tab: 'documents', projectId: project.id, type: 'receipt' })
@@ -325,8 +325,8 @@ describe('ProjectDocumentsWorkspace', () => {
       return <ProjectDocumentsWorkspace project={project} api={subject} session={session} route={route} onRouteChange={setRoute} recentPayment={recent} onDismissRecentPayment={() => setRecent(null)} />
     }
     render(<TestWorkspace />)
-    fireEvent.click(within(await screen.findByRole('region', { name: 'Pemasukan baru tercatat' })).getByRole('button', { name: 'Buat kuitansi' }))
-    const alert = (await screen.findByText('Pilihan pembayaran belum dapat dimuat.')).closest<HTMLElement>('[role="alert"]')!
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Pemasukan tersimpan' })).getByRole('button', { name: 'Buat kuitansi' }))
+    const alert = (await screen.findByText('Pilihan pembayaran belum bisa dimuat.')).closest<HTMLElement>('[role="alert"]')!
     fireEvent.click(within(alert).getByRole('button', { name: 'Coba lagi' }))
     expect(await screen.findByRole('combobox', { name: 'Invoice tujuan' })).toHaveValue(issued.id)
     expect(screen.getByRole('checkbox')).toBeChecked()
@@ -349,7 +349,7 @@ describe('ProjectDocumentsWorkspace', () => {
     fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Terbitkan dokumen?' })).getByRole('button', { name: 'Terbitkan' }))
     await waitFor(() => expect(subject.issueDocument).toHaveBeenCalledWith(draft.id, 1))
     await waitFor(() => expect(subject.getDocument).toHaveBeenCalledWith(draft.id))
-    await waitFor(() => expect(onNotice).toHaveBeenCalledWith(expect.stringContaining('dibaca kembali'), 'success'))
+    await waitFor(() => expect(onNotice).toHaveBeenCalledWith(expect.stringContaining('Dokumen tersimpan'), 'success'))
   })
 
   it('keeps a confirmed write successful when payment-summary refresh fails', async () => {
@@ -365,7 +365,7 @@ describe('ProjectDocumentsWorkspace', () => {
     await waitFor(() => expect(subject.issueDocument).toHaveBeenCalledWith(draft.id, 1))
     await waitFor(() => expect(subject.getDocument).toHaveBeenCalledWith(draft.id))
     expect(screen.queryByRole('alert')).toBeNull()
-    await waitFor(() => expect(onNotice).toHaveBeenCalledWith(expect.stringContaining('Perubahan dokumen sudah dikonfirmasi'), expect.anything()))
+    await waitFor(() => expect(onNotice).toHaveBeenCalledWith(expect.stringContaining('Dokumen tersimpan, tapi'), expect.anything()))
   })
 
   it('handles issued download, void with reason, and revision', async () => {
@@ -379,7 +379,7 @@ describe('ProjectDocumentsWorkspace', () => {
     expect(await screen.findByText('INV/HW/2026/000001')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Unduh PDF' }))
     await waitFor(() => expect(subject.downloadDocument).toHaveBeenCalledWith(issued.id))
-    expect(onNotice).toHaveBeenCalledWith('Unduhan PDF disiapkan.', 'success')
+    expect(onNotice).toHaveBeenCalledWith('PDF diunduh.', 'success')
     fireEvent.click(screen.getByRole('button', { name: 'Buat revisi' }))
     fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Buat revisi?' })).getByRole('button', { name: 'Buat revisi' }))
     await waitFor(() => expect(subject.reviseDocument).toHaveBeenCalledWith(issued.id, 2))
@@ -388,7 +388,7 @@ describe('ProjectDocumentsWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Batalkan dokumen' }))
     const dialog = screen.getByRole('dialog', { name: 'Batalkan dokumen' })
     fireEvent.change(within(dialog).getByLabelText('Alasan pembatalan'), { target: { value: 'Nilai tagihan keliru' } })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Konfirmasi pembatalan' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Batalkan dokumen' }))
     await waitFor(() => expect(subject.voidDocument).toHaveBeenCalledWith(issued.id, 'Nilai tagihan keliru', 2))
   })
 
@@ -396,7 +396,7 @@ describe('ProjectDocumentsWorkspace', () => {
     const disabled = { ...session, capabilities: { ...session.capabilities, documentWrites: false } }
     const subject = api()
     const { rerender } = render(<ProjectDocumentsWorkspace project={project} api={subject} session={disabled} route={{ tab: 'documents', document: draft.id }} onRouteChange={vi.fn()} />)
-    expect(await screen.findByText('Perubahan dokumen belum diaktifkan.')).toBeTruthy()
+    expect(await screen.findByText('Dokumen hanya bisa dilihat saat ini.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Terbitkan dokumen' })).toBeDisabled()
 
     const staleCommand = { idempotencyKey: 'idem-key-1234567890', payload: {}, submit: vi.fn(async () => { throw Object.assign(new Error('versi berubah'), { stale: true }) }) }
@@ -407,7 +407,7 @@ describe('ProjectDocumentsWorkspace', () => {
     fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Terbitkan dokumen?' })).getByRole('button', { name: 'Terbitkan' }))
     await within(screen.getByRole('alertdialog')).findByRole('alert')
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Batal' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Data berubah di server')
+    expect(await screen.findByRole('alert')).toHaveTextContent('baru saja diubah')
     expect(staleApi.getDocument).toHaveBeenCalledWith(draft.id)
 
     const uncertainCommand = { idempotencyKey: 'idem-key-1234567890', payload: {}, submit: vi.fn(async () => { throw Object.assign(new Error('belum pasti'), { uncertain: true, retryable: true }) }) }
@@ -419,7 +419,7 @@ describe('ProjectDocumentsWorkspace', () => {
     await within(screen.getByRole('alertdialog')).findByRole('alert')
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Batal' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('belum pasti')
-    fireEvent.click(screen.getByRole('button', { name: 'Ulangi permintaan yang sama' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Coba lagi' }))
     await waitFor(() => expect(uncertainCommand.submit).toHaveBeenCalledTimes(2))
   })
 })

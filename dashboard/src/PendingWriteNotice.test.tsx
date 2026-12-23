@@ -23,9 +23,9 @@ describe('PendingWriteNotice', () => {
   it('renders for a persisted pending write and clears it on request', async () => {
     seedPending()
     render(<PendingWriteNotice />)
-    expect(await screen.findByText(/statusnya belum pasti/i)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Tandai sudah diperiksa' }))
-    await waitFor(() => expect(screen.queryByText(/statusnya belum pasti/i)).toBeNull())
+    expect(await screen.findByText(/yang belum pasti tersimpan/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Sudah saya cek' }))
+    await waitFor(() => expect(screen.queryByText(/yang belum pasti tersimpan/i)).toBeNull())
     expect(pendingWritesSnapshot()).toHaveLength(0)
   })
 

@@ -42,7 +42,7 @@ class WorkspaceErrorBoundary extends React.Component<React.PropsWithChildren, { 
   render() {
     if (!this.state.error) return this.props.children
     return <main role="alert" style={{ maxWidth: 600, margin: '12vh auto', padding: 24 }}>
-      <h1>Data belum dapat dibuka</h1>
+      <h1>Data belum bisa dibuka</h1>
       <p>{this.state.error.message}</p>
       <p>Data yang tersimpan tidak dihapus. Muat ulang setelah masalah diperbaiki.</p>
       <button type="button" onClick={() => window.location.reload()}>Muat ulang</button>

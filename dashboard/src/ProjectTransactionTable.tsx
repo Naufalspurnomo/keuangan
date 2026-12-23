@@ -31,7 +31,7 @@ export default function ProjectTransactionTable({ project, rows, projects, evide
       setError('')
     } catch {
       setEvidenceReady(false)
-      setError('Daftar bukti belum dapat dimuat. Coba lagi.')
+      setError('Foto bukti belum bisa dimuat. Coba lagi.')
     }
   }, [evidenceApi, project.id])
   useEffect(() => { void reload() }, [reload])
@@ -42,13 +42,13 @@ export default function ProjectTransactionTable({ project, rows, projects, evide
       window.open(url, '_blank', 'noopener,noreferrer')
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
     } catch (reason) {
-      notify(reason instanceof Error ? reason.message : 'Bukti belum dapat dibuka.', 'error')
+      notify(reason instanceof Error ? reason.message : 'Bukti belum bisa dibuka.', 'error')
     }
   }
   const sortedRows = [...rows].sort((left, right) => (sortOrder === 'newest' ? -1 : 1) * (left.date.localeCompare(right.date) || left.created_at.localeCompare(right.created_at)))
   return <>
-    <header className="project-transaction-heading"><h2>Aktivitas tercatat</h2><div className="project-transaction-sort" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setSortOpen(false) }} onKeyDown={(event) => { if (event.key === 'Escape' && sortOpen) { event.preventDefault(); setSortOpen(false); sortButton.current?.focus() } }}>
-      <button ref={sortButton} type="button" className="icon-button project-transaction-sort-button" aria-label="Urutkan transaksi" aria-description={sortOrder === 'newest' ? 'Saat ini terbaru' : 'Saat ini terlama'} aria-expanded={sortOpen} aria-controls={sortOpen ? 'project-transaction-sort-options' : undefined} title={sortOrder === 'newest' ? 'Urutkan: terbaru' : 'Urutkan: terlama'} onClick={() => setSortOpen((open) => !open)}><ArrowDownUp size={18} aria-hidden="true" /></button>
+    <header className="project-transaction-heading"><h2>Daftar transaksi</h2><div className="project-transaction-sort" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setSortOpen(false) }} onKeyDown={(event) => { if (event.key === 'Escape' && sortOpen) { event.preventDefault(); setSortOpen(false); sortButton.current?.focus() } }}>
+      <button ref={sortButton} type="button" className="icon-button project-transaction-sort-button" aria-label="Urutkan transaksi" aria-description={sortOrder === 'newest' ? 'Saat ini terbaru' : 'Saat ini terlama'} aria-expanded={sortOpen} aria-controls={sortOpen ? 'project-transaction-sort-options' : undefined} title={sortOrder === 'newest' ? 'Terbaru' : 'Terlama'} onClick={() => setSortOpen((open) => !open)}><ArrowDownUp size={18} aria-hidden="true" /></button>
       {sortOpen && <div id="project-transaction-sort-options" className="project-transaction-sort-options" role="group" aria-label="Urutan transaksi">{([['newest', 'Terbaru'], ['oldest', 'Terlama']] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={sortOrder === value} onClick={() => { setSortOrder(value); setSortOpen(false); sortButton.current?.focus() }}><span>{label}</span>{sortOrder === value && <Check size={16} aria-hidden="true" />}</button>)}</div>}
     </div></header>
     {error && <p className="form-error" role="alert">{error} <button type="button" onClick={() => { setError(''); void reload() }}>Coba lagi</button></p>}

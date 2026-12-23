@@ -20,7 +20,7 @@ it('locks project dismissal and fields until the single pending submission settl
   expect(save).toHaveBeenCalledTimes(1)
   expect(screen.getByLabelText('Nama Project')).toBeDisabled()
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
-  fireEvent.click(screen.getByRole('button', { name: 'Tutup formulir Project' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Tutup form Project' }))
   fireEvent.mouseDown(screen.getByRole('dialog').parentElement!)
   expect(close).not.toHaveBeenCalled()
   reject(new Error('Try again'))
@@ -57,7 +57,7 @@ it.each(['create', 'repay'])('locks %s debt submission, dismissal and formatted 
   expect(save).toHaveBeenCalledTimes(1)
   expect(amount).toBeDisabled()
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
-  fireEvent.click(screen.getByRole('button', { name: 'Tutup formulir hutang' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Tutup form hutang' }))
   expect(close).not.toHaveBeenCalled()
 })
 

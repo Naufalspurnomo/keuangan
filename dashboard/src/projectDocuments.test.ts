@@ -37,8 +37,8 @@ describe('project document domain', () => {
       name: 'Lobby Marvell', client_name: 'PT Marvell', issuer_key: 'hollawall', wallet: 'TX SBY(216)', company: 'TEXTURIN-Surabaya',
     }
     expect(() => validateProjectDraft(draft)).not.toThrow()
-    expect(() => validateProjectDraft({ ...draft, company: 'TX SBY' })).toThrow('Unit usaha tidak sesuai')
-    expect(() => validateProjectDraft({ ...draft, company: 'HOLLA' })).toThrow('Unit usaha tidak sesuai')
+    expect(() => validateProjectDraft({ ...draft, company: 'TX SBY' })).toThrow('Unit usaha tidak ada')
+    expect(() => validateProjectDraft({ ...draft, company: 'HOLLA' })).toThrow('Unit usaha tidak ada')
   })
 
   it('calculates integer rupiah with half-up rounding and one document discount mode', () => {
@@ -96,15 +96,15 @@ describe('project document domain', () => {
     expect(() => validateDocumentDraft({ ...draft, allocations: [{ ...allocation, amount: 0 }] })).toThrow('lebih dari nol')
     expect(() => validateDocumentDraft({ ...draft, allocations: [{ ...allocation, amount: Number.NaN }] })).toThrow('valid')
     expect(() => validateDocumentDraft({ ...draft, allocations: [{ ...allocation, available_amount: Number.NaN }] })).toThrow('valid')
-    expect(() => validateDocumentDraft({ ...draft, allocations: [{ ...allocation, amount: 101 }] })).toThrow('melebihi nilai transaksi')
+    expect(() => validateDocumentDraft({ ...draft, allocations: [{ ...allocation, amount: 101 }] })).toThrow('melebihi sisa pembayaran')
   })
 
   it('rejects remote, malformed, and oversized project images', () => {
     const draft = createEmptyDocumentDraft('project-uuid', 'invoice', '2026-11-03')
     const valid = { ...draft, lines: [{ id: 'line-1', description: 'Panel', quantity: '1', unit: 'unit', unit_price: 1, discount_percent: '0' }] }
 
-    expect(() => validateDocumentDraft({ ...valid, project_image_url: 'https://example.com/project.png' })).toThrow('data PNG atau JPEG')
-    expect(() => validateDocumentDraft({ ...valid, project_image_url: 'data:image/gif;base64,Zm9v' })).toThrow('data PNG atau JPEG')
+    expect(() => validateDocumentDraft({ ...valid, project_image_url: 'https://example.com/project.png' })).toThrow('harus PNG atau JPEG')
+    expect(() => validateDocumentDraft({ ...valid, project_image_url: 'data:image/gif;base64,Zm9v' })).toThrow('harus PNG atau JPEG')
     expect(() => validateDocumentDraft({ ...valid, project_image_url: `data:image/png;base64,${'A'.repeat(196_609)}` })).toThrow('terlalu besar')
     expect(() => validateDocumentDraft({ ...valid, project_image_url: 'data:image/png;base64,Zm9v' })).not.toThrow()
     expect(() => validateDocumentDraft({ ...valid, project_image_url: 'data:image/jpeg;base64,Zm9v' })).not.toThrow()

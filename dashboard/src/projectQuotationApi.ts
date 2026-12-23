@@ -36,8 +36,8 @@ function record(value: unknown): Record<string, unknown> | null {
 
 function sameOriginEndpoint(value: string) {
   const target = new URL(value, window.location.origin)
-  if (target.origin !== window.location.origin) throw new Error('Endpoint quotation harus same-origin.')
-  if (target.search || target.hash) throw new Error('Endpoint quotation tidak boleh memiliki query.')
+  if (target.origin !== window.location.origin) throw new Error('Alamat server tidak sesuai. Muat ulang halaman.')
+  if (target.search || target.hash) throw new Error('Alamat server tidak sesuai. Muat ulang halaman.')
   return target.pathname
 }
 
@@ -50,8 +50,8 @@ function apiError(response: Response, payload: DashboardEnvelope | null, write: 
     typeof error?.message === 'string' && error.message
       ? error.message
       : uncertain
-        ? 'Hasil perubahan quotation belum dapat dipastikan.'
-        : `Permintaan quotation gagal (${response.status}).`,
+        ? 'Quotation belum pasti tersimpan.'
+        : `Quotation belum berhasil diproses (${response.status}).`,
     { code, status: response.status, stale, uncertain, retryable: uncertain },
   )
 }
@@ -66,7 +66,7 @@ async function jsonData(response: Response, write = false): Promise<Record<strin
   const data = record(payload?.data)
   const meta = record(payload?.meta)
   if (payload?.api_version !== 'dashboard.v1' || !data || !record(meta?.capabilities)) {
-    throw new ProjectDocumentApiError('Kontrak respons quotation tidak cocok.', {
+    throw new ProjectDocumentApiError('Jawaban server tidak terbaca. Coba lagi.', {
       code: 'invalid_response', status: response.status, uncertain: write, retryable: write,
     })
   }
@@ -141,7 +141,7 @@ function quotation(value: unknown): ProjectQuotation {
       || typeof item.version !== 'number' || !Number.isInteger(item.version)
       || typeof item.lock_version !== 'number' || !Number.isInteger(item.lock_version)
       || !['draft', 'sent', 'revised', 'accepted', 'rejected'].includes(String(item.status))) {
-    throw new ProjectDocumentApiError('Respons quotation tidak valid.', { code: 'invalid_quotation' })
+    throw new ProjectDocumentApiError('Jawaban server tidak terbaca. Coba lagi.', { code: 'invalid_quotation' })
   }
   const discountMode = item.discount_mode === 'fixed' || item.discount_mode === 'percent' ? item.discount_mode : 'none'
   return {
@@ -195,7 +195,7 @@ function dealResult(value: Record<string, unknown>): ProjectQuotationDealResult 
   const salesOrderId = text(salesOrder?.id)
   const dpInvoiceId = text(dpInvoice?.id)
   if (!UUID.test(salesOrderId) || !UUID.test(dpInvoiceId) || !Array.isArray(value.installment_schedule)) {
-    throw new ProjectDocumentApiError('Respons Deal quotation tidak lengkap.', { code: 'invalid_quotation_deal' })
+    throw new ProjectDocumentApiError('Belum pasti jadi Deal. Muat ulang halaman.', { code: 'invalid_quotation_deal' })
   }
   return {
     quotation: quotation(value.quotation),
@@ -226,7 +226,7 @@ export function createProjectQuotationApi(options: ProjectQuotationApiOptions = 
     suppliedIdempotencyKey?: string,
   ) => {
     if (!session.capabilities.documentWrites || session.csrfToken.length < 16) {
-      throw new Error('Sesi perubahan dokumen tidak valid.')
+      throw new Error('Sesi sudah habis. Muat ulang halaman.')
     }
     const idempotencyKey = suppliedIdempotencyKey ?? keyFactory()
     try {
@@ -242,7 +242,7 @@ export function createProjectQuotationApi(options: ProjectQuotationApiOptions = 
       return await jsonData(response, true)
     } catch (reason) {
       if (reason instanceof ProjectDocumentApiError) throw reason
-      throw new ProjectDocumentApiError('Hasil perubahan quotation belum dapat dipastikan.', {
+      throw new ProjectDocumentApiError('Quotation belum pasti tersimpan.', {
         code: 'network_error', uncertain: true, retryable: true,
       })
     }
@@ -290,7 +290,7 @@ export function createProjectQuotationApi(options: ProjectQuotationApiOptions = 
       })
       if (!response.ok) throw new Error(`PDF quotation gagal diunduh (${response.status}).`)
       const contentType = response.headers.get('content-type')?.toLowerCase() ?? ''
-      if (!contentType.includes('application/pdf')) throw new Error('Respons unduhan bukan PDF.')
+      if (!contentType.includes('application/pdf')) throw new Error('File PDF tidak terbaca. Coba lagi.')
       return response.blob()
     },
   }

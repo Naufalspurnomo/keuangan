@@ -73,12 +73,12 @@ export default function EmployeePreview() {
     {visible.map(row => <div className="employee-line" key={row.name}>
       <div><strong>{row.name}</strong></div>
       <span>{row.active ? 'Aktif' : 'Nonaktif'}</span>
-      <button className="secondary-button" aria-label={(row.active ? 'Nonaktifkan ' : 'Aktifkan kembali ') + row.name} onClick={() => change(row)}>
-        {row.active ? 'Nonaktifkan' : 'Aktifkan kembali'}
+      <button className="secondary-button" aria-label={(row.active ? 'Nonaktifkan ' : 'Aktifkan lagi ') + row.name} onClick={() => change(row)}>
+        {row.active ? 'Nonaktifkan' : 'Aktifkan lagi'}
       </button>
     </div>)}
     {!visible.length && <p className="project-detail-empty">Tidak ada karyawan yang cocok.</p>}
-    {dialog && <Modal title={dialog === 'add' ? 'Tambah karyawan' : dialog.active ? 'Nonaktifkan karyawan?' : 'Aktifkan kembali?'} onClose={() => change(null)}>
+    {dialog && <Modal title={dialog === 'add' ? 'Tambah karyawan' : dialog.active ? 'Nonaktifkan karyawan?' : 'Aktifkan lagi?'} onClose={() => change(null)}>
       <form onSubmit={save}>
         {dialog === 'add' ? <div className="employee-fields">
           <label>Nama karyawan<input name="name" required maxLength={100} autoComplete="off" /></label>
@@ -87,7 +87,7 @@ export default function EmployeePreview() {
           {dialog.active ? ' akan dipindahkan ke daftar nonaktif.' : ' akan kembali ke daftar aktif.'} Riwayat tetap tersedia. Perubahan hanya berlaku di demo.</p>}
         {error && <p role="alert" className="form-error">{error}</p>}
         <footer><button type="button" className="secondary-button" onClick={() => change(null)}>Batal</button>
-          <button className="primary-button">{dialog === 'add' ? 'Simpan di demo' : dialog.active ? 'Nonaktifkan' : 'Aktifkan kembali'}</button></footer>
+          <button className="primary-button">{dialog === 'add' ? 'Simpan di demo' : dialog.active ? 'Nonaktifkan' : 'Aktifkan lagi'}</button></footer>
       </form>
     </Modal>}
   </section>

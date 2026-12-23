@@ -21,7 +21,7 @@ const TABS: Array<{ id: ProjectDetailTab; label: string }> = [
   { id: 'debts', label: 'Pinjaman' },
   { id: 'presensi', label: 'Presensi' },
   { id: 'documents', label: 'Quotation & Invoice' },
-  { id: 'audit', label: 'Audit' },
+  { id: 'audit', label: 'Riwayat' },
 ]
 
 const TAB_ACTION: Record<ProjectDetailTab, ActionId> = {
@@ -125,8 +125,8 @@ export default function ProjectDetailWorkspace({
   }
 
   const panel = activeTab === 'overview' ? <>
-    {overview && <section aria-label="Ikhtisar Project">{overview}</section>}
-    {showProfitabilityInOverview && profitability && <section aria-label="Profitabilitas dan arus kas">{profitability}</section>}
+    {overview && <section aria-label="Ringkasan Project">{overview}</section>}
+    {showProfitabilityInOverview && profitability && <section aria-label="Laba rugi dan arus kas">{profitability}</section>}
   </>
     : tab === 'transactions' ? transactions
       : tab === 'debts' ? debts
@@ -158,8 +158,8 @@ export default function ProjectDetailWorkspace({
         {project.status === 'active' && <button type="button" className="secondary-button" aria-label="Selesaikan Project" title="Selesaikan Project" disabled={busy} onClick={() => onStatusChange?.('completed')} {...actionProps('projects.status-change')}><CheckCircle2 size={16} aria-hidden="true" /><span className="project-action-label">Selesai</span></button>}
         {(project.status === 'completed' || project.status === 'cancelled') && <button type="button" className="secondary-button" aria-label="Aktifkan Project" title="Aktifkan Project" disabled={busy} onClick={() => onStatusChange?.('active')} {...actionProps('projects.status-change')}><RotateCcw size={16} aria-hidden="true" /><span className="project-action-label">Aktifkan</span></button>}
         {project.status === 'active' && <button type="button" className="secondary-button danger" aria-label="Batalkan Project" title="Batalkan Project" disabled={busy} onClick={() => setConfirmCancel(true)} {...actionProps('projects.status-change')}><Ban size={16} aria-hidden="true" /><span className="project-action-label">Batal</span></button>}
-        {capabilities.hardDelete && <button type="button" className="secondary-button danger" aria-label="Hapus Project permanen" title="Hapus Project permanen" disabled={busy} onClick={onDelete} {...actionProps('projects.delete')}><Trash2 size={16} aria-hidden="true" /><span className="project-action-label">Hapus</span></button>}
-      </div> : <p className="write-disabled-note">Perubahan Project belum diaktifkan.</p>}
+        {capabilities.hardDelete && <button type="button" className="secondary-button danger" aria-label="Hapus Project selamanya" title="Hapus Project selamanya" disabled={busy} onClick={onDelete} {...actionProps('projects.delete')}><Trash2 size={16} aria-hidden="true" /><span className="project-action-label">Hapus</span></button>}
+      </div> : <p className="write-disabled-note">Project hanya bisa dilihat saat ini.</p>}
     </section>
 
     <div className="project-detail-tabs" role="tablist" aria-label={`Data ${project.name}`} aria-orientation={verticalTabs ? 'vertical' : 'horizontal'}>
@@ -181,7 +181,7 @@ export default function ProjectDetailWorkspace({
     <p className="project-tabs-hint">Geser tab untuk melihat bagian lainnya <span aria-hidden="true">→</span></p>
     <div id={`project-${activeTab}-panel`} role="tabpanel" aria-labelledby={`project-${activeTab}-tab`} tabIndex={0} className={activeTab === 'transactions' ? 'project-transaction-detail' : undefined}>{panel}</div>
     {presensiQrOpen && project.status === 'active' && <ProjectPresensiQrDialog projectName={project.name} projectId={project.id} onClose={() => setPresensiQrOpen(false)} />}
-    {confirmCancel && <DeleteConfirmationDialog confirmation={{ title: 'Batalkan Project?', description: 'Project akan ditandai dibatalkan.', details: [{ label: 'Project', value: project.name }], consequence: 'Project dapat diaktifkan kembali nanti.', confirmLabel: 'Batalkan Project', busyLabel: 'Memproses…', icon: <Ban size={21} aria-hidden="true" />, onConfirm: () => onStatusChange?.('cancelled') }} onClose={() => setConfirmCancel(false)} />}
+    {confirmCancel && <DeleteConfirmationDialog confirmation={{ title: 'Batalkan Project?', description: 'Status Project jadi Dibatalkan.', details: [{ label: 'Project', value: project.name }], consequence: 'Bisa diaktifkan lagi kapan saja.', confirmLabel: 'Batalkan Project', busyLabel: 'Memproses…', icon: <Ban size={21} aria-hidden="true" />, onConfirm: () => onStatusChange?.('cancelled') }} onClose={() => setConfirmCancel(false)} />}
   </section>
 }
 

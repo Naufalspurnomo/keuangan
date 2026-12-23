@@ -145,8 +145,8 @@ export default function ProjectDocumentPreview(props: PreviewProps) {
     vm = buildCommercialDocumentViewModel(props.project, props.document, props.title)
   } catch (reason) {
     const number = 'number' in props.document ? props.document.number : null
-    const message = reason instanceof Error ? reason.message : 'Data dokumen tidak valid.'
-    return <article className="document-preview-invalid" aria-label="Pratinjau tidak tersedia"><span>{documentTypeLabel(props.document.type)}</span>{number && <b>{number}</b>}<strong>Pratinjau tidak dapat dibuat</strong><p>{message}</p></article>
+    const message = reason instanceof Error ? reason.message : 'Isi dokumen belum lengkap.'
+    return <article className="document-preview-invalid" aria-label="Pratinjau tidak tersedia"><span>{documentTypeLabel(props.document.type)}</span>{number && <b>{number}</b>}<strong>Pratinjau tidak bisa dibuat</strong><p>{message}</p></article>
   }
   const resolved = { ...props, vm }
   if (vm.templateKey === 'hojja') return <HojjaPreview {...resolved} />

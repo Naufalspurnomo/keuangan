@@ -17,22 +17,22 @@ export async function loadLiveSnapshot(
   const url = typeof urlOrOptions === 'string' ? urlOrOptions : (options?.endpoint ?? '/admin/api/snapshot.php')
   const request = options?.request ?? injectedRequest
   const target = new URL(url, window.location.origin)
-  if (target.origin !== window.location.origin) throw new Error('Snapshot harus same-origin.')
+  if (target.origin !== window.location.origin) throw new Error('Alamat server tidak sesuai. Muat ulang halaman.')
   const response = await request(target.pathname + target.search, {
     credentials: 'same-origin', cache: 'no-store', redirect: 'error',
     headers: { Accept: 'application/json' },
     ...(options?.signal ? { signal: options.signal } : {}),
   })
-  if (!response.ok) throw new Error(`Snapshot unavailable (${response.status})`)
+  if (!response.ok) throw new Error(`Data belum bisa dibuka (${response.status})`)
   if (!response.headers.get('content-type')?.includes('application/json')) {
-    throw new Error('Respons snapshot bukan JSON.')
+    throw new Error('Jawaban server tidak terbaca. Coba lagi.')
   }
   const data: unknown = await response.json()
-  if (!data || typeof data !== 'object') throw new Error('Snapshot tidak valid.')
+  if (!data || typeof data !== 'object') throw new Error('Data dari server tidak terbaca. Coba lagi.')
   const value = data as Record<string, unknown>
   if (value.version !== 'dashboard.snapshot.v1' || !value.meta || !value.overview ||
       !['wallets', 'transactions', 'debts', 'cash_trend', 'project_summaries'].every(key => Array.isArray(value[key]))) {
-    throw new Error('Kontrak snapshot tidak cocok.')
+    throw new Error('Data dari server tidak terbaca. Coba lagi.')
   }
   return data as DashboardSnapshot
 }

@@ -1,3 +1,4 @@
+import ModalLayer from './ModalLayer'
 import { Download, X } from 'lucide-react'
 import { useRef } from 'react'
 import { QRCodeCanvas } from 'qrcode.react'
@@ -19,10 +20,10 @@ export default function ProjectPresensiQrDialog({ projectName, projectId, onClos
   const downloadQr = () => {
     let href: string
     try {
-      if (!qrRef.current) throw new Error('QR belum siap')
+      if (!qrRef.current) throw new Error('QR sedang disiapkan')
       href = qrRef.current.toDataURL('image/png')
     } catch {
-      notify('QR belum dapat diunduh. Coba lagi.', 'error')
+      notify('QR belum bisa diunduh. Coba lagi.', 'error')
       return
     }
     const link = document.createElement('a')
@@ -35,12 +36,12 @@ export default function ProjectPresensiQrDialog({ projectName, projectId, onClos
     notify('QR presensi diunduh.', 'success')
   }
 
-  return <div className="modal-backdrop" role="presentation"><section ref={dialog.dialogRef} onKeyDown={dialog.onKeyDown} className="modal-card project-presensi-qr-dialog" role="dialog" aria-modal="true" aria-labelledby="project-presensi-qr-title" tabIndex={-1}>
+  return <ModalLayer><section ref={dialog.dialogRef} onKeyDown={dialog.onKeyDown} className="modal-card project-presensi-qr-dialog" role="dialog" aria-modal="true" aria-labelledby="project-presensi-qr-title" tabIndex={-1}>
     <header><div><p className="eyebrow">Presensi lapangan</p><h2 id="project-presensi-qr-title">QR Presensi Project</h2></div><button type="button" className="icon-button" aria-label="Tutup QR Presensi" autoFocus onClick={onClose}><X size={19} /></button></header>
     <div className="project-presensi-qr-content">
       <div className="project-presensi-qr-image"><QRCodeCanvas ref={qrRef} value={attendanceUrl.toString()} style={{ width: '100%', maxWidth: 240, height: 'auto' }} size={1024} level="Q" marginSize={4} role="img" aria-label={`QR presensi ${projectName}`} /></div>
-      <div className="project-presensi-qr-copy"><strong>{projectName}</strong><p>Pegawai scan QR ini untuk memilih Project. Login, selfie, dan lokasi tetap diperlukan.</p><code>{attendanceUrl.toString()}</code></div>
+      <div className="project-presensi-qr-copy"><strong>{projectName}</strong><p>Pegawai scan QR ini saat sampai di lokasi, lalu login, selfie, dan kirim lokasi.</p><code>{attendanceUrl.toString()}</code></div>
     </div>
     <footer className="project-presensi-qr-actions"><button type="button" className="secondary-button" onClick={downloadQr}><Download size={15} /> Unduh QR</button><button type="button" className="primary-button" onClick={onClose}>Selesai</button></footer>
-  </section></div>
+  </section></ModalLayer>
 }

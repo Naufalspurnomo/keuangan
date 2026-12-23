@@ -42,7 +42,7 @@ class ProjectFinanceCompactTests(unittest.TestCase):
                 # The 829ed39 release replaced the Laba Rugi/Arus Kas pane with the
                 # cash summary overview; assert the live sections instead.
                 expect(page.get_by_role('region', name='Ringkasan kas Surabaya Office')).to_be_visible()
-                expect(page.get_by_role('region', name='Rincian kas berdasarkan kategori')).to_be_visible()
+                expect(page.get_by_role('region', name='Rincian kas per kategori')).to_be_visible()
                 page.screenshot(path=str(output / f'summary-{width}.png'), full_page=True)
                 overflow = page.evaluate('''() => [...document.querySelectorAll('body *')].filter(e => {
                     const r = e.getBoundingClientRect(); return r.width && r.right > innerWidth + 2 && getComputedStyle(e).position !== 'fixed';
@@ -76,6 +76,6 @@ class ProjectFinanceCompactTests(unittest.TestCase):
         region = page.get_by_role('region', name='Ringkasan kas Surabaya Office')
         expect(region).to_be_visible()
         expect(region.get_by_text('Kas masuk').first).to_be_visible()
-        expect(page.get_by_text('Rincian kas belum dapat diverifikasi')).to_have_count(0)
+        expect(page.get_by_text('Rincian kas belum bisa diverifikasi')).to_have_count(0)
         self.assertEqual(errors, [])
         context.close()

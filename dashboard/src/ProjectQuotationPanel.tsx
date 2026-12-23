@@ -1,3 +1,4 @@
+import ModalLayer from './ModalLayer'
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 
@@ -130,7 +131,7 @@ function calculatedValues(project: ProjectRecord, values: ProjectQuotationValues
 }
 
 export function calculateInstallmentSchedule(total: number, dpPercent: number, remainingInstallments: number): QuotationInstallment[] {
-  if (!Number.isSafeInteger(total) || total <= 0) throw new Error('Total quotation harus berupa rupiah bulat positif.')
+  if (!Number.isSafeInteger(total) || total <= 0) throw new Error('Total quotation harus lebih dari nol, tanpa koma.')
   if (!Number.isFinite(dpPercent) || dpPercent <= 0 || dpPercent >= 100) throw new Error('DP harus lebih dari 0% dan kurang dari 100%.')
   if (!Number.isInteger(remainingInstallments) || remainingInstallments < 1 || remainingInstallments > MAX_INSTALLMENTS) {
     throw new Error(`Jumlah pelunasan minimal 1 dan maksimal ${MAX_INSTALLMENTS}.`)
@@ -152,10 +153,10 @@ export function calculateInstallmentSchedule(total: number, dpPercent: number, r
 
 function messageFrom(error: unknown) {
   if (error instanceof ProjectDocumentApiError) {
-    if (error.stale) return 'Versi quotation sudah berubah. Muat ulang riwayat sebelum mencoba lagi.'
-    if (error.uncertain) return 'Hasil perubahan belum dapat dipastikan. Muat ulang riwayat sebelum mengulang.'
+    if (error.stale) return 'Quotation ini sudah berubah. Muat ulang dulu sebelum mencoba lagi.'
+    if (error.uncertain) return 'Belum pasti tersimpan. Muat ulang dulu sebelum mencoba lagi.'
   }
-  return error instanceof Error ? error.message : 'Operasi quotation gagal.'
+  return error instanceof Error ? error.message : 'Quotation belum berhasil diproses. Coba lagi.'
 }
 
 function QuotationEditor({ project, state, busy, onCancel, onSave }: {
@@ -209,14 +210,14 @@ function QuotationEditor({ project, state, busy, onCancel, onSave }: {
     setShowCalculationError(true)
     setError('')
     try {
-      if (!values.recipient_name.trim()) throw new Error('Nama penerima wajib diisi.')
-      if (!values.project_name.trim()) throw new Error('Nama Project wajib diisi.')
-      if (!values.subject.trim()) throw new Error('Subjek penawaran wajib diisi.')
-      if (!values.project_image_url) throw new Error('Gambar Project wajib diunggah.')
-      if (!/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(values.project_image_url)) throw new Error('Gambar Project harus berupa data PNG atau JPEG.')
+      if (!values.recipient_name.trim()) throw new Error('Nama penerima harus diisi.')
+      if (!values.project_name.trim()) throw new Error('Nama Project harus diisi.')
+      if (!values.subject.trim()) throw new Error('Subjek penawaran harus diisi.')
+      if (!values.project_image_url) throw new Error('Unggah gambar Project dulu.')
+      if (!/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(values.project_image_url)) throw new Error('Gambar Project harus PNG atau JPEG.')
       if (!values.lines.length) throw new Error('Tambahkan minimal satu item.')
       for (const line of values.lines) {
-        if (!line.description.trim() || !line.unit.trim()) throw new Error('Deskripsi dan satuan setiap item wajib diisi.')
+        if (!line.description.trim() || !line.unit.trim()) throw new Error('Deskripsi dan satuan setiap item harus diisi.')
       }
       if (!calculation.value) throw new Error(calculation.error)
       if (calculation.value.values.amount <= 0) throw new Error('Total quotation harus lebih dari Rp0.')
@@ -227,8 +228,8 @@ function QuotationEditor({ project, state, busy, onCancel, onSave }: {
   const editorTitle = state.mode === 'revise' ? `Revisi dari versi ${state.source?.version}` : state.mode === 'edit' ? `Edit versi ${state.source?.version}` : 'Buat quotation'
   return <form className="quotation-editor quotation-workspace" onSubmit={submit} aria-label={state.mode === 'create' ? 'Quotation baru' : 'Editor quotation'}>
     <header>
-      <div><h4>{editorTitle}</h4><p>Simpan draf, periksa PDF, lalu kirim manual ke klien.</p></div>
-      <label className="quotation-brand-field">Template merek<input value={`${policy.template_key.toUpperCase()} · ${policy.page_size}`} readOnly aria-readonly="true" /></label>
+      <div><h4>{editorTitle}</h4><p>Simpan, cek PDF-nya, lalu kirim ke klien.</p></div>
+      <label className="quotation-brand-field">Merek<input value={`${policy.template_key.toUpperCase()} · ${policy.page_size}`} readOnly aria-readonly="true" /></label>
     </header>
 
     <div className="quotation-editor-layout"><div className="quotation-editor-main">
@@ -242,10 +243,10 @@ function QuotationEditor({ project, state, busy, onCancel, onSave }: {
         <label>Kontak penerima<input value={values.recipient_contact} onChange={(event) => field('recipient_contact', event.target.value)} /></label>
         <label>Nama Project<input value={values.project_name} onChange={(event) => field('project_name', event.target.value)} required /></label>
         <label className="wide">Subjek<input value={values.subject} onChange={(event) => field('subject', event.target.value)} required /></label>
-        <label>Berlaku sampai<input value={`Ditetapkan ${policy.default_validity_days} hari dari tanggal kirim`} readOnly aria-readonly="true" /></label>
+        <label>Berlaku sampai<input value={`${policy.default_validity_days} hari dari tanggal kirim`} readOnly aria-readonly="true" /></label>
         <label>Gambar Project (PNG/JPEG)<input aria-label="Gambar Project" type="file" accept="image/png,image/jpeg" required={!values.project_image_url} onChange={uploadImage} />{imageProcessing && <small role="status">Memproses gambar…</small>}</label>
       </div>
-      {values.project_image_url && <div className="quotation-image-preview"><img src={values.project_image_url} alt="Pratinjau gambar Project" /><button type="button" onClick={() => setDeleteConfirmation({ title: 'Hapus gambar Project?', description: 'Gambar akan dihapus dari quotation yang sedang diedit.', consequence: 'Unggah gambar lain sebelum menyimpan quotation.', confirmLabel: 'Hapus gambar', onConfirm: () => field('project_image_url', null) })}>Hapus gambar</button></div>}
+      {values.project_image_url && <div className="quotation-image-preview"><img src={values.project_image_url} alt="Pratinjau gambar Project" /><button type="button" onClick={() => setDeleteConfirmation({ title: 'Hapus gambar Project?', description: 'Gambar dihapus dari quotation.', consequence: 'Unggah gambar lain sebelum menyimpan.', confirmLabel: 'Hapus gambar', onConfirm: () => field('project_image_url', null) })}>Hapus gambar</button></div>}
     </fieldset>
 
     <fieldset disabled={busy}>
@@ -262,23 +263,23 @@ function QuotationEditor({ project, state, busy, onCancel, onSave }: {
             <label>Jumlah artwork item {index + 1}<input type="number" min="1" step="1" value={line.display_quantity ?? line.quantity} onChange={(event) => lineField(index, 'display_quantity', event.target.value)} required /></label>
             <RupiahAmountInput label={`Harga awal item ${index + 1}`} value={line.original_price ?? null} required={false} disabled={busy || imageProcessing} onChange={(amount) => lineField(index, 'original_price', amount)} />
           </> : <>
-            <label>Luas tagihan (m²)<input aria-label={`Luas tagihan item ${index + 1} (m²)`} inputMode="decimal" value={line.billed_area_m2 ?? line.quantity} onChange={(event) => lineField(index, 'billed_area_m2', event.target.value)} /></label>
+            <label>Luas ditagih (m²)<input aria-label={`Luas tagihan item ${index + 1} (m²)`} inputMode="decimal" value={line.billed_area_m2 ?? line.quantity} onChange={(event) => lineField(index, 'billed_area_m2', event.target.value)} /></label>
             {(Boolean(line.width && line.height) || line.area_rounding === 'manual_override') && <>
-              <label>Pembulatan<select aria-label={`Pembulatan luas item ${index + 1}`} value={line.area_rounding ?? 'half_up'} onChange={(event) => lineField(index, 'area_rounding', event.target.value as 'exact' | 'half_up' | 'truncate' | 'manual_override')}><option value="exact">Exact</option><option value="half_up">Half-up</option><option value="truncate">Potong</option><option value="manual_override">Override manual</option></select></label>
-              {line.area_rounding === 'manual_override' && <label>Alasan penyesuaian luas<input aria-label={`Alasan penyesuaian luas item ${index + 1}`} value={line.area_override_reason ?? ''} onChange={(event) => lineField(index, 'area_override_reason', event.target.value)} required /></label>}
+              <label>Pembulatan<select aria-label={`Pembulatan luas item ${index + 1}`} value={line.area_rounding ?? 'half_up'} onChange={(event) => lineField(index, 'area_rounding', event.target.value as 'exact' | 'half_up' | 'truncate' | 'manual_override')}><option value="exact">Exact</option><option value="half_up">Half-up</option><option value="truncate">Potong</option><option value="manual_override">Isi sendiri</option></select></label>
+              {line.area_rounding === 'manual_override' && <label>Alasan luas diubah<input aria-label={`Alasan luas diubah item ${index + 1}`} value={line.area_override_reason ?? ''} onChange={(event) => lineField(index, 'area_override_reason', event.target.value)} required /></label>}
             </>}
           </>}
             <RupiahAmountInput label={`${policy.labels.unit_price} item ${index + 1}`} value={line.unit_price} disabled={busy || imageProcessing} onChange={(amount) => lineField(index, 'unit_price', amount ?? 0)} />
           {policy.pricing_mode !== 'fixed_artwork' && <label>Diskon item {index + 1} (%)<input type="number" min="0" max="100" step="0.01" value={line.discount_percent} onChange={(event) => lineField(index, 'discount_percent', event.target.value)} /></label>}
-          {values.lines.length > 1 && <button type="button" className="icon-button danger" aria-label={`Hapus item ${index + 1}`} onClick={() => setDeleteConfirmation({ title: 'Hapus item quotation?', description: 'Item ini akan dihapus dari quotation yang sedang diedit.', details: [{ label: 'Item', value: line.description.trim() || `Item ${index + 1}` }], consequence: 'Total quotation akan dihitung ulang.', confirmLabel: 'Hapus item', onConfirm: () => setValues((current) => ({ ...current, lines: current.lines.filter((item) => item.id !== line.id) })) })}><Trash2 size={17} /></button>}
+          {values.lines.length > 1 && <button type="button" className="icon-button danger" aria-label={`Hapus item ${index + 1}`} onClick={() => setDeleteConfirmation({ title: 'Hapus item quotation?', description: 'Item ini dihapus dari quotation.', details: [{ label: 'Item', value: line.description.trim() || `Item ${index + 1}` }], consequence: 'Total quotation akan dihitung ulang.', confirmLabel: 'Hapus item', onConfirm: () => setValues((current) => ({ ...current, lines: current.lines.filter((item) => item.id !== line.id) })) })}><Trash2 size={17} /></button>}
         </article>)}
       </div>
       <button type="button" className="icon-button quotation-add-item" aria-label="Tambah item" onClick={() => setValues((current) => ({ ...current, lines: [...current.lines, newLine(project, current.lines.length)] }))}><Plus size={18} /></button>
     </fieldset>
 
     <fieldset disabled={busy}>
-      <legend className="sr-only">Ringkasan dan ketentuan</legend>
-      <div className="quotation-section-heading"><h3>Ringkasan dan ketentuan</h3></div>
+      <legend className="sr-only">Diskon, pajak, dan ketentuan</legend>
+      <div className="quotation-section-heading"><h3>Diskon, pajak, dan ketentuan</h3></div>
       <div className="quotation-field-grid">
         <label>Jenis diskon dokumen<select value={values.discount_mode} onChange={(event) => field('discount_mode', event.target.value as ProjectQuotationValues['discount_mode'])}><option value="none">Tanpa diskon</option><option value="percent">Persen</option><option value="fixed">Rupiah</option></select></label>
         {values.discount_mode === 'fixed'
@@ -299,11 +300,11 @@ function QuotationEditor({ project, state, busy, onCancel, onSave }: {
         <div><dt>Diskon</dt><dd>{calculation.value ? `− ${IDR.format(calculation.value.totals.document_discount)}` : '—'}</dd></div>
         <div><dt>Pajak</dt><dd>{calculation.value ? IDR.format(calculation.value.totals.tax) : '—'}</dd></div>
       </dl>
-      <p>Nilai berubah otomatis saat item, diskon, atau pajak diedit.</p>
+      <p>Dihitung otomatis.</p>
     </aside></div>
-    {calculation.value && <section className="quotation-paper-proof" aria-label="Pratinjau quotation"><header><h3>Pratinjau quotation</h3><span>{policy.page_size}</span></header><p>Geser pratinjau untuk melihat seluruh dokumen pada layar kecil.</p><div className="quotation-paper-scroll" role="region" aria-label="Dokumen quotation" tabIndex={0}><ProjectDocumentPreview project={paperProject} document={quotationDraft(project, calculation.value.values)} title="Quotation" /></div></section>}
+    {calculation.value && <section className="quotation-paper-proof" aria-label="Pratinjau quotation"><header><h3>Pratinjau quotation</h3><span>{policy.page_size}</span></header><p>Geser untuk melihat seluruh dokumen.</p><div className="quotation-paper-scroll" role="region" aria-label="Dokumen quotation" tabIndex={0}><ProjectDocumentPreview project={paperProject} document={quotationDraft(project, calculation.value.values)} title="Quotation" /></div></section>}
     <footer className="quotation-actions quotation-save-bar">
-      <span>{state.mode === 'revise' ? 'Versi sebelumnya tetap tersimpan.' : 'Simpan draf sebelum mengunduh PDF.'}</span>
+      <span>{state.mode === 'revise' ? 'Versi sebelumnya tetap tersimpan.' : 'Simpan dulu, baru bisa unduh PDF.'}</span>
       <div><button type="button" className="secondary-button" onClick={onCancel} disabled={busy || imageProcessing}>Batal</button><button type="submit" className="primary-button" disabled={busy || imageProcessing}>{imageProcessing ? 'Memproses gambar…' : busy ? 'Menyimpan…' : state.mode === 'revise' ? 'Simpan sebagai revisi' : 'Simpan draf'}</button></div>
     </footer>
     {deleteConfirmation && <DeleteConfirmationDialog confirmation={deleteConfirmation} onClose={() => setDeleteConfirmation(null)} />}
@@ -332,25 +333,25 @@ function DealDialog({ item, busy, onCancel, onConfirm }: {
   const minimumInstallment = installmentEntries.length ? Math.min(...installmentEntries.map((entry) => entry.amount)) : 0
   const conceptualRemainderRecipients = installmentEntries.filter((entry) => entry.amount > minimumInstallment).length
 
-  return <div className="modal-backdrop" role="presentation">
+  return <ModalLayer>
     <section ref={dialog.dialogRef} onKeyDown={dialog.onKeyDown} className="modal-card quotation-deal-dialog" role="dialog" aria-modal="true" aria-labelledby="deal-dialog-title" tabIndex={-1}>
-      <header><div><span className="eyebrow">Kunci versi {item.version}</span><h2 id="deal-dialog-title">Setup DP dan cicilan</h2><p>Nilai deal {IDR.format(total)}. Konfirmasi membuat Sales Order, draf invoice DP, dan jadwal tagihan.</p></div></header>
+      <header><div><span className="eyebrow">Kunci versi {item.version}</span><h2 id="deal-dialog-title">Atur DP dan cicilan</h2><p>Nilai deal {IDR.format(total)}. Konfirmasi membuat Sales Order, draf invoice DP, dan jadwal tagihan.</p></div></header>
       <div className="modal-body">
-        <fieldset className="quotation-choice-group"><legend>Persentase DP</legend><p><strong>DP {dp}%</strong> mengikuti quotation terkirim dan tidak dapat diubah saat Deal.</p></fieldset>
+        <fieldset className="quotation-choice-group"><legend>Persentase DP</legend><p><strong>DP {dp}%</strong> sesuai quotation yang dikirim.</p></fieldset>
         <fieldset className="quotation-choice-group"><legend>Jumlah pelunasan</legend>{['1', '2', '3'].map((value) => <label key={value}><input type="radio" name="count-choice" value={value} checked={countChoice === value} onChange={() => setCountChoice(value)} />{value} kali pelunasan</label>)}<label><input type="radio" name="count-choice" value="custom" checked={countChoice === 'custom'} onChange={() => setCountChoice('custom')} />Jumlah pelunasan kustom</label></fieldset>
         {countChoice === 'custom' && <label>Jumlah pelunasan kustom<input type="number" min="1" max={MAX_INSTALLMENTS} step="1" value={customCount} onChange={(event) => setCustomCount(event.target.value)} /></label>}
         {schedule.length > 0 && <div className="installment-preview">
-          <h3>Alokasi tepat</h3>
+          <h3>Pembagian pas</h3>
           <ol>{schedule.map((entry) => <li key={entry.sequence}><span>{entry.label}</span><strong>{compactIDR(entry.amount)}</strong></li>)}</ol>
-          <p>{conceptualRemainderRecipients > 0 ? `Selisih pembulatan dibagi deterministik; ${conceptualRemainderRecipients} pembayaran pertama menerima tambahan Rp1.` : 'Tidak ada selisih pembagian cicilan pada alokasi ini.'}</p>
-          <p>Total alokasi <strong>{compactIDR(allocated)}</strong>.</p>
+          <p>{conceptualRemainderRecipients > 0 ? `Selisih pembulatan dibagi deterministik; ${conceptualRemainderRecipients} pembayaran pertama menerima tambahan Rp1.` : 'Total cicilan sama dengan total quotation.'}</p>
+          <p>Total DP + cicilan <strong>{compactIDR(allocated)}</strong>.</p>
         </div>}
-        <p className="document-state-notice">Dokumen yang dibuat masih mengikuti alur invoice dan pembayaran yang ada.</p>
+        <p className="document-state-notice">Invoice dibuat otomatis sesuai pembagian ini.</p>
         {(error || scheduleError) && <p className="document-state-alert" role="alert">{error || scheduleError}</p>}
       </div>
       <footer className="modal-actions"><button type="button" className="secondary" onClick={onCancel} disabled={busy}>Batal</button><button type="button" disabled={busy || Boolean(scheduleError)} onClick={async () => { setError(''); try { await onConfirm(dp, installments) } catch (reason) { setError(messageFrom(reason)) } }}>{busy ? 'Mengonfirmasi…' : 'Konfirmasi Deal & Buat Draf DP'}</button></footer>
     </section>
-  </div>
+  </ModalLayer>
 }
 
 export default function ProjectQuotationPanel({ project, salesOrder, session, api: suppliedApi, onApplied, onNotice, additionalCreateActions, compactIntro = false }: {
@@ -388,7 +389,7 @@ export default function ProjectQuotationPanel({ project, salesOrder, session, ap
       if (pending?.savedId && loaded.some((item) => item.id === pending.savedId)) {
         pendingCreate.current = null
         setEditor(null)
-        announce('Quotation tersimpan dan berhasil dipulihkan.')
+        announce('Quotation ternyata sudah tersimpan.')
       }
     }
     catch (reason) { const message = messageFrom(reason); setError(message); announce(message, 'error') }
@@ -402,7 +403,7 @@ export default function ProjectQuotationPanel({ project, salesOrder, session, ap
     try {
       const signature = JSON.stringify(values)
       if (editor.mode === 'create' && pendingCreate.current && pendingCreate.current.signature !== signature) {
-        throw new Error('Hasil pembuatan quotation sebelumnya belum pasti. Ulangi data yang sama atau muat ulang daftar quotation.')
+        throw new Error('Quotation sebelumnya belum pasti tersimpan. Simpan lagi tanpa mengubah isian, atau muat ulang daftar.')
       }
       if (editor.mode === 'create' && !pendingCreate.current) pendingCreate.current = { signature, idempotencyKey: crypto.randomUUID() }
       let saved = editor.mode === 'create'
@@ -412,11 +413,11 @@ export default function ProjectQuotationPanel({ project, salesOrder, session, ap
         : editor.mode === 'revise'
           ? await api.revise(editor.source!, values, session)
           : await api.saveDraft(editor.source!, values, session)
-      if (!saved) throw new ProjectDocumentApiError('Quotation tersimpan, tetapi readback belum tersedia.', { code: 'quotation_readback_uncertain', retryable: true, uncertain: true })
+      if (!saved) throw new ProjectDocumentApiError('Quotation tersimpan. Muat ulang halaman untuk melihatnya.', { code: 'quotation_readback_uncertain', retryable: true, uncertain: true })
       if (editor.mode === 'create' && !pendingCreate.current!.savedId) {
         pendingCreate.current!.savedId = saved.id
         saved = (await api.list(project.id)).find((item) => item.id === saved!.id)
-        if (!saved) throw new ProjectDocumentApiError('Quotation tersimpan, tetapi readback belum tersedia.', { code: 'quotation_readback_uncertain', retryable: true, uncertain: true })
+        if (!saved) throw new ProjectDocumentApiError('Quotation tersimpan. Muat ulang halaman untuk melihatnya.', { code: 'quotation_readback_uncertain', retryable: true, uncertain: true })
       }
       setItems((current) => [saved, ...current.filter((item) => item.id !== saved.id)].sort((left, right) => right.version - left.version))
       if (editor.mode === 'create') pendingCreate.current = null
@@ -441,7 +442,7 @@ export default function ProjectQuotationPanel({ project, salesOrder, session, ap
   const deal = async (dpPercent: number, remainingInstallments: number) => {
     if (!dealItem) return
     if (!salesOrder || salesOrder.status !== 'draft') {
-      const message = 'Sales Order draf Project tidak tersedia. Muat ulang Project sebelum menandai Deal.'
+      const message = 'Draf Sales Order belum ada. Muat ulang halaman sebelum menandai Deal.'
       setError(message)
       announce(message, 'error')
       return
@@ -456,7 +457,7 @@ export default function ProjectQuotationPanel({ project, salesOrder, session, ap
       }, session)
       setItems((current) => current.map((entry) => entry.id === result.quotation.id ? result.quotation : entry))
       setDealItem(null)
-      announce('Deal dikonfirmasi. Sales Order dan draf invoice DP dibuat; jadwal tagihan tersimpan.')
+      announce('Quotation jadi Deal. Sales Order dan draf invoice DP sudah dibuat.')
       await onApplied(result.sales_order_id)
     } catch (reason) { const message = messageFrom(reason); setError(message); announce(message, 'error'); throw reason }
     finally { setBusy(false) }
@@ -471,46 +472,46 @@ export default function ProjectQuotationPanel({ project, salesOrder, session, ap
       anchor.download = `quotation-v${item.version}.pdf`
       anchor.click()
       URL.revokeObjectURL(url)
-      announce(`Unduhan PDF quotation versi ${item.version} disiapkan.`)
+      announce(`PDF quotation versi ${item.version} diunduh.`)
     } catch (reason) { const message = messageFrom(reason); setError(message); announce(message, 'error') }
     finally { setBusy(false) }
   }
 
-  if (editor) return <section className="quotation-panel quotation-panel-editor" aria-label="Penyusun quotation">
+  if (editor) return <section className="quotation-panel quotation-panel-editor" aria-label="Editor quotation">
     {error && <p className="document-state-alert" role="alert">{error} <button type="button" className="secondary" onClick={() => void load()}>Muat ulang</button></p>}
     <QuotationEditor project={project} state={editor} busy={busy} onCancel={() => setEditor(null)} onSave={save} />
   </section>
 
   return <section className="quotation-panel" aria-labelledby="quotation-title">
-    <header><div><h3 id="quotation-title">Penawaran & pembayaran</h3>{!compactIntro && <p>Quotation dan invoice tidak mencatat kas. Kuitansi memakai transaksi pemasukan yang sudah tercatat.</p>}</div><div><button type="button" className="primary-button" onClick={() => setEditor({ mode: 'create', source: null, values: projectValues(project) })} disabled={busy || loading || !session.capabilities.documentWrites}>Buat quotation</button>{additionalCreateActions}</div></header>
+    <header><div><h3 id="quotation-title">Penawaran & pembayaran</h3>{!compactIntro && <p>Quotation dan invoice tidak mengubah kas. Kuitansi dibuat dari pemasukan yang sudah dicatat.</p>}</div><div><button type="button" className="primary-button" onClick={() => setEditor({ mode: 'create', source: null, values: projectValues(project) })} disabled={busy || loading || !session.capabilities.documentWrites}>Buat quotation</button>{additionalCreateActions}</div></header>
     {error && <p className="document-state-alert" role="alert">{error} <button type="button" className="secondary" onClick={() => void load()}>Muat ulang</button></p>}
 
-    {loading ? <p role="status">Memuat riwayat quotation…</p> : items.length === 0 ? <p className="empty-state">{compactIntro ? 'Belum ada quotation.' : 'Belum ada quotation. Buat draf terstruktur pertama untuk Project ini.'}</p> : <div className="quotation-history" aria-label="Riwayat versi quotation">
+    {loading ? <p role="status">Memuat riwayat quotation…</p> : items.length === 0 ? <p className="empty-state">{compactIntro ? 'Belum ada quotation.' : 'Belum ada quotation untuk Project ini.'}</p> : <div className="quotation-history" aria-label="Riwayat versi quotation">
       {items.map((item) => <article key={item.id} className={item.status === 'accepted' ? 'accepted' : ''}>
         <div className="quotation-version"><strong>Versi {item.version}</strong><span className={`status-pill status-${item.status}`}>{labels[item.status]}</span></div>
         <div><span>{item.subject || `Quotation ${project.name}`}</span><strong>{IDR.format(item.accepted_snapshot?.amount ?? item.amount)}</strong></div>
         <small>Dibuat {new Date(item.created_at).toLocaleDateString('id-ID')}{item.valid_until ? ` · Berlaku sampai ${new Date(`${item.valid_until}T00:00:00`).toLocaleDateString('id-ID')}` : ''}</small>
-        {item.canva_url && <p className="legacy-reference">Referensi desain lama: <a href={item.canva_url} target="_blank" rel="noreferrer">Buka tautan historis</a></p>}
+        {item.canva_url && <p className="legacy-reference">Desain lama: <a href={item.canva_url} target="_blank" rel="noreferrer">Buka link</a></p>}
         <div className="quotation-actions">
           {item.lines?.length && item.project_image_url
             ? <button type="button" className="secondary" aria-label={`Unduh PDF versi ${item.version}`} onClick={() => void download(item)} disabled={busy}>Unduh PDF</button>
             : null}
           {item.status === 'draft' && <button type="button" className="secondary" aria-label={`Edit versi ${item.version}`} onClick={() => setEditor({ mode: 'edit', source: item, values: valuesFromItem(project, item) })} disabled={busy || Boolean(editor) || !session.capabilities.documentWrites}>Edit</button>}
           {(item.status === 'draft' || item.status === 'sent') && <button type="button" className="secondary" aria-label={`Buat revisi versi ${item.version}`} onClick={() => setEditor({ mode: 'revise', source: item, values: valuesFromItem(project, item) })} disabled={busy || Boolean(editor) || !session.capabilities.documentWrites}>Buat revisi</button>}
-          {item.status === 'draft' && <button type="button" className="secondary" onClick={() => void transition(item, 'sent')} disabled={busy || !session.capabilities.documentWrites}>Catat sudah dikirim</button>}
+          {item.status === 'draft' && <button type="button" className="secondary" onClick={() => void transition(item, 'sent')} disabled={busy || !session.capabilities.documentWrites}>Sudah dikirim</button>}
           {item.status === 'sent' && <button type="button" aria-label={`Tandai Deal versi ${item.version}`} onClick={() => setDealItem(item)} disabled={busy || !session.capabilities.documentWrites}>Tandai Deal</button>}
           {item.status === 'sent' && <button type="button" className="danger-secondary" onClick={() => { setRejectItem(item); setRejectNote('') }} disabled={busy || !session.capabilities.documentWrites}>Tandai ditolak</button>}
         </div>
-        {item.status === 'accepted' && item.installment_schedule?.length ? <div className="accepted-schedule"><strong>Jadwal nilai diterima</strong><ul>{item.installment_schedule.map((entry) => <li key={entry.sequence}>{entry.label}: {IDR.format(entry.amount)}</li>)}</ul></div> : null}
+        {item.status === 'accepted' && item.installment_schedule?.length ? <div className="accepted-schedule"><strong>Jadwal pembayaran</strong><ul>{item.installment_schedule.map((entry) => <li key={entry.sequence}>{entry.label}: {IDR.format(entry.amount)}</li>)}</ul></div> : null}
       </article>)}
     </div>}
     {dealItem && <DealDialog item={dealItem} busy={busy} onCancel={() => setDealItem(null)} onConfirm={deal} />}
-    {rejectItem && <div className="modal-backdrop" role="presentation">
+    {rejectItem && <ModalLayer>
       <section ref={rejectDialog.dialogRef} onKeyDown={rejectDialog.onKeyDown} className="modal-card" role="dialog" aria-modal="true" aria-labelledby="reject-dialog-title" tabIndex={-1}>
-        <header><div><span className="eyebrow">Versi {rejectItem.version}</span><h2 id="reject-dialog-title">Catat alasan penolakan</h2><p>Alasan tersimpan pada audit quotation dan tidak mengubah versi yang pernah dikirim.</p></div></header>
+        <header><div><span className="eyebrow">Versi {rejectItem.version}</span><h2 id="reject-dialog-title">Kenapa ditolak?</h2><p>Disimpan sebagai catatan. Quotation yang sudah dikirim tidak berubah.</p></div></header>
         <div className="modal-body"><label>Alasan penolakan<textarea aria-label="Alasan penolakan" value={rejectNote} onChange={(event) => setRejectNote(event.target.value)} required /></label></div>
-        <footer className="modal-actions"><button type="button" className="secondary" onClick={closeReject} disabled={busy}>Batal</button><button type="button" className="danger-secondary" disabled={busy || !rejectNote.trim()} onClick={() => void transition(rejectItem, 'rejected', rejectNote.trim())}>{busy ? 'Menyimpan…' : 'Konfirmasi ditolak'}</button></footer>
+        <footer className="modal-actions"><button type="button" className="secondary" onClick={closeReject} disabled={busy}>Batal</button><button type="button" className="danger-secondary" disabled={busy || !rejectNote.trim()} onClick={() => void transition(rejectItem, 'rejected', rejectNote.trim())}>{busy ? 'Menyimpan…' : 'Simpan'}</button></footer>
       </section>
-    </div>}
+    </ModalLayer>}
   </section>
 }

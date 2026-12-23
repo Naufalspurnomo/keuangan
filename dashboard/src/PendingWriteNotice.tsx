@@ -27,15 +27,15 @@ export default function PendingWriteNotice() {
 
   if (records.length === 0) return null
 
-  return <section className="pending-write-notice" role="status" aria-live="polite" aria-label="Pencatatan belum pasti">
+  return <section className="pending-write-notice" role="status" aria-live="polite" aria-label="Belum pasti tersimpan">
     <AlertTriangle size={20} aria-hidden="true" className="pending-write-notice-icon" />
     <div className="pending-write-notice-body">
-      <p className="pending-write-notice-title">Ada pencatatan yang statusnya belum pasti</p>
-      <p>Kirim ulang isian yang sama untuk mencoba lagi dengan aman (kunci yang sama dipakai ulang), atau periksa riwayat lalu tandai sudah diperiksa.</p>
+      <p className="pending-write-notice-title">Ada catatan yang belum pasti tersimpan</p>
+      <p>Simpan lagi dengan isian yang sama, tidak akan tercatat dua kali. Atau cek riwayatnya dulu, lalu tandai sudah dicek.</p>
       <ul>
         {records.map((record) => <li key={record.scope}>
           <span>{LABELS.get(record.scope) ?? record.scope}</span>
-          <button type="button" className="secondary-button" onClick={() => discardPendingWrite(record.scope)}>Tandai sudah diperiksa</button>
+          <button type="button" className="secondary-button" onClick={() => discardPendingWrite(record.scope)}>Sudah saya cek</button>
         </li>)}
       </ul>
     </div>

@@ -72,7 +72,7 @@ describe('inbox review API', () => {
   })
 
   it('rejects cross-origin endpoints, malformed event keys, and invalid response envelopes', async () => {
-    expect(() => createInboxReviewApi({ endpoint: 'https://evil.example/reviews' })).toThrow(/same-origin/i)
+    expect(() => createInboxReviewApi({ endpoint: 'https://evil.example/reviews' })).toThrow(/alamat server tidak sesuai/i)
     const api = createInboxReviewApi({ request: vi.fn().mockResolvedValue(json({ api_version: 'dashboard.v1', data: { items: 'bad' } })) })
     await expect(api.detail('../secret')).rejects.toMatchObject({ code: 'invalid_event_key' })
     await expect(api.list()).rejects.toMatchObject({ code: 'invalid_response' })
@@ -117,9 +117,9 @@ describe('inbox review API', () => {
 
   it('maps stale, ledger, and validation failures to plain Indonesian without offering automatic retry', () => {
     expect(reviewErrorMessage(new InboxReviewApiError('server', { code: 'review_conflict', status: 409 }))).toMatch(/sudah berubah/i)
-    expect(reviewErrorMessage(new InboxReviewApiError('server', { code: 'ledger_proof_incomplete', status: 503 }))).toMatch(/belum lengkap/i)
-    expect(reviewErrorMessage(new InboxReviewApiError('server', { code: 'ledger_unavailable', status: 503 }))).toMatch(/tidak tersedia/i)
-    expect(reviewErrorMessage(new InboxReviewApiError('server', { code: 'invalid_review_reason', status: 422 }))).toMatch(/alasan/i)
-    expect(reviewErrorMessage(new InboxReviewApiError('server', { code: 'review_outcome_unknown', uncertain: true }))).toMatch(/belum dapat dipastikan/i)
+    expect(reviewErrorMessage(new InboxReviewApiError('server', { code: 'ledger_proof_incomplete', status: 503 }))).toMatch(/belum selesai dicek/i)
+    expect(reviewErrorMessage(new InboxReviewApiError('server', { code: 'ledger_unavailable', status: 503 }))).toMatch(/tidak bisa dibuka/i)
+    expect(reviewErrorMessage(new InboxReviewApiError('server', { code: 'invalid_review_reason', status: 422 }))).toMatch(/catatan/i)
+    expect(reviewErrorMessage(new InboxReviewApiError('server', { code: 'review_outcome_unknown', uncertain: true }))).toMatch(/belum pasti/i)
   })
 })

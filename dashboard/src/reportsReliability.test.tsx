@@ -45,7 +45,7 @@ it('clears export errors when the report or workspace changes', () => {
   const workspace = seedDemoFinanceWorkspace()
   const { rerender } = render(<ReportsWorkspace workspace={workspace} />)
   fireEvent.click(screen.getByRole('button', { name: 'Ekspor CSV' }))
-  expect(screen.getByRole('alert')).toHaveTextContent('CSV belum dapat dibuat')
+  expect(screen.getByRole('alert')).toHaveTextContent('CSV belum bisa dibuat')
   fireEvent.change(screen.getByLabelText('Jenis laporan'), { target: { value: 'debt-aging' } })
   expect(screen.queryByRole('alert')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Ekspor CSV' }))

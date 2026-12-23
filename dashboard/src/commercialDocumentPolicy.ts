@@ -126,20 +126,20 @@ function roundTo(value: Rational, digits: number, mode: 'half_up' | 'truncate'):
 }
 
 function integerMoney(value: number, field: string) {
-  if (!Number.isSafeInteger(value) || value < 0) throw new ProjectDocumentValidationError(`${field} harus berupa rupiah bulat positif.`)
+  if (!Number.isSafeInteger(value) || value < 0) throw new ProjectDocumentValidationError(`${field} harus lebih dari nol, tanpa koma.`)
   return value
 }
 
 function lineTotal(quantity: Rational, unitPrice: number) {
   const numerator = quantity.numerator * BigInt(unitPrice)
   const rounded = (numerator * 2n + quantity.scale) / (quantity.scale * 2n)
-  if (rounded > BigInt(Number.MAX_SAFE_INTEGER)) throw new ProjectDocumentValidationError('Total item melebihi batas aman.')
+  if (rounded > BigInt(Number.MAX_SAFE_INTEGER)) throw new ProjectDocumentValidationError('Total item terlalu besar.')
   return Number(rounded)
 }
 
 export function normalizeCommercialLine<T extends CommercialLineInput>(raw: T, policy: CommercialPolicy): NormalizedCommercialLine & T {
   const description = raw.description.trim()
-  if (!description) throw new ProjectDocumentValidationError('Deskripsi item wajib diisi.')
+  if (!description) throw new ProjectDocumentValidationError('Deskripsi item harus diisi.')
   const pricingMode = raw.pricing_mode ?? 'legacy_generic'
   if (pricingMode !== 'legacy_generic' && pricingMode !== policy.pricing_mode) {
     throw new ProjectDocumentValidationError('pricing_mode conflicts with template policy.')

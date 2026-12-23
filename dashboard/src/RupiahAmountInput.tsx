@@ -57,5 +57,5 @@ export default function RupiahAmountInput({ value, onChange, label, required = t
     value={formatIDRAmount(value)}
     placeholder="Rp 0"
     onChange={(event) => handleChange(event.target.value, event.currentTarget.selectionStart)}
-  />{unsafeAmount && <small className="form-error" role="alert">Nominal melewati batas Rupiah yang aman untuk disimpan.</small>}</label>
+  />{unsafeAmount && <small className="form-error" role="alert">Jumlahnya terlalu besar.</small>}</label>
 }

@@ -84,7 +84,7 @@ function SectionTimeline({ portfolio, projects, window, selected, onSelect, onNe
     .sort((left, right) => (parseDate(right.started_on ?? right.first_activity_on)?.getTime() ?? 0) - (parseDate(left.started_on ?? left.first_activity_on)?.getTime() ?? 0))
     .map((project, index) => ({ project, style: projectStyle(project, window.start, window.end, window.anchor), accent: accents[index % accents.length] }))
     .filter((item) => item.style)
-  const pageSize = mobile ? 3 : 4
+  const pageSize = 3
   const pageCount = Math.max(1, Math.ceil(items.length / pageSize))
   const safePage = Math.min(page, pageCount - 1)
   const visibleItems = items.slice(safePage * pageSize, safePage * pageSize + pageSize)
@@ -104,7 +104,7 @@ function SectionTimeline({ portfolio, projects, window, selected, onSelect, onNe
   return <section className={`vertical-project-section ${portfolio.toLocaleLowerCase('id-ID')}`} aria-label={`Timeline Project ${portfolio}`}>
     <header>
       <div><h3>{mobile ? `Project ${portfolio}` : `Rentang Project ${portfolio}`}</h3></div>
-      <button type="button" hidden={!onNew} className="new-project-button" aria-label={`Tambah Project ${portfolio}`} onClick={onNew}><Plus size={15} />Project baru</button>
+      <button type="button" hidden={!onNew} className="new-project-button" aria-label={`Tambah Project ${portfolio}`} onClick={onNew}><Plus size={15} />Tambah</button>
     </header>
     {items.length > 0 && <div className="project-lane-navigation" aria-label={`Navigasi Project ${portfolio}`}>
       <span>{visibleRange.start}–{Math.min(visibleRange.end, items.length)} dari {items.length} Project</span>
@@ -121,7 +121,7 @@ function SectionTimeline({ portfolio, projects, window, selected, onSelect, onNe
         <span><strong>{project.name}</strong><small>{dateLabel(project.started_on ?? project.first_activity_on)} — {project.lifecycle_status === 'active' ? 'aktif' : dateLabel(project.completed_on ?? project.last_activity_on)}</small></span>
         <ArrowRight size={16} aria-hidden="true" />
       </button>)}
-      {!items.length && <div className="vertical-timeline-empty"><strong>Belum ada Project pada kuartal ini</strong><small>Timeline mengikuti marker Start/Selesai dan aktivitas sumber.</small></div>}
+      {!items.length && <div className="vertical-timeline-empty"><strong>Belum ada Project di kuartal ini</strong><small>Project muncul di sini setelah punya tanggal mulai.</small></div>}
     </div> : <div className="vertical-timeline-shell">
       <div className="vertical-month-axis" aria-hidden="true">
         {window.months.map((month) => <span key={month.name}><b>{month.name}</b><i /></span>)}
@@ -137,7 +137,7 @@ function SectionTimeline({ portfolio, projects, window, selected, onSelect, onNe
           aria-label={`Buka Project ${project.name}, ${project.lifecycle_status === 'completed' ? 'selesai' : 'aktif'}, dari timeline`}
           title={`${project.name} · ${project.lifecycle_status === 'completed' ? 'Selesai' : 'Aktif'}`}
         ><strong>{project.name}</strong></button>)}
-        {!items.length && <div className="vertical-timeline-empty"><strong>Belum ada Project pada kuartal ini</strong><small>Timeline mengikuti marker Start/Selesai dan aktivitas sumber.</small></div>}
+        {!items.length && <div className="vertical-timeline-empty"><strong>Belum ada Project di kuartal ini</strong><small>Project muncul di sini setelah punya tanggal mulai.</small></div>}
         </div>
       </div>
     </div>}
@@ -148,7 +148,6 @@ export default function ProjectReportTimeline({ transactions, projects, asOf, da
   const window = useMemo(() => quarterWindow(asOf), [asOf])
   const revenueAnchor = parseDate(dataThrough) ?? window.anchor
   const [selected, setSelected] = useState<ProjectSummary | null>(null)
-  const [readOnlyNotice, setReadOnlyNotice] = useState(false)
   const monthKey = `${revenueAnchor.getFullYear()}-${String(revenueAnchor.getMonth() + 1).padStart(2, '0')}`
   const previous = new Date(revenueAnchor.getFullYear(), revenueAnchor.getMonth() - 1, 1)
   const previousKey = `${previous.getFullYear()}-${String(previous.getMonth() + 1).padStart(2, '0')}`
@@ -180,7 +179,7 @@ export default function ProjectReportTimeline({ transactions, projects, asOf, da
 
   return <section className="project-report-module" aria-label="Laporan omzet dan timeline Project">
     <div className="holla-report-head">
-      <div><p className="eyebrow">HOLLA REPORT</p><h2>Omzet dan rentang Project</h2><span>Status Project per {dateLabel(asOf)} · omzet transaksi s.d. {dateLabel(dataThrough)}</span></div>
+      <div><p className="eyebrow">OMZET</p><h2>Omzet dan rentang Project</h2><span>Status Project per {dateLabel(asOf)} · omzet transaksi s.d. {dateLabel(dataThrough)}</span></div>
       <div className="revenue-matrix" role="table" aria-label={`Omzet ${revenueAnchor.toLocaleDateString('id-ID', { month: 'long' })} dan ${previous.toLocaleDateString('id-ID', { month: 'long' })}`}>
         <div role="row" className="matrix-head"><span role="columnheader">Periode</span>{(['HOLLA', 'TX', 'HOJJA'] as MatrixUnit[]).map((unit) => <b role="columnheader" key={unit} aria-label={matrixLabel[unit]}>{matrixCode[unit]}</b>)}</div>
         {([['current', 'Bulan ini'], ['previous', 'Bulan lalu']] as const).map(([period, label]) => <div role="row" key={period}><span role="rowheader">{label}<small>{periodLabels[period]}</small></span>{(['HOLLA', 'TX', 'HOJJA'] as MatrixUnit[]).map((unit) => <strong role="cell" data-label={matrixLabel[unit]} key={unit}>{formatMatrixValue(matrix[period][unit])}</strong>)}</div>)}
@@ -193,13 +192,9 @@ export default function ProjectReportTimeline({ transactions, projects, asOf, da
     </div>
 
     {selected && <aside className="project-timeline-detail" aria-label={`Detail Project ${selected.name}`}>
-      <header><div><p className="eyebrow">Project TERPILIH</p><h3>{selected.name}</h3><span>{selected.portfolio} · {selected.transaction_count ?? selectedTransactions.length} transaksi</span></div><button type="button" className="icon-button" aria-label="Tutup detail Project" onClick={() => setSelected(null)}><X size={17} /></button></header>
-      <div className="project-detail-dates"><span><small>Mulai</small><strong>{dateLabel(selected.started_on ?? selected.first_activity_on)}</strong></span><span><small>Selesai</small><strong>{selected.lifecycle_status === 'active' ? 'Masih aktif' : dateLabel(selected.completed_on ?? selected.last_activity_on)}</strong></span><span><small>Aktivitas terakhir</small><strong>{dateLabel(selected.last_activity_on)}</strong></span></div>
+      <header><div><p className="eyebrow">DETAIL PROJECT</p><h3>{selected.name}</h3><span>{selected.portfolio} · {selected.transaction_count ?? selectedTransactions.length} transaksi</span></div><button type="button" className="icon-button" aria-label="Tutup detail Project" onClick={() => setSelected(null)}><X size={17} /></button></header>
+      <div className="project-detail-dates"><span><small>Mulai</small><strong>{dateLabel(selected.started_on ?? selected.first_activity_on)}</strong></span><span><small>Selesai</small><strong>{selected.lifecycle_status === 'active' ? 'Masih aktif' : dateLabel(selected.completed_on ?? selected.last_activity_on)}</strong></span><span><small>Transaksi terakhir</small><strong>{dateLabel(selected.last_activity_on)}</strong></span></div>
       <div className="project-detail-money"><span><ArrowDownRight size={17} /><small>Masuk</small><strong className="positive">{IDR.format(incoming)}</strong></span><span><ArrowUpRight size={17} /><small>Keluar</small><strong className="negative">{IDR.format(outgoing)}</strong></span><span><small>Bersih</small><strong>{IDR.format(incoming - outgoing)}</strong></span></div>
     </aside>}
-
-    {readOnlyNotice && <div className="readonly-modal" role="dialog" aria-modal="true" aria-label="Informasi Project">
-      <div><button type="button" className="icon-button" aria-label="Tutup pemberitahuan" onClick={() => setReadOnlyNotice(false)}><X size={18} /></button><p className="eyebrow">Project</p><h3>Tambah Project belum tersedia di sini</h3><p>Gunakan menu Project untuk membuat dan mengelola Project.</p><button type="button" className="secondary-button" onClick={() => setReadOnlyNotice(false)}>Mengerti</button></div>
-    </div>}
   </section>
 }

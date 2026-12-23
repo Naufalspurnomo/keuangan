@@ -38,7 +38,7 @@ function normalizeExpenseClassification(value: unknown): ExpenseClassification {
   if (!item || typeof item.source_key !== 'string' || !['project_cost', 'non_cost'].includes(String(item.classification))
       || !Number.isSafeInteger(item.amount) || Number(item.amount) <= 0 || typeof item.date !== 'string' || typeof item.description !== 'string'
       || (item.category !== null && typeof item.category !== 'string')) {
-    throw new ProjectDocumentApiError('Klasifikasi transaksi tidak valid.', { code: 'invalid_expense_classification' })
+    throw new ProjectDocumentApiError('Jenis transaksi tidak terbaca.', { code: 'invalid_expense_classification' })
   }
   return { source_key: item.source_key, classification: item.classification as ExpenseClassification['classification'], amount: Number(item.amount), date: item.date, description: item.description, category: item.category as string | null }
 }
@@ -126,9 +126,9 @@ function normalizeIdealTargets(value: unknown): ProjectIdealTargets {
   return { project_id: item.project_id.toLowerCase(), targets, lock_version: Number(item.lock_version) }
 }
 
-export function paymentSummaryErrorMessage(error: unknown, fallback = 'Ringkasan pembayaran belum dapat dimuat.'): string {
+export function paymentSummaryErrorMessage(error: unknown, fallback = 'Ringkasan pembayaran belum bisa dimuat.'): string {
   return error instanceof ProjectDocumentApiError && error.code === 'project_payment_reconciliation_required'
-    ? 'Transaksi pemasukan dan kuitansi tidak cocok. Periksa transaksi serta kuitansi Project sebelum menggunakan ringkasan pembayaran.'
+    ? 'Pemasukan dan kuitansi belum cocok. Cek transaksi dan kuitansi Project ini.'
     : fallback
 }
 
@@ -157,7 +157,7 @@ function money(value: unknown, field: string, nullable = false): number | null {
 function sameOriginPath(endpoint: string) {
   const target = new URL(endpoint, window.location.origin)
   if (target.origin !== window.location.origin) {
-    throw new ProjectDocumentApiError('Endpoint harus same-origin.', { code: 'cross_origin_endpoint' })
+    throw new ProjectDocumentApiError('Alamat server tidak sesuai. Muat ulang halaman.', { code: 'cross_origin_endpoint' })
   }
   return target.pathname + target.search
 }
@@ -172,7 +172,7 @@ function generateIdempotencyKey() {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 function uuid(value: string) {
-  if (!UUID.test(value)) throw new ProjectDocumentApiError('ID PostgreSQL tidak valid.', { code: 'invalid_identifier' })
+  if (!UUID.test(value)) throw new ProjectDocumentApiError('Data ini tidak dikenali. Muat ulang halaman.', { code: 'invalid_identifier' })
   return value.toLocaleLowerCase('en-US')
 }
 
@@ -192,7 +192,7 @@ function capabilitySet(value: unknown): ProjectDocumentCapabilities {
 async function responseObject(response: Response, write = false) {
   const contentType = response.headers.get('content-type')?.toLocaleLowerCase('en-US') ?? ''
   if (!contentType.includes('application/json')) {
-    throw new ProjectDocumentApiError('Respons server bukan JSON.', {
+    throw new ProjectDocumentApiError('Jawaban server tidak terbaca. Coba lagi.', {
       code: 'invalid_response', status: response.status, uncertain: write && response.ok, retryable: write && response.ok,
     })
   }
@@ -202,7 +202,7 @@ async function responseObject(response: Response, write = false) {
     return body
   } catch (error) {
     if (error instanceof ProjectDocumentApiError) throw error
-    throw new ProjectDocumentApiError('Kontrak respons server tidak cocok.', {
+    throw new ProjectDocumentApiError('Jawaban server tidak terbaca. Coba lagi.', {
       code: 'invalid_response', status: response.status, uncertain: write && response.ok, retryable: write && response.ok,
     })
   }
@@ -218,7 +218,7 @@ function apiError(body: Record<string, unknown>, response: Response, write = fal
     typeof error?.message === 'string' && error.message
       ? error.message
       : uncertain
-        ? 'Hasil perubahan belum dapat dipastikan. Ulangi permintaan yang sama.'
+        ? 'Belum pasti tersimpan. Coba lagi.'
         : 'Permintaan ditolak server.',
     { code, status: response.status, stale, uncertain, retryable: uncertain, current: data?.current },
   )
@@ -226,7 +226,7 @@ function apiError(body: Record<string, unknown>, response: Response, write = fal
 
 function envelope(body: Record<string, unknown>, response: Response): Envelope {
   if (body.api_version !== 'dashboard.v1' || !record(body.data)) {
-    throw new ProjectDocumentApiError('Kontrak respons server tidak cocok.', { code: 'invalid_response', status: response.status })
+    throw new ProjectDocumentApiError('Jawaban server tidak terbaca. Coba lagi.', { code: 'invalid_response', status: response.status })
   }
   const meta = record(body.meta)
   return { data: record(body.data)!, capabilities: capabilitySet(meta?.capabilities) }
@@ -351,7 +351,7 @@ function normalizeReceiptOptions(value: unknown): ReceiptOptions {
       const source = record(candidate)
       const available = money(source?.available_amount, 'Saldo transaksi')
       money(source?.amount, 'Nilai transaksi')
-      if (!allocation.source_key) throw new ProjectDocumentApiError('Source transaksi tidak valid.', { code: 'invalid_receipt_options' })
+      if (!allocation.source_key) throw new ProjectDocumentApiError('Transaksi ini tidak dikenali.', { code: 'invalid_receipt_options' })
       return { ...allocation, transaction_id: allocation.source_key, available_amount: available, amount: available }
     }),
   }
@@ -501,7 +501,7 @@ export function createProjectDocumentApi(options: ApiOptions = {}) {
       })
     } catch (error) {
       if (error instanceof ProjectDocumentApiError) throw error
-      throw new ProjectDocumentApiError('Data belum dapat dimuat.', { code: 'read_unavailable', retryable: true })
+      throw new ProjectDocumentApiError('Data belum bisa dimuat.', { code: 'read_unavailable', retryable: true })
     }
     const body = await responseObject(response)
     if (!response.ok) throw apiError(body, response)
@@ -510,7 +510,7 @@ export function createProjectDocumentApi(options: ApiOptions = {}) {
 
   function command<T>(endpoint: string, payload: Record<string, unknown>, expectedVersion: number | undefined, capability: keyof ProjectDocumentCapabilities, parse: (data: Record<string, unknown>) => T): ProjectDocumentCommand<T> {
     const idempotencyKey = keyFactory()
-    if (!/^\S{16,128}$/.test(idempotencyKey)) throw new ProjectDocumentApiError('Idempotency key tidak valid.', { code: 'invalid_idempotency_key' })
+    if (!/^\S{16,128}$/.test(idempotencyKey)) throw new ProjectDocumentApiError('Permintaan tidak dikenali. Muat ulang halaman.', { code: 'invalid_idempotency_key' })
     const bodyPayload = Object.freeze({
       ...payload,
       idempotency_key: idempotencyKey,
@@ -522,10 +522,10 @@ export function createProjectDocumentApi(options: ApiOptions = {}) {
       payload: bodyPayload,
       async submit(session: ProjectDocumentSession) {
         if (!session.capabilities[capability]) {
-          throw new ProjectDocumentApiError(capability === 'projectWrites' ? 'Perubahan Project belum diaktifkan.' : 'Perubahan dokumen belum diaktifkan.', { code: 'writes_disabled' })
+          throw new ProjectDocumentApiError(capability === 'projectWrites' ? 'Project hanya bisa dilihat saat ini.' : 'Dokumen hanya bisa dilihat saat ini.', { code: 'writes_disabled' })
         }
         if (typeof session.csrfToken !== 'string' || session.csrfToken.length < 16) {
-          throw new ProjectDocumentApiError('Sesi perubahan tidak valid.', { code: 'invalid_write_session' })
+          throw new ProjectDocumentApiError('Sesi sudah habis. Muat ulang halaman.', { code: 'invalid_write_session' })
         }
         let response: Response
         try {
@@ -538,7 +538,7 @@ export function createProjectDocumentApi(options: ApiOptions = {}) {
             body: serialized,
           })
         } catch {
-          throw new ProjectDocumentApiError('Koneksi terputus setelah permintaan dikirim. Status perubahan belum pasti.', {
+          throw new ProjectDocumentApiError('Koneksi terputus, jadi belum pasti tersimpan.', {
             code: 'outcome_unknown', uncertain: true, retryable: true,
           })
         }
@@ -586,7 +586,7 @@ export function createProjectDocumentApi(options: ApiOptions = {}) {
       return command(projectsEndpoint, { action: 'delete', project_id: canonicalProjectId, confirmation }, undefined, 'projectWrites', (data) => {
         const result = record(data)
         if (!result || result.project_id !== canonicalProjectId || result.deleted !== true) {
-          throw new ProjectDocumentApiError('Konfirmasi penghapusan Project dari server tidak valid.', { code: 'invalid_project_delete' })
+          throw new ProjectDocumentApiError('Belum pasti terhapus. Muat ulang halaman.', { code: 'invalid_project_delete' })
         }
         return { projectId: canonicalProjectId, deleted: true as const }
       })
@@ -603,7 +603,7 @@ export function createProjectDocumentApi(options: ApiOptions = {}) {
     async getIdealTargets(projectId: string): Promise<ProjectIdealTargets> {
       const expected = uuid(projectId)
       const result = normalizeIdealTargets((await read(query(documentsEndpoint, { action: 'ideal_targets', project_id: expected }))).data)
-      if (result.project_id !== expected) throw new ProjectDocumentApiError('Target simulasi berasal dari Project lain.', { code: 'invalid_ideal_targets' })
+      if (result.project_id !== expected) throw new ProjectDocumentApiError('Target simulasi ini milik Project lain.', { code: 'invalid_ideal_targets' })
       return result
     },
     saveIdealTargets(projectId: string, targets: IdealTargets, expectedVersion: number) {
@@ -611,13 +611,13 @@ export function createProjectDocumentApi(options: ApiOptions = {}) {
       normalizeIdealTargets({ project_id: expected, targets, lock_version: expectedVersion })
       return command(documentsEndpoint, { action: 'save_ideal_targets', project_id: expected, targets }, expectedVersion, 'documentWrites', (data) => {
         const result = normalizeIdealTargets(data)
-        if (result.project_id !== expected) throw new ProjectDocumentApiError('Target simulasi berasal dari Project lain.', { code: 'invalid_ideal_targets' })
+        if (result.project_id !== expected) throw new ProjectDocumentApiError('Target simulasi ini milik Project lain.', { code: 'invalid_ideal_targets' })
         return result
       })
     },
     async listExpenseClassifications(projectId: string): Promise<ExpenseClassification[]> {
       const result = await read(query(documentsEndpoint, { action: 'expense_classifications', project_id: uuid(projectId) }))
-      if (!Array.isArray(result.data.items)) throw new ProjectDocumentApiError('Klasifikasi transaksi belum dapat dimuat.', { code: 'invalid_expense_classifications' })
+      if (!Array.isArray(result.data.items)) throw new ProjectDocumentApiError('Jenis transaksi belum bisa dimuat.', { code: 'invalid_expense_classifications' })
       return result.data.items.map(normalizeExpenseClassification)
     },
     classifyExpense(projectId: string, sourceKey: string, classification: ExpenseClassification['classification'], expectedSource: { amount: number; date: string; description: string; category: string | null }) {
@@ -633,7 +633,7 @@ export function createProjectDocumentApi(options: ApiOptions = {}) {
     },
     createDocument(document: ProjectDocumentDraft) {
       uuid(document.project_id)
-      if (document.type === 'sales_order') throw new ProjectDocumentApiError('Sales Order dibuat otomatis bersama Project.', { code: 'unsupported_document_create' })
+      if (document.type === 'sales_order') throw new ProjectDocumentApiError('Sales Order sudah dibuat otomatis bersama Project.', { code: 'unsupported_document_create' })
       if (document.type === 'receipt') {
         return command(documentsEndpoint, {
           action: 'create_receipt', project_id: document.project_id, invoice_id: document.applies_to_invoice_id,
@@ -669,14 +669,14 @@ export function createProjectDocumentApi(options: ApiOptions = {}) {
         })
       } catch (error) {
         if (error instanceof ProjectDocumentApiError) throw error
-        throw new ProjectDocumentApiError('PDF belum dapat diunduh.', { code: 'download_unavailable', retryable: true })
+        throw new ProjectDocumentApiError('PDF belum bisa diunduh.', { code: 'download_unavailable', retryable: true })
       }
       if (!response.ok) {
         if (response.headers.get('content-type')?.includes('application/json')) throw apiError(await responseObject(response), response)
-        throw new ProjectDocumentApiError('PDF belum dapat diunduh.', { code: 'download_failed', status: response.status })
+        throw new ProjectDocumentApiError('PDF belum bisa diunduh.', { code: 'download_failed', status: response.status })
       }
       if (!response.headers.get('content-type')?.toLocaleLowerCase('en-US').includes('application/pdf')) {
-        throw new ProjectDocumentApiError('Respons unduhan bukan PDF.', { code: 'invalid_pdf' })
+        throw new ProjectDocumentApiError('File PDF tidak terbaca. Coba lagi.', { code: 'invalid_pdf' })
       }
       return response.blob()
     },

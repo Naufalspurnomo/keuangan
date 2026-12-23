@@ -46,7 +46,7 @@ const PENDING_WRITE_TTL_MS = 24 * 60 * 60 * 1000
 
 export const PENDING_WRITE_SCOPES = [
   { scope: 'transaction-create', label: 'Pencatatan transaksi' },
-  { scope: 'transaction-mutation', label: 'Koreksi/pembalikan transaksi' },
+  { scope: 'transaction-mutation', label: 'Perubahan transaksi' },
   { scope: 'debt', label: 'Pencatatan hutang' },
 ] as const
 
@@ -101,7 +101,7 @@ export function generateIdempotencyKey(): string {
     crypto.getRandomValues(bytes)
     return [...bytes].map((value) => value.toString(16).padStart(2, '0')).join('')
   }
-  throw new PendingWriteError('Tidak dapat membuat kunci idempotensi yang aman di peramban ini.')
+  throw new PendingWriteError('Browser ini belum mendukung penyimpanan data. Pakai Chrome atau Edge terbaru.')
 }
 
 /** Deterministic signature so the same form data yields the same string across reloads. */
@@ -184,7 +184,7 @@ export class PendingWriteGuard {
     let record = this.peek()
     if (record && record.signature !== signature) {
       throw new PendingWriteError(
-        'Pencatatan sebelumnya belum pasti hasilnya. Coba lagi dengan isian yang sama, atau periksa riwayat lalu tandai sudah diperiksa sebelum membuat perubahan lain.',
+        'Catatan sebelumnya belum pasti tersimpan. Simpan lagi tanpa mengubah isian, atau cek riwayatnya lalu klik Sudah saya cek.',
       )
     }
     if (!record) {

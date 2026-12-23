@@ -21,8 +21,8 @@ it('warns once on failure and confirms recovery', () => {
   const failed: SheetsSync = { status: 'failed', last_synced_at: null }
   const { rerender } = render(view({ status: 'synced', last_synced_at: null }))
   rerender(view(failed)); rerender(view({ ...failed }))
-  expect(screen.getAllByText(/Sinkronisasi Spreadsheets gagal/)).toHaveLength(1)
+  expect(screen.getAllByText(/Spreadsheets gagal sinkron\./)).toHaveLength(1)
   rerender(view({ status: 'pending', last_synced_at: null }))
   rerender(view({ status: 'synced', last_synced_at: null }))
-  expect(screen.getByText('Spreadsheets kembali tersinkron.')).toBeInTheDocument()
+  expect(screen.getByText('Spreadsheets sudah sinkron lagi.')).toBeInTheDocument()
 })

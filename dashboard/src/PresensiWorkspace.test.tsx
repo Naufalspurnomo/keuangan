@@ -64,7 +64,7 @@ describe('global presensi workspace', () => {
     await screen.findByRole('option', { name: 'Rani' })
     fireEvent.change(employee, { target: { value: 'rani' } })
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('employee_id=rani'))).toBe(true))
-    const project = screen.getByLabelText('Filter tujuan spesifik')
+    const project = screen.getByLabelText('Pilih Project atau Kantor')
     fireEvent.change(project, { target: { value: 'project-a' } })
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('destination_id=project-a'))).toBe(true))
   })
@@ -81,8 +81,8 @@ describe('global presensi workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Perbarui presensi' }))
     expect(await screen.findByText('Anton')).toBeTruthy()
     expect(screen.queryByText('Rani')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Perlu diperiksa' }))
-    expect(screen.getByText(/Tidak ada sesi yang cocok/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Perhatian' }))
+    expect(screen.getByText(/Tidak ada presensi yang cocok/)).toBeTruthy()
   })
 
   it('loads both office and project records, then scopes the feed to Kantor', async () => {
@@ -117,7 +117,7 @@ describe('global presensi workspace', () => {
 
     expect(await screen.findByRole('alert')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Coba lagi' }))
-    expect(await screen.findByText('Belum ada presensi untuk filter ini.')).toBeTruthy()
+    expect(await screen.findByText('Belum ada presensi.')).toBeTruthy()
     expect(screen.getByText('Data presensi terbaru')).toBeTruthy()
   })
 
@@ -159,16 +159,16 @@ describe('global presensi workspace', () => {
     })
     render(<NotificationProvider><PresensiWorkspace csrfToken="csrf-token-123456789" /></NotificationProvider>)
     expect(await screen.findByText('Anton')).toBeTruthy()
-    fireEvent.click(screen.getAllByRole('button', { name: 'Hapus sesi' })[0])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Hapus presensi' })[0])
 
-    const dialog = screen.getByRole('alertdialog', { name: 'Hapus sesi presensi?' })
+    const dialog = screen.getByRole('alertdialog', { name: 'Hapus presensi ini?' })
     expect(within(dialog).getByText('Anton')).toBeTruthy()
     expect(within(dialog).getByText(new Intl.DateTimeFormat('id-ID', {
       weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta',
     }).format(new Date(evidence.occurred_at)))).toBeTruthy()
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('presensi-delete.php'))).toBe(false)
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Hapus sesi' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Hapus presensi' }))
     expect(fetchMock).toHaveBeenCalledWith('/admin/api/presensi-delete.php', expect.objectContaining({
       method: 'POST', credentials: 'same-origin', cache: 'no-store',
       headers: expect.objectContaining({ 'X-CSRF-Token': 'csrf-token-123456789', 'Content-Type': 'application/json' }),
@@ -178,15 +178,15 @@ describe('global presensi workspace', () => {
 
     deleteResponse.resolve({ ok: true, json: async () => ({ pair_id: 'prs-office' }) } as Response)
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
-    expect(await screen.findByText('Sesi presensi Anton dihapus.')).toBeTruthy()
+    expect(await screen.findByText('Presensi Anton dihapus.')).toBeTruthy()
   })
 
   it('cancels attendance deletion safely with focus on Batal', async () => {
     render(<NotificationProvider><PresensiWorkspace csrfToken="csrf-token-123456789" /></NotificationProvider>)
     expect(await screen.findByText('Anton')).toBeTruthy()
-    fireEvent.click(screen.getAllByRole('button', { name: 'Hapus sesi' })[0])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Hapus presensi' })[0])
 
-    const dialog = screen.getByRole('alertdialog', { name: 'Hapus sesi presensi?' })
+    const dialog = screen.getByRole('alertdialog', { name: 'Hapus presensi ini?' })
     const cancel = within(dialog).getByRole('button', { name: 'Batal' })
     await waitFor(() => expect(cancel).toHaveFocus())
     fireEvent.click(cancel)
@@ -212,12 +212,12 @@ describe('global presensi workspace', () => {
     render(<NotificationProvider><PresensiWorkspace csrfToken="csrf-token-123456789" /></NotificationProvider>)
     expect(await screen.findByText('Anton')).toBeTruthy()
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Hapus sesi' })[0])
-    const dialog = screen.getByRole('alertdialog', { name: 'Hapus sesi presensi?' })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Hapus sesi' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Hapus presensi' })[0])
+    const dialog = screen.getByRole('alertdialog', { name: 'Hapus presensi ini?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Hapus presensi' }))
 
     expect(await screen.findByText('Sesi presensi sedang dipakai.', { selector: '.app-notification p' })).toBeTruthy()
-    expect(screen.getByRole('alertdialog', { name: 'Hapus sesi presensi?' })).toBeTruthy()
+    expect(screen.getByRole('alertdialog', { name: 'Hapus presensi ini?' })).toBeTruthy()
   })
 
   it('does not toast automatic load success', async () => {

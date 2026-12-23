@@ -21,9 +21,9 @@ describe('ProjectRecordForm', () => {
     expect(screen.getByLabelText('Kerjasama dengan:')).toHaveValue('Pak Adit')
     expect(screen.getByLabelText('Kerjasama dengan:')).not.toBeRequired()
     expect(screen.getByRole('combobox', { name: /Nama klien/ })).toBeRequired()
-    expect(screen.queryByText('Cari klien lama atau masukkan nama baru.')).toBeNull()
-    expect(screen.queryByText('Dompet sumber seluruh transaksi Project ini.')).toBeNull()
-    expect(screen.queryByText('Hanya unit usaha yang berada di dompet terpilih.')).toBeNull()
+    expect(screen.queryByText('Pilih klien lama atau ketik nama baru.')).toBeNull()
+    expect(screen.queryByText('Semua transaksi Project ini masuk ke dompet ini.')).toBeNull()
+    expect(screen.queryByText('Sesuai dompet yang dipilih.')).toBeNull()
     fireEvent.change(screen.getByRole('combobox', { name: /Nama klien/ }), { target: { value: 'Klien baru' } })
     fireEvent.change(screen.getByLabelText('Kerjasama dengan:'), { target: { value: ' Ibu Maya ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Simpan Project' }))
@@ -34,11 +34,11 @@ describe('ProjectRecordForm', () => {
     render(<ProjectRecordForm onSave={onSave} onClose={vi.fn()} />)
 
     expect(screen.queryByLabelText('Profil penerbit')).toBeNull()
-    expect(screen.getByLabelText('Dompet pencatatan')).toHaveValue('CV HB(101)')
+    expect(screen.getByLabelText('Dompet', { selector: 'select' })).toHaveValue('CV HB(101)')
     expect(screen.getByLabelText('Unit usaha')).toHaveValue('HOLLA')
     expect(screen.queryByLabelText('Status Project')).toBeNull()
-    expect(screen.getByText('Dompet sumber seluruh transaksi Project ini.')).toBeTruthy()
-    expect(screen.getByText('Hanya unit usaha yang berada di dompet terpilih.')).toBeTruthy()
+    expect(screen.getByText('Semua transaksi Project ini masuk ke dompet ini.')).toBeTruthy()
+    expect(screen.getByText('Sesuai dompet yang dipilih.')).toBeTruthy()
 
     fireEvent.change(screen.getByLabelText('Nama Project'), { target: { value: 'Project produksi' } })
     fireEvent.change(screen.getByRole('combobox', { name: /Nama klien/ }), { target: { value: 'Klien produksi' } })
@@ -67,7 +67,7 @@ describe('ProjectRecordForm', () => {
     expect(clientInput).toHaveValue('Ibu Naufal')
     expect(screen.queryByLabelText('Perusahaan klien')).toBeNull()
     expect(screen.getByLabelText('Kontak klien')).toHaveValue('0812000000')
-    expect(screen.getByLabelText('Dompet pencatatan')).toHaveValue('CV HB(101)')
+    expect(screen.getByLabelText('Dompet', { selector: 'select' })).toHaveValue('CV HB(101)')
   })
 
   it('submits the project referral on the backend form', async () => {
@@ -82,7 +82,7 @@ describe('ProjectRecordForm', () => {
 
   it('keeps unit choices constrained to the selected wallet', () => {
     render(<ProjectRecordForm onSave={vi.fn()} onClose={vi.fn()} />)
-    fireEvent.change(screen.getByLabelText('Dompet pencatatan'), { target: { value: 'TX SBY(216)' } })
+    fireEvent.change(screen.getByLabelText('Dompet', { selector: 'select' }), { target: { value: 'TX SBY(216)' } })
     expect(screen.getByLabelText('Unit usaha')).toHaveValue('TEXTURIN-Surabaya')
     expect(screen.getByRole('option', { name: 'TEXTURIN-Surabaya' })).toBeTruthy()
     expect(screen.queryByRole('option', { name: 'HOLLA' })).toBeNull()
@@ -93,7 +93,7 @@ describe('ProjectRecordForm', () => {
 
   it('binds Texturin Bali to its own payment profile', () => {
     render(<ProjectRecordForm onSave={vi.fn()} onClose={vi.fn()} />)
-    fireEvent.change(screen.getByLabelText('Dompet pencatatan'), { target: { value: 'TX BALI(087)' } })
+    fireEvent.change(screen.getByLabelText('Dompet', { selector: 'select' }), { target: { value: 'TX BALI(087)' } })
     expect(screen.getByLabelText('Unit usaha')).toHaveValue('TEXTURIN-Bali')
     expect(screen.queryByLabelText('Profil penerbit')).toBeNull()
   })
@@ -134,7 +134,7 @@ describe('ProjectRecordForm', () => {
     fireEvent.click(opener)
 
     const dialog = screen.getByRole('dialog', { name: 'Buat Project' })
-    const close = screen.getByRole('button', { name: 'Tutup formulir Project' })
+    const close = screen.getByRole('button', { name: 'Tutup form Project' })
     const save = screen.getByRole('button', { name: 'Simpan Project' })
     save.focus()
     fireEvent.keyDown(dialog, { key: 'Tab' })

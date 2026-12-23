@@ -50,7 +50,7 @@ describe('ProjectDetailWorkspace', () => {
     const onDelete = vi.fn()
     const { rerender } = render(<ProjectDetailWorkspace project={project} tab="documents" onRouteChange={vi.fn()} onBack={vi.fn()} transactions={null} presensi={null} documents={null} capabilities={{ projectWrites: false, documentWrites: false, transactionCorrections: false, transactionReversals: false, hardDelete: false }} onEdit={onEdit} onStatusChange={onStatusChange} onDelete={onDelete} />)
     expect(screen.queryByRole('button', { name: 'Ubah Project' })).toBeNull()
-    expect(screen.getByText('Perubahan Project belum diaktifkan.')).toBeTruthy()
+    expect(screen.getByText('Project hanya bisa dilihat saat ini.')).toBeTruthy()
 
     rerender(<ProjectDetailWorkspace project={project} tab="documents" onRouteChange={vi.fn()} onBack={vi.fn()} transactions={null} presensi={null} documents={null} capabilities={{ projectWrites: true, documentWrites: true, transactionCorrections: false, transactionReversals: false, hardDelete: true }} onEdit={onEdit} onStatusChange={onStatusChange} onDelete={onDelete} />)
     fireEvent.click(screen.getByRole('button', { name: 'Ubah Project' }))
@@ -61,7 +61,7 @@ describe('ProjectDetailWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Batalkan Project' }))
     fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Batalkan Project?' })).getByRole('button', { name: 'Batalkan Project' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
-    fireEvent.click(screen.getByRole('button', { name: 'Hapus Project permanen' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Hapus Project selamanya' }))
     expect(onEdit).toHaveBeenCalledWith(project)
     expect(onStatusChange).toHaveBeenCalledWith('cancelled')
     expect(onDelete).toHaveBeenCalled()

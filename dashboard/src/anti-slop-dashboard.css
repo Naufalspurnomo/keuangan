@@ -326,7 +326,6 @@ html[data-theme='dark'] .demo-workspace-banner button { color: #8a5500; }
 .application-state-error p { color: var(--text-secondary); }
 .form-error, .document-state-alert, .live-data-warning { border-radius: var(--radius-sm); border: 1px solid currentColor; line-height: 1.55; }
 
-.modal-backdrop, .dialog-backdrop { background: rgba(8, 30, 38, .68); backdrop-filter: none; }
 .modal, .dialog, [role='dialog'] > div, .project-form, .transaction-form, .debt-form { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-soft); }
 .modal input, .modal select, .modal textarea, .dialog input, .dialog select, .dialog textarea,
 [role='dialog'] input, [role='dialog'] select, [role='dialog'] textarea { min-height: var(--control-height); border-color: var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }

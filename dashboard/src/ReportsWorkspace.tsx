@@ -73,7 +73,7 @@ export async function exportReportPdf(dataset: CanonicalReportDataset) {
     `Dibuat: ${dateTimeLabel(dataset.generatedAt)}`,
     `Data sampai: ${dataset.dataThrough ? dateTimeLabel(dataset.dataThrough) : 'belum ada transaksi'}`,
     `Sumber: ${dataset.source}`,
-    `Jumlah record: ${dataset.rows.length}`,
+    `Jumlah data: ${dataset.rows.length}`,
     `Dataset SHA-256: ${datasetHash}`,
     `Filter: ${dataset.scope.join(' · ')}`,
   ]
@@ -108,7 +108,7 @@ function Filters({ filters, setFilters, workspace }: { filters: ReportFilters; s
   const options = availableReportOptions(workspace)
   const set = <K extends keyof ReportFilters>(key: K, value: ReportFilters[K]) => setFilters({ ...filters, [key]: value })
   return <section className="report-filter-panel">
-    <header><SlidersHorizontal size={18} /><div><h3>Cakupan laporan</h3><p>Atur periode dan Project yang ingin diperiksa.</p></div><button type="button" className="text-button" onClick={() => setFilters(defaultReportFilters(workspace))} {...actionProps('reports.filters-reset')}>Reset</button></header>
+    <header><SlidersHorizontal size={18} /><div><h3>Isi laporan</h3><p>Pilih periode dan Project.</p></div><button type="button" className="text-button" onClick={() => setFilters(defaultReportFilters(workspace))} {...actionProps('reports.filters-reset')}>Reset</button></header>
     <div className="report-filter-grid report-primary-filters">
       <label><span>Dari tanggal</span><input type="date" value={filters.dateFrom} onChange={(event) => set('dateFrom', event.target.value)} /></label>
       <label><span>Sampai tanggal</span><input type="date" min={filters.dateFrom} value={filters.dateTo} onChange={(event) => set('dateTo', event.target.value)} /></label>
@@ -116,7 +116,7 @@ function Filters({ filters, setFilters, workspace }: { filters: ReportFilters; s
       <label><span>Project</span><select value={filters.projectId} onChange={(event) => set('projectId', event.target.value)}><option value="all">Semua Project</option>{options.projects.map((item) => <option value={item.id} key={item.id}>{item.name} · {item.company}</option>)}</select></label>
     </div>
     <details className="report-extra-filters"><summary>Filter tambahan</summary><div className="report-filter-grid">
-      <label><span>Lingkup</span><select value={filters.scope} onChange={(event) => set('scope', event.target.value as 'all' | TransactionScope)}><option value="all">Semua aktivitas</option><option value="project">Project</option><option value="office">Operasional kantor</option></select></label>
+      <label><span>Aktivitas</span><select value={filters.scope} onChange={(event) => set('scope', event.target.value as 'all' | TransactionScope)}><option value="all">Semua aktivitas</option><option value="project">Project</option><option value="office">Operasional kantor</option></select></label>
       <label><span>Dompet</span><select value={filters.wallet} onChange={(event) => set('wallet', event.target.value as 'all' | WalletId)}><option value="all">Semua dompet</option>{options.wallets.map((item) => <option key={item}>{item}</option>)}</select></label>
       <label><span>Jenis transaksi</span><select value={filters.direction} onChange={(event) => set('direction', event.target.value as 'all' | TransactionDirection)}><option value="all">Pemasukan & pengeluaran</option><option value="income">Pemasukan</option><option value="expense">Pengeluaran</option></select></label>
       <label><span>Status Project</span><select value={filters.projectStatus} onChange={(event) => set('projectStatus', event.target.value as 'all' | ProjectStatus)}><option value="all">Semua status</option>{PROJECT_STATUSES.map((item) => <option key={item} value={item}>{projectStatusLabel(item)}</option>)}</select></label>
@@ -147,8 +147,8 @@ export default function ReportsWorkspace({ workspace }: { workspace: FinanceWork
     if (exportLock.current || !canExport) return
     exportLock.current = true
     setError('')
-    try { exportReportCsv(dataset); notify('CSV berhasil disiapkan.', 'success') }
-    catch { setError('CSV belum dapat dibuat. Coba lagi.'); notify('CSV belum dapat dibuat. Coba lagi.', 'error') }
+    try { exportReportCsv(dataset); notify('CSV diunduh.', 'success') }
+    catch { setError('CSV belum bisa dibuat. Coba lagi.'); notify('CSV belum bisa dibuat. Coba lagi.', 'error') }
     finally { exportLock.current = false }
   }
   const exportPdf = async () => {
@@ -159,9 +159,9 @@ export default function ReportsWorkspace({ workspace }: { workspace: FinanceWork
     setError('')
     try {
       await exportReportPdf(dataset)
-      if (version === scopeVersion.current) notify('PDF berhasil disiapkan.', 'success')
+      if (version === scopeVersion.current) notify('PDF diunduh.', 'success')
     } catch {
-      if (version === scopeVersion.current) { setError('PDF belum dapat dibuat. Coba lagi.'); notify('PDF belum dapat dibuat. Coba lagi.', 'error') }
+      if (version === scopeVersion.current) { setError('PDF belum bisa dibuat. Coba lagi.'); notify('PDF belum bisa dibuat. Coba lagi.', 'error') }
     } finally {
       exportLock.current = false
       setExporting(false)
@@ -169,16 +169,16 @@ export default function ReportsWorkspace({ workspace }: { workspace: FinanceWork
   }
   const canExport = !invalidRange && dataset.rows.length > 0
   return <section className="finance-page-stack report-workspace">
-    <header className="command-head"><div><h1>Laporan</h1><p>Pilih jenis, periode, dan cakupan. Periksa hasilnya sebelum ekspor.</p></div></header>
+    <header className="command-head"><div><h1>Laporan</h1><p>Pilih jenis dan periode, cek hasilnya, lalu unduh.</p></div></header>
     <label className="field"><span>Jenis laporan</span><select aria-label="Jenis laporan" value={reportType} onChange={(event) => setReportType(event.target.value as CanonicalReportType)}>{CANONICAL_REPORT_TYPES.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}</select></label>
     <Filters filters={filters} setFilters={setFilters} workspace={workspace} />
     {error && <p className="form-error" role="alert">{error}</p>}
     <section className="report-preview" aria-label="Pratinjau laporan">
-      <header><div><span><Eye size={16} /> PRATINJAU LAPORAN</span><h2>{dataset.title}</h2><p>{dataset.rows.length} record · Data sampai {dataset.dataThrough ? dateTimeLabel(dataset.dataThrough) : 'belum ada transaksi'}</p></div><div className="report-export-actions"><button className="secondary-button" disabled={!canExport || exporting} onClick={exportCsv} {...actionProps('reports.export-csv')}><Download size={16} /> Ekspor CSV</button><button className="primary-button" disabled={!canExport || exporting} onClick={exportPdf} {...actionProps('reports.export-pdf')}><Download size={17} /> {exporting ? 'Membuat PDF…' : 'Ekspor PDF'}</button></div></header>
+      <header><div><span><Eye size={16} /> PRATINJAU LAPORAN</span><h2>{dataset.title}</h2><p>{dataset.rows.length} data · Sampai {dataset.dataThrough ? dateTimeLabel(dataset.dataThrough) : 'belum ada transaksi'}</p></div><div className="report-export-actions"><button className="secondary-button" disabled={!canExport || exporting} onClick={exportCsv} {...actionProps('reports.export-csv')}><Download size={16} /> Ekspor CSV</button><button className="primary-button" disabled={!canExport || exporting} onClick={exportPdf} {...actionProps('reports.export-pdf')}><Download size={17} /> {exporting ? 'Membuat PDF…' : 'Ekspor PDF'}</button></div></header>
       <div className="preview-scope" aria-label="Filter aktif">{dataset.scope.map((item) => <span key={item}>{item}</span>)}</div>
       <div className="preview-metrics">{dataset.totals.map(([label, value]) => <article key={label}><small>{label}</small><strong>{value}</strong></article>)}</div>
-      <details className="report-provenance"><summary>Detail dataset</summary><p>{dataset.source}</p><p>Dibuat {dateTimeLabel(dataset.generatedAt)} · SHA-256: {datasetHash || 'menghitung…'}</p></details>
-      {invalidRange ? <div className="empty-report"><FileText size={26} /><strong>Rentang tanggal tidak valid.</strong><span>Tanggal mulai harus sama dengan atau sebelum tanggal akhir.</span></div> : dataset.rows.length ? <><p className="report-table-hint">Geser tabel untuk melihat kolom lainnya <span aria-hidden="true">→</span></p><div className="workspace-table-wrap" role="region" aria-label="Tabel pratinjau laporan" tabIndex={0}><table className="workspace-table preview-table"><thead><tr>{dataset.headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{dataset.rows.map((row, index) => <tr key={`${reportType}-${index}`}>{row.map((cell, cellIndex) => <td key={`${cellIndex}-${cell}`}>{cell}</td>)}</tr>)}</tbody></table></div></> : <div className="empty-report"><FileText size={26} /><strong>Tidak ada data pada filter ini.</strong><span>Ubah filter atau tambahkan data untuk cakupan tersebut.</span></div>}
+      <details className="report-provenance"><summary>Info data</summary><p>{dataset.source}</p><p>Dibuat {dateTimeLabel(dataset.generatedAt)} · SHA-256: {datasetHash || 'menghitung…'}</p></details>
+      {invalidRange ? <div className="empty-report"><FileText size={26} /><strong>Tanggalnya terbalik.</strong><span>Tanggal mulai tidak boleh lewat dari tanggal akhir.</span></div> : dataset.rows.length ? <><p className="report-table-hint">Geser tabel untuk melihat kolom lain <span aria-hidden="true">→</span></p><div className="workspace-table-wrap" role="region" aria-label="Tabel pratinjau laporan" tabIndex={0}><table className="workspace-table preview-table"><thead><tr>{dataset.headers.map((header) => <th key={header}>{header}</th>)}</tr></thead><tbody>{dataset.rows.map((row, index) => <tr key={`${reportType}-${index}`}>{row.map((cell, cellIndex) => <td key={`${cellIndex}-${cell}`}>{cell}</td>)}</tr>)}</tbody></table></div></> : <div className="empty-report"><FileText size={26} /><strong>Tidak ada data yang cocok.</strong><span>Coba ganti periode atau filternya.</span></div>}
     </section>
   </section>
 }

@@ -78,9 +78,9 @@ function NotificationItem({ item, dismiss }: { item: Notification; dismiss: (id:
       : item.kind === 'warning' ? AlertTriangle
         : Info
   const urgent = item.kind === 'error' || item.kind === 'warning'
-  const label = item.kind === 'success' ? 'Perubahan dikonfirmasi'
-    : item.kind === 'error' ? 'Perlu ditangani'
-      : item.kind === 'warning' ? 'Perlu diperiksa'
+  const label = item.kind === 'success' ? 'Berhasil'
+    : item.kind === 'error' ? 'Gagal'
+      : item.kind === 'warning' ? 'Perhatian'
         : 'Pembaruan'
 
   return <div

@@ -1,4 +1,4 @@
-import { RefreshCw, Search } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { localAttendance, type LocalDestination } from './localAttendance'
@@ -9,6 +9,7 @@ import { sessionTouchesDay, summarizeProjectSessions } from './presensiSummary'
 import PresensiExportActions from './PresensiExportActions'
 import DeleteConfirmationDialog from './DeleteConfirmationDialog'
 import { useNotification } from './Notifications'
+import RefreshButton from './RefreshButton'
 
 interface PresensiFeed {
   version: string
@@ -138,7 +139,7 @@ function AttendanceFeed({ localProjects, historyTarget, csrfToken = '' }: { loca
       const response = await fetch(`/admin/api/presensi-all.php?${params.toString()}`, {
         credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
       })
-      if (!response.ok) throw new Error(`Presensi unavailable (${response.status})`)
+      if (!response.ok) throw new Error(`Presensi belum bisa dibuka (${response.status})`)
       const payload = await response.json() as PresensiFeed
       if (payload.version !== 'presensi.admin.feed.v1'
         || !Array.isArray(payload.records)
@@ -147,7 +148,7 @@ function AttendanceFeed({ localProjects, historyTarget, csrfToken = '' }: { loca
         || !Number.isFinite(payload.summary.active)
         || !Number.isFinite(payload.summary.completed)
         || !(payload.pagination.next_offset === null || Number.isInteger(payload.pagination.next_offset))) {
-        throw new Error('Invalid presensi response')
+        throw new Error('Data presensi tidak terbaca. Coba lagi.')
       }
       setRecords((current) => append ? [...current, ...payload.records] : payload.records)
       setSummary(payload.summary)
@@ -172,11 +173,11 @@ function AttendanceFeed({ localProjects, historyTarget, csrfToken = '' }: { loca
         body: JSON.stringify({ pair_id: record.id }),
       })
       const payload = await response.json() as { pair_id?: string; error?: { message?: string } }
-      if (!response.ok || payload.pair_id !== record.id) throw new Error(payload.error?.message || 'Sesi belum dapat dihapus.')
-      notify(`Sesi presensi ${record.employee_name} dihapus.`, 'success')
+      if (!response.ok || payload.pair_id !== record.id) throw new Error(payload.error?.message || 'Presensi belum terhapus. Coba lagi.')
+      notify(`Presensi ${record.employee_name} dihapus.`, 'success')
       await loadRecords()
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : 'Sesi belum dapat dihapus.'
+      const message = reason instanceof Error ? reason.message : 'Presensi belum terhapus. Coba lagi.'
       notify(message, 'error')
       throw reason instanceof Error ? reason : new Error(message)
     } finally { setDeleteBusy('') }
@@ -232,10 +233,10 @@ function AttendanceFeed({ localProjects, historyTarget, csrfToken = '' }: { loca
       if (period === 'range' && fromDate) params.set('from', fromDate)
       if (period === 'range' && toDate) params.set('to', toDate)
       const response = await fetch(`/admin/api/presensi-all.php?${params}`, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(60_000) })
-      if (!response.ok) throw new Error('Data ekspor belum dapat diambil. Coba lagi.')
+      if (!response.ok) throw new Error('Data untuk diunduh belum bisa diambil. Coba lagi.')
       const payload = await response.json() as PresensiFeed
       if (payload.version !== 'presensi.admin.feed.v1' || !Array.isArray(payload.records) || payload.pagination.next_offset !== null
-        || payload.records.length !== payload.summary.total) throw new Error('Data ekspor tidak lengkap. Coba lagi.')
+        || payload.records.length !== payload.summary.total) throw new Error('Data untuk diunduh belum lengkap. Coba lagi.')
       all = payload.records
     }
     return all.filter(row => view === 'all' || row.status === view)
@@ -244,11 +245,11 @@ function AttendanceFeed({ localProjects, historyTarget, csrfToken = '' }: { loca
   return <section ref={panel} className="project-presensi-panel global-presensi-workspace" aria-label="Presensi seluruh pegawai" aria-busy={loading || loadingMore}>
     <div className="presensi-panel-actions">
       <span role="status" aria-live="polite">{loading ? 'Memuat data…' : loadingMore ? 'Memuat data berikutnya…' : error ? 'Pembaruan gagal' : localProjects ? 'Data contoh lokal' : 'Data presensi terbaru'}</span>
-      <button type="button" className="secondary-button" onClick={retry} disabled={loading || loadingMore}><RefreshCw size={15} /> Perbarui presensi</button>
+      <RefreshButton label="Perbarui presensi" loading={loading || loadingMore} onClick={retry} />
     </div>
     {error && <div className="project-detail-empty presensi-error" role="alert">
-      <strong>Data presensi belum dapat dimuat.</strong>
-      <span>Periksa koneksi dan akses admin, lalu coba lagi.</span>
+      <strong>Presensi belum bisa dimuat.</strong>
+      <span>Cek internet, lalu coba lagi.</span>
       <button type="button" className="secondary-button" onClick={retry} disabled={loading}>Coba lagi</button>
     </div>}
     {!loading && !error && <section className="attendance-totals" aria-label="Ringkasan presensi">
@@ -256,16 +257,16 @@ function AttendanceFeed({ localProjects, historyTarget, csrfToken = '' }: { loca
       <article><small>Sedang bekerja</small><strong className="positive">{summary.active}</strong></article>
       <article><small>Selesai</small><strong>{summary.completed}</strong></article>
       {typeof summary.people === 'number' && <article><small>Karyawan</small><strong>{summary.people}</strong></article>}
-      {typeof summary.completed_minutes === 'number' && <article><small>Durasi sesi selesai</small><strong>{Math.floor(summary.completed_minutes / 60)} jam {summary.completed_minutes % 60} menit</strong></article>}
+      {typeof summary.completed_minutes === 'number' && <article><small>Total jam kerja</small><strong>{Math.floor(summary.completed_minutes / 60)} jam {summary.completed_minutes % 60} menit</strong></article>}
     </section>}
     {!loading && !error && !!summary.destinations?.length && <details className="presensi-employee-summary"><summary>Rekap per tujuan</summary>
-      <p>Durasi sesi selesai dihitung penuh sekali dalam rentang yang dipilih.</p>
-      <div className="presensi-summary-scroll"><table><thead><tr><th scope="col">Tujuan</th><th scope="col">Karyawan</th><th scope="col">Sesi</th><th scope="col">Durasi selesai</th></tr></thead>
+      <p>Hanya menghitung presensi yang sudah pulang.</p>
+      <div className="presensi-summary-scroll"><table><thead><tr><th scope="col">Tujuan</th><th scope="col">Karyawan</th><th scope="col">Sesi</th><th scope="col">Total jam kerja</th></tr></thead>
         <tbody>{summary.destinations.map(item => <tr key={item.destination_type + ':' + item.destination_id}><th scope="row">{item.name}</th><td>{item.people}</td><td>{item.sessions}</td><td>{Math.floor(item.minutes / 60)} jam {item.minutes % 60} menit</td></tr>)}</tbody></table></div>
     </details>}
     {!loading && !error && !!summary.employees?.length && <details className="presensi-employee-summary"><summary>Rekap per karyawan</summary>
-      <p>Hari dihitung berdasarkan tanggal mulai di WIB. Durasi sesi selesai dihitung penuh sekali dalam rentang yang dipilih.</p>
-      <div className="presensi-summary-scroll"><table><thead><tr><th scope="col">Karyawan</th><th scope="col">Hari</th><th scope="col">Tujuan</th><th scope="col">Sesi</th><th scope="col">Durasi selesai</th></tr></thead>
+      <p>Hanya menghitung presensi yang sudah pulang.</p>
+      <div className="presensi-summary-scroll"><table><thead><tr><th scope="col">Karyawan</th><th scope="col">Hari</th><th scope="col">Tujuan</th><th scope="col">Sesi</th><th scope="col">Total jam kerja</th></tr></thead>
         <tbody>{summary.employees.map(item => <tr key={item.id}><th scope="row">{item.name}</th><td>{item.days}</td><td>{item.destinations}</td><td>{item.sessions}</td><td>{Math.floor(item.minutes / 60)} jam {item.minutes % 60} menit</td></tr>)}</tbody></table></div>
     </details>}
     <section className="workspace-filters project-detail-filter presensi-filters" aria-label="Filter presensi">
@@ -276,39 +277,39 @@ function AttendanceFeed({ localProjects, historyTarget, csrfToken = '' }: { loca
       <label className="presensi-select-filter"><span>Karyawan</span><select aria-label="Filter karyawan" value={employeeFilter} onFocus={() => void loadCatalog()} onChange={event => setEmployeeFilter(event.target.value)}>
         <option value="">Semua karyawan</option>{historyTarget && employeeFilter === historyTarget.id && !catalog?.employees.some(row => row.id === historyTarget.id) && <option value={historyTarget.id}>{historyTarget.name}</option>}{catalog?.employees.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
       </select></label>
-      <label className="presensi-select-filter"><span>Tujuan spesifik</span><select aria-label="Filter tujuan spesifik" value={destinationFilter} onFocus={() => void loadCatalog()} onChange={event => setDestinationFilter(event.target.value)}>
+      <label className="presensi-select-filter"><span>Project atau Kantor</span><select aria-label="Pilih Project atau Kantor" value={destinationFilter} onFocus={() => void loadCatalog()} onChange={event => setDestinationFilter(event.target.value)}>
         <option value="">Semua tujuan</option>{catalog?.destinations.map(row => <option key={row.destination_id} value={row.destination_id}>{row.name}</option>)}
       </select></label>
       <label className="presensi-select-filter"><span>Periode</span><select aria-label="Rentang tanggal presensi" value={period} onChange={(event) => setPeriod(event.target.value as PeriodFilter)}>
-        <option value="today">Hari ini + sesi aktif</option><option value="all">Semua riwayat</option><option value="range">Pilih tanggal</option>
+        <option value="today">Hari ini + yang belum pulang</option><option value="all">Semua riwayat</option><option value="range">Pilih tanggal</option>
       </select></label>
       {period === 'range' && <><label className="presensi-date-filter">Mulai<input type="date" aria-label="Tanggal mulai presensi" value={fromDate} max={toDate || undefined} onChange={event => setFromDate(event.target.value)} /></label><label className="presensi-date-filter">Sampai<input type="date" aria-label="Tanggal akhir presensi" value={toDate} min={fromDate || undefined} onChange={event => setToDate(event.target.value)} /></label></>}
       {catalogLoading && <span role="status">Memuat pilihan…</span>}
-      {catalogError && <span role="alert">Pilihan belum dapat dimuat. Fokus kembali pada filter untuk mencoba lagi.</span>}
+      {catalogError && <span role="alert">Pilihan belum bisa dimuat. Klik filternya sekali lagi.</span>}
 
     </section>
     <PresensiExportActions
       scope={`${destinationFilter ? catalog?.destinations.find(row => row.destination_id === destinationFilter)?.name || 'Tujuan terpilih' : destination === 'all' ? 'Semua tujuan' : destination === 'office' ? 'Kantor' : 'Semua Project'}${employeeFilter ? ' · ' + (catalog?.employees.find(row => row.id === employeeFilter)?.name || (historyTarget?.id === employeeFilter ? historyTarget.name : 'Karyawan terpilih')) : ''} · ${period === 'range' ? `${fromDate || 'awal'} sampai ${toDate || 'sekarang'}` : period === 'today' ? 'Hari ini dan sesi aktif' : 'Semua riwayat'} · ${view === 'active' ? 'Sesi berjalan' : view === 'completed' ? 'Sesi selesai' : 'Semua status'}${settledSearch ? ' · Pencarian: ' + settledSearch : ''} · WIB`}
-      disabledReason={view === 'review' ? 'Pilih Semua, Belum pulang, atau Selesai untuk ekspor.' : loading || loadingMore || error || search.trim() !== settledSearch ? 'Tunggu data tersedia untuk ekspor.' : undefined}
+      disabledReason={view === 'review' ? 'Untuk mengunduh, pilih Semua, Belum pulang, atau Selesai.' : loading || loadingMore || error || search.trim() !== settledSearch ? 'Tunggu datanya selesai dimuat.' : undefined}
       getRecords={exportRecords}
     />
-    {loading && !records.length ? <div className="project-detail-empty" role="status" aria-live="polite"><strong>Memuat data presensi…</strong><span>Mengambil bukti terbaru dari server.</span></div>
+    {loading && !records.length ? <div className="project-detail-empty" role="status" aria-live="polite"><strong>Memuat data presensi…</strong><span>Sebentar, data terbaru sedang diambil.</span></div>
       : records.length ? <>
         <PresensiRecords records={records} total={summary.total} view={view} setView={setView} deleteBusyId={deleteBusy} onDelete={csrfToken ? (record) => { if (deleteBusy !== record.id) setDeleteTarget(record) } : undefined} />
         {nextOffset !== null && <div className="presensi-load-more"><button type="button" className="secondary-button" onClick={() => { void loadRecords(nextOffset, true) }} disabled={loadingMore}>{loadingMore ? 'Memuat…' : `Muat berikutnya · ${Math.max(0, summary.total - records.length)} tersisa`}</button></div>}
       </>
-      : !error && <div className="project-detail-empty"><strong>{search.trim() ? 'Tidak ada presensi yang cocok dengan pencarian.' : 'Belum ada presensi untuk filter ini.'}</strong><span>{search.trim() ? 'Coba nama pegawai atau tujuan lain.' : 'Ubah periode atau tujuan untuk melihat riwayat lainnya.'}</span>{search.trim() && <button type="button" className="secondary-button" onClick={() => setSearch('')}>Hapus pencarian</button>}</div>}
+      : !error && <div className="project-detail-empty"><strong>{search.trim() ? 'Tidak ada presensi yang cocok.' : 'Belum ada presensi.'}</strong><span>{search.trim() ? 'Coba nama pegawai atau tujuan lain.' : 'Coba ganti tanggal atau tujuannya.'}</span>{search.trim() && <button type="button" className="secondary-button" onClick={() => setSearch('')}>Hapus pencarian</button>}</div>}
     {deleteTarget && csrfToken && <DeleteConfirmationDialog
       confirmation={{
-        title: 'Hapus sesi presensi?',
-        description: 'Periksa sesi presensi yang akan dihapus.',
+        title: 'Hapus presensi ini?',
+        description: 'Pastikan ini presensi yang mau dihapus.',
         details: [
           { label: 'Karyawan', value: deleteTarget.employee_name },
           { label: 'Tanggal', value: DELETE_DATE.format(new Date(deleteTarget.check_in.occurred_at)) },
           { label: 'Tujuan', value: deleteTarget.destination_name ?? deleteTarget.project_name ?? 'Kantor' },
         ],
-        consequence: 'Sesi yang dihapus tidak dapat dikembalikan.',
-        confirmLabel: 'Hapus sesi',
+        consequence: 'Presensi yang dihapus tidak bisa dikembalikan.',
+        confirmLabel: 'Hapus presensi',
         busyLabel: 'Menghapus…',
         onConfirm: () => deletePresensi(deleteTarget),
       }}

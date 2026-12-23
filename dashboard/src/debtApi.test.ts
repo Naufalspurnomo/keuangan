@@ -75,7 +75,7 @@ describe('canonical debt API', () => {
       amount: 1, occurredAt: '2026-11-12T00:00:00+07:00', description: 'x',
     }, { request })
 
-    await expect(attempt.submit({ csrfToken: 'csrf', writesEnabled: true, canonicalWritesEnabled: true, debtWritesEnabled: false })).rejects.toThrow('belum tersedia')
+    await expect(attempt.submit({ csrfToken: 'csrf', writesEnabled: true, canonicalWritesEnabled: true, debtWritesEnabled: false })).rejects.toThrow('belum bisa dicatat')
     expect(request).not.toHaveBeenCalled()
   })
 

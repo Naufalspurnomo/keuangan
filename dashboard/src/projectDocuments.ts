@@ -365,17 +365,17 @@ export function validateProjectDraft(input: ProjectDraft): ProjectDraft {
   const issuerKey = cleanText(input.issuer_key)
   const wallet = cleanText(input.wallet)
   const company = cleanText(input.company)
-  if (!name) throw new ProjectDocumentValidationError('Nama Project wajib diisi.')
-  if (!clientName) throw new ProjectDocumentValidationError('Nama klien wajib diisi.')
-  if (!issuerKey) throw new ProjectDocumentValidationError('Profil penerbit wajib dipilih.')
-  if (!wallet) throw new ProjectDocumentValidationError('Dompet transaksi wajib dipilih.')
-  if (!company) throw new ProjectDocumentValidationError('Perusahaan transaksi wajib dipilih.')
-  if (!isCanonicalWalletCompanyPair(wallet, company)) throw new ProjectDocumentValidationError('Unit usaha tidak sesuai dengan dompet pencatatan.')
+  if (!name) throw new ProjectDocumentValidationError('Nama Project harus diisi.')
+  if (!clientName) throw new ProjectDocumentValidationError('Nama klien harus diisi.')
+  if (!issuerKey) throw new ProjectDocumentValidationError('Pilih merek dokumen.')
+  if (!wallet) throw new ProjectDocumentValidationError('Dompet transaksi harus dipilih.')
+  if (!company) throw new ProjectDocumentValidationError('Perusahaan transaksi harus dipilih.')
+  if (!isCanonicalWalletCompanyPair(wallet, company)) throw new ProjectDocumentValidationError('Unit usaha tidak ada di dompet ini.')
   if (!PROJECT_STATUSES.includes(input.status)) throw new ProjectDocumentValidationError('Status Project tidak valid.')
   const startedOn = validDate(input.started_on, 'Tanggal mulai')!
   const completedOn = validDate(input.completed_on ?? '', 'Tanggal selesai', true)
   if (completedOn && completedOn < startedOn) throw new ProjectDocumentValidationError('Tanggal selesai tidak boleh sebelum tanggal mulai.')
-  if (input.status === 'completed' && !completedOn) throw new ProjectDocumentValidationError('Tanggal selesai wajib diisi untuk Project selesai.')
+  if (input.status === 'completed' && !completedOn) throw new ProjectDocumentValidationError('Tanggal selesai harus diisi untuk Project selesai.')
   return {
     ...input,
     name,
@@ -407,9 +407,9 @@ function decimal(value: string, label: string): Decimal {
 }
 
 function halfUp(numerator: bigint, denominator: bigint) {
-  if (denominator <= 0n || numerator < 0n) throw new ProjectDocumentValidationError('Perhitungan dokumen tidak valid.')
+  if (denominator <= 0n || numerator < 0n) throw new ProjectDocumentValidationError('Hitungan dokumen belum benar. Cek isian angkanya.')
   const rounded = (numerator * 2n + denominator) / (denominator * 2n)
-  if (rounded > BigInt(Number.MAX_SAFE_INTEGER)) throw new ProjectDocumentValidationError('Total dokumen melebihi batas aman.')
+  if (rounded > BigInt(Number.MAX_SAFE_INTEGER)) throw new ProjectDocumentValidationError('Total dokumen terlalu besar.')
   return Number(rounded)
 }
 
@@ -420,14 +420,14 @@ function percent(value: string, label: string) {
 }
 
 function safeMoney(value: number, label: string) {
-  if (!Number.isSafeInteger(value) || value < 0) throw new ProjectDocumentValidationError(`${label} harus berupa rupiah bulat positif.`)
+  if (!Number.isSafeInteger(value) || value < 0) throw new ProjectDocumentValidationError(`${label} harus lebih dari nol, tanpa koma.`)
   return value
 }
 
 function sumMoney(values: number[]) {
   return values.reduce((total, value) => {
     const next = total + value
-    if (!Number.isSafeInteger(next)) throw new ProjectDocumentValidationError('Total dokumen melebihi batas aman.')
+    if (!Number.isSafeInteger(next)) throw new ProjectDocumentValidationError('Total dokumen terlalu besar.')
     return next
   }, 0)
 }
@@ -461,16 +461,16 @@ export function calculateDocumentTotals(input: ProjectDocumentDraft): DocumentTo
 }
 
 export function validateDocumentDraft(input: ProjectDocumentDraft): ProjectDocumentDraft {
-  if (!input.project_id) throw new ProjectDocumentValidationError('Identitas Project wajib tersedia.')
+  if (!input.project_id) throw new ProjectDocumentValidationError('Project tidak dikenali. Muat ulang halaman.')
   if (!DOCUMENT_TYPES.includes(input.type)) throw new ProjectDocumentValidationError('Jenis dokumen tidak valid.')
   validDate(input.issue_date, 'Tanggal dokumen')
   if (input.due_date) validDate(input.due_date, 'Jatuh tempo')
   if (input.valid_until) validDate(input.valid_until, 'Berlaku sampai')
   if (input.type === 'invoice' && (!input.invoice_kind || !INVOICE_KINDS.includes(input.invoice_kind))) {
-    throw new ProjectDocumentValidationError('Tahap invoice wajib dipilih.')
+    throw new ProjectDocumentValidationError('Tahap invoice harus dipilih.')
   }
   if (input.type === 'receipt') {
-    if (!input.allocations.length) throw new ProjectDocumentValidationError('Pilih minimal satu transaksi pemasukan terverifikasi.')
+    if (!input.allocations.length) throw new ProjectDocumentValidationError('Pilih minimal satu pemasukan.')
     for (const allocation of input.allocations) {
       if (!Number.isSafeInteger(allocation.amount)) throw new ProjectDocumentValidationError('Alokasi kuitansi tidak valid.')
       if (allocation.amount <= 0) throw new ProjectDocumentValidationError('Alokasi kuitansi harus lebih dari nol.')
@@ -479,22 +479,22 @@ export function validateDocumentDraft(input: ProjectDocumentDraft): ProjectDocum
           throw new ProjectDocumentValidationError('Nilai transaksi tersedia tidak valid.')
         }
         if (allocation.amount > allocation.available_amount) {
-          throw new ProjectDocumentValidationError('Alokasi kuitansi melebihi nilai transaksi tersedia.')
+          throw new ProjectDocumentValidationError('Jumlah kuitansi melebihi sisa pembayaran.')
         }
       }
     }
   } else {
     if (!input.lines.length) throw new ProjectDocumentValidationError('Tambahkan minimal satu item.')
     for (const line of input.lines) {
-      if (!cleanText(line.description)) throw new ProjectDocumentValidationError('Deskripsi item wajib diisi.')
-      if (!cleanText(line.unit)) throw new ProjectDocumentValidationError('Satuan item wajib diisi.')
+      if (!cleanText(line.description)) throw new ProjectDocumentValidationError('Deskripsi item harus diisi.')
+      if (!cleanText(line.unit)) throw new ProjectDocumentValidationError('Satuan item harus diisi.')
     }
   }
   const projectImage = input.project_image_url?.trim() || null
   if (projectImage) {
     if (projectImage.length > 196_608) throw new ProjectDocumentValidationError('Gambar Project terlalu besar.')
     if (!/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(projectImage)) {
-      throw new ProjectDocumentValidationError('Gambar Project harus berupa data PNG atau JPEG.')
+      throw new ProjectDocumentValidationError('Gambar Project harus PNG atau JPEG.')
     }
   }
   calculateDocumentTotals(input)

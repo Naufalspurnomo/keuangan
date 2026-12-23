@@ -117,7 +117,7 @@ export default function ProjectDocumentComposer({ project, document, writesEnabl
     event.preventDefault()
     if (saving || imageProcessing) return
     try {
-      if (draft.project_image_url && !/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(draft.project_image_url)) throw new Error('Gambar Project harus berupa data PNG atau JPEG.')
+      if (draft.project_image_url && !/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(draft.project_image_url)) throw new Error('Gambar Project harus PNG atau JPEG.')
       const commercial = draft.type === 'receipt' ? draft : { ...draft, lines: draft.lines.map((line) => normalizeCommercialLine(line, policy)) }
       const clean = validateDocumentDraft(commercial)
       setError('')
@@ -125,7 +125,7 @@ export default function ProjectDocumentComposer({ project, document, writesEnabl
       const saved = await (issueNow && onSaveAndIssue ? onSaveAndIssue(clean) : onSave(clean))
       if (saved !== false) setDirty(false)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Dokumen belum dapat disimpan.')
+      setError(reason instanceof Error ? reason.message : 'Dokumen belum bisa disimpan.')
       requestAnimationFrame(() => alertRef.current?.focus())
     }
   }
@@ -144,7 +144,7 @@ export default function ProjectDocumentComposer({ project, document, writesEnabl
     previewDraft = draft.type === 'receipt' ? draft : { ...draft, lines: draft.lines.map((line) => normalizeCommercialLine(line, policy)) }
     total = calculateDocumentTotals(previewDraft).total
   }
-  catch (reason) { calculationError = reason instanceof Error ? reason.message : 'Perhitungan dokumen tidak valid.' }
+  catch (reason) { calculationError = reason instanceof Error ? reason.message : 'Hitungan dokumen belum benar. Cek isian angkanya.' }
   const money = total === null ? '—' : new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(total).replace(/\s/g, '')
   const receiptIsNew = draft.type === 'receipt' && !document.id
   const hasReceiptSources = Boolean(receiptOptions?.transactions.some((candidate) => receiptAvailable(candidate) > 0) || draft.allocations.length)
@@ -154,22 +154,22 @@ export default function ProjectDocumentComposer({ project, document, writesEnabl
     ? allReceiptSources.filter((candidate) => draft.allocations.some((item) => item.source_key === candidate.source_key))
     : allReceiptSources
   const subtitle = draft.type === 'receipt'
-    ? 'Pilih pembayaran yang sudah tercatat. Nominal kuitansi diambil otomatis dari transaksi.'
-    : 'Lengkapi informasi dokumen, susun item, lalu periksa hasil akhirnya.'
-  const termsTitle = draft.type === 'receipt' ? 'Pihak terkait & keterangan' : 'Ketentuan & persetujuan'
+    ? 'Pilih pembayaran yang sudah tercatat. Jumlahnya terisi otomatis.'
+    : 'Isi data dan item, lalu cek hasilnya di samping.'
+  const termsTitle = draft.type === 'receipt' ? 'Nama & keterangan' : 'Ketentuan & persetujuan'
   const termsHelp = draft.type === 'receipt'
-    ? 'Pastikan nama penyusun, penerima, dan keterangan pembayaran sudah benar.'
-    : 'Atur diskon, pajak, catatan, dan pihak yang menyetujui dokumen.'
+    ? 'Cek nama pembuat, penerima, dan keterangannya.'
+    : 'Diskon, pajak, catatan, dan nama yang tanda tangan.'
 
-  return <section className="document-composer document-workspace" aria-label="Penyusun dokumen">
+  return <section className="document-composer document-workspace" aria-label="Editor dokumen">
     <header className="document-composer-head">
       <div><h2>{document.id ? `Ubah ${typeName}` : `Buat ${typeName}`}</h2><p>{subtitle}</p><div className="document-context"><span>{project.name}</span><span>{project.client_name}</span></div></div>
-      <button type="button" className="icon-button" aria-label="Tutup penyusun dokumen" onClick={close}><X size={20} /></button>
+      <button type="button" className="icon-button" aria-label="Tutup editor dokumen" onClick={close}><X size={20} /></button>
     </header>
 
     {receiptIsNew && !hasReceiptSources ? <section className="receipt-blocked-state" aria-labelledby="receipt-blocked-title">
       <span className="receipt-blocked-icon"><ReceiptText size={28} /></span>
-      <div><h3 id="receipt-blocked-title">Kuitansi belum bisa dibuat</h3><p>{draft.applies_to_invoice_id ? 'Belum ada pembayaran yang tersedia untuk invoice ini.' : 'Catat pemasukan Project terlebih dahulu. Nominal kuitansi diambil dari transaksi pemasukan.'}</p></div>
+      <div><h3 id="receipt-blocked-title">Kuitansi belum bisa dibuat</h3><p>{draft.applies_to_invoice_id ? 'Belum ada pembayaran untuk invoice ini.' : 'Catat pemasukannya dulu, lalu buat kuitansi.'}</p></div>
       <div className="receipt-blocked-actions"><button type="button" className="secondary-button" onClick={close}>Kembali</button>{draft.applies_to_invoice_id && <button type="button" className="secondary-button" onClick={() => changeReceiptInvoice(null)}>Pilih invoice lain</button>}{onRecordPayment && (!draft.applies_to_invoice_id || (receiptOptions?.invoices.find((item) => item.invoice_id === draft.applies_to_invoice_id)?.outstanding ?? 0) > 0) ? <button type="button" className="primary-button" onClick={onRecordPayment}>Catat pembayaran <ArrowRight size={16} /></button> : onOpenTransactions && !draft.applies_to_invoice_id ? <button type="button" className="primary-button" onClick={onOpenTransactions}>Buka transaksi Project <ArrowRight size={16} /></button> : null}</div>
     </section> : <>
     <div className="document-view-tabs" role="tablist" aria-label="Tampilan dokumen">
@@ -181,7 +181,7 @@ export default function ProjectDocumentComposer({ project, document, writesEnabl
         {error && <p ref={alertRef} tabIndex={-1} role="alert" className="form-error">{error}</p>}
         <fieldset className="document-editor-fields" disabled={saving || imageProcessing}>
         <section className="document-form-section" aria-label={focusReceiptSelection ? 'Tanggal kuitansi' : undefined} aria-labelledby={!focusReceiptSelection ? 'document-detail-heading' : undefined}>
-          {!focusReceiptSelection && <div className="document-section-heading"><span>1</span><div><h3 id="document-detail-heading">Detail {typeName}</h3><p>Tanggal dan jenis tagihan yang terlihat pada dokumen.</p></div></div>}
+          {!focusReceiptSelection && <div className="document-section-heading"><span>1</span><div><h3 id="document-detail-heading">Detail {typeName}</h3><p>Muncul di bagian atas dokumen.</p></div></div>}
           <div className="document-field-grid">
           {!focusReceiptSelection && <div className="document-type-summary"><small>Jenis dokumen</small><strong>{draft.type === 'sales_order' ? 'Sales Order' : draft.type === 'invoice' ? 'Invoice' : 'Kuitansi'}</strong></div>}
           {draft.type === 'invoice' && <label>Tahap invoice<select aria-label="Tahap invoice" value={draft.invoice_kind ?? 'DP'} onChange={(event) => change('invoice_kind', event.target.value as ProjectDocumentDraft['invoice_kind'])}><option value="DP">DP</option><option value="PROGRESS">Progress</option><option value="FINAL">Final</option></select></label>}
@@ -191,7 +191,7 @@ export default function ProjectDocumentComposer({ project, document, writesEnabl
           </div>
         </section>
 
-        {draft.type !== 'receipt' ? <section className="document-lines document-form-section" aria-labelledby="document-lines-heading"><div className="document-section-heading"><span>2</span><div><h3 id="document-lines-heading">Item & harga</h3><p>Masukkan pekerjaan yang ditagihkan. Total dihitung otomatis.</p></div></div>
+        {draft.type !== 'receipt' ? <section className="document-lines document-form-section" aria-labelledby="document-lines-heading"><div className="document-section-heading"><span>2</span><div><h3 id="document-lines-heading">Item & harga</h3><p>Isi pekerjaan yang ditagih. Total dihitung otomatis.</p></div></div>
           {draft.lines.map((line, index) => <div className="document-line" key={line.id}>
             <label className="line-description">Deskripsi item {index + 1}<input aria-label={`Deskripsi item ${index + 1}`} value={line.description} onChange={(event) => changeLine(index, 'description', event.target.value)} /></label>
             {(!line.pricing_mode || line.pricing_mode === 'legacy_generic') ? <>
@@ -202,23 +202,23 @@ export default function ProjectDocumentComposer({ project, document, writesEnabl
 
               <RupiahAmountInput label={`Harga awal item ${index + 1}`} value={line.original_price ?? null} required={false} disabled={saving || imageProcessing} onChange={(amount) => changeLine(index, 'original_price', amount)} />
             </> : <>
-              <label>Luas tagihan (m²)<input aria-label={`Luas tagihan item ${index + 1} (m²)`} inputMode="decimal" value={line.billed_area_m2 ?? line.quantity} onChange={(event) => changeLine(index, 'billed_area_m2', event.target.value)} /></label>
+              <label>Luas ditagih (m²)<input aria-label={`Luas tagihan item ${index + 1} (m²)`} inputMode="decimal" value={line.billed_area_m2 ?? line.quantity} onChange={(event) => changeLine(index, 'billed_area_m2', event.target.value)} /></label>
               {(Boolean(line.width && line.height) || line.area_rounding === 'manual_override') && <>
-                <label>Pembulatan<select aria-label={`Pembulatan luas item ${index + 1}`} value={line.area_rounding ?? 'half_up'} onChange={(event) => changeLine(index, 'area_rounding', event.target.value as 'exact' | 'half_up' | 'truncate' | 'manual_override')}><option value="exact">Exact</option><option value="half_up">Half-up</option><option value="truncate">Potong</option><option value="manual_override">Override manual</option></select></label>
-                {line.area_rounding === 'manual_override' && <label>Alasan penyesuaian luas<input aria-label={`Alasan penyesuaian luas item ${index + 1}`} value={line.area_override_reason ?? ''} onChange={(event) => changeLine(index, 'area_override_reason', event.target.value)} required /></label>}
+                <label>Pembulatan<select aria-label={`Pembulatan luas item ${index + 1}`} value={line.area_rounding ?? 'half_up'} onChange={(event) => changeLine(index, 'area_rounding', event.target.value as 'exact' | 'half_up' | 'truncate' | 'manual_override')}><option value="exact">Exact</option><option value="half_up">Half-up</option><option value="truncate">Potong</option><option value="manual_override">Isi sendiri</option></select></label>
+                {line.area_rounding === 'manual_override' && <label>Alasan luas diubah<input aria-label={`Alasan luas diubah item ${index + 1}`} value={line.area_override_reason ?? ''} onChange={(event) => changeLine(index, 'area_override_reason', event.target.value)} required /></label>}
               </>}
             </>}
             <RupiahAmountInput label={`${!line.pricing_mode || line.pricing_mode === 'legacy_generic' ? 'Harga' : policy.labels.unit_price} item ${index + 1}`} value={line.unit_price} required={false} disabled={saving || imageProcessing} onChange={(amount) => changeLine(index, 'unit_price', amount ?? 0)} />
             {policy.pricing_mode !== 'fixed_artwork' && <label>Diskon %<input aria-label={`Diskon item ${index + 1}`} inputMode="decimal" value={line.discount_percent} onChange={(event) => changeLine(index, 'discount_percent', event.target.value)} /></label>}
-            <button type="button" className="icon-button danger" aria-label={`Hapus item ${index + 1}`} disabled={draft.lines.length === 1} onClick={() => setDeleteConfirmation({ title: 'Hapus item dokumen?', description: 'Item ini akan dihapus dari dokumen yang sedang diedit.', details: [{ label: 'Item', value: line.description.trim() || `Item ${index + 1}` }], consequence: 'Total dokumen akan dihitung ulang.', confirmLabel: 'Hapus item', onConfirm: () => change('lines', draft.lines.filter((item) => item.id !== line.id)) })}><Trash2 size={17} /></button>
+            <button type="button" className="icon-button danger" aria-label={`Hapus item ${index + 1}`} disabled={draft.lines.length === 1} onClick={() => setDeleteConfirmation({ title: 'Hapus item dokumen?', description: 'Item ini dihapus dari dokumen.', details: [{ label: 'Item', value: line.description.trim() || `Item ${index + 1}` }], consequence: 'Total dokumen akan dihitung ulang.', confirmLabel: 'Hapus item', onConfirm: () => change('lines', draft.lines.filter((item) => item.id !== line.id)) })}><Trash2 size={17} /></button>
           </div>)}
           <button type="button" className="icon-button document-add-item" aria-label="Tambah item" onClick={() => change('lines', [...draft.lines, draftFrom({ ...draft, id: null, lines: [createEmptyDocumentLine()] }, project).lines[0]])}><Plus size={17} /></button>
-        </section> : <section className="receipt-allocation-note document-form-section" aria-labelledby="receipt-allocation-heading"><div className="document-section-heading">{!focusReceiptSelection && <span>2</span>}<div><h3 id="receipt-allocation-heading">{focusReceiptSelection ? 'Pembayaran' : 'Pilih pembayaran untuk kuitansi'}</h3><p>{focusReceiptSelection ? 'Periksa pembayaran yang dipilih.' : 'Centang transaksi yang akan dibuktikan oleh kuitansi ini.'}</p></div></div>
+        </section> : <section className="receipt-allocation-note document-form-section" aria-labelledby="receipt-allocation-heading"><div className="document-section-heading">{!focusReceiptSelection && <span>2</span>}<div><h3 id="receipt-allocation-heading">{focusReceiptSelection ? 'Pembayaran' : 'Pilih pembayaran untuk kuitansi'}</h3><p>{focusReceiptSelection ? 'Pembayaran di kuitansi ini.' : 'Centang pembayaran yang mau dibuatkan kuitansi.'}</p></div></div>
           {document.id ? <>
-            <p>Invoice tujuan dan transaksi dikunci setelah kuitansi dibuat. Untuk koreksi, batalkan kuitansi lalu buat kuitansi baru.</p>
+            <p>Pembayaran tidak bisa diganti setelah kuitansi dibuat. Kalau salah, batalkan lalu buat yang baru.</p>
             <div className="receipt-candidates">{draft.allocations.map((allocation) => <div key={allocation.source_key}><span>{allocation.transaction_date || 'Tanpa tanggal'} · {allocation.description}</span><strong>{allocation.amount.toLocaleString('id-ID')}</strong></div>)}</div>
           </> : <>
-            {compactInvoiceReceipt && draft.applies_to_invoice_id ? <p className="receipt-invoice-target">Invoice <strong>{receiptOptions?.invoices.find((invoice) => invoice.invoice_id === draft.applies_to_invoice_id)?.official_number}</strong></p> : <label className="receipt-invoice-target">Hubungkan ke invoice <span className="field-help">Opsional. Pilih invoice bila pembayaran ini khusus untuk tagihan tertentu.</span><select aria-label="Invoice tujuan" value={draft.applies_to_invoice_id ?? ''} onChange={(event) => changeReceiptInvoice(event.target.value || null)}><option value="">Tidak dihubungkan ke invoice</option>{receiptOptions?.invoices.map((invoice) => <option key={invoice.invoice_id} value={invoice.invoice_id}>{invoice.invoice_kind} · {invoice.official_number} · sisa {invoice.outstanding.toLocaleString('id-ID')}</option>)}</select></label>}
+            {compactInvoiceReceipt && draft.applies_to_invoice_id ? <p className="receipt-invoice-target">Invoice <strong>{receiptOptions?.invoices.find((invoice) => invoice.invoice_id === draft.applies_to_invoice_id)?.official_number}</strong></p> : <label className="receipt-invoice-target">Hubungkan ke invoice <span className="field-help">Boleh dikosongkan. Pilih kalau pembayaran ini untuk invoice tertentu.</span><select aria-label="Invoice tujuan" value={draft.applies_to_invoice_id ?? ''} onChange={(event) => changeReceiptInvoice(event.target.value || null)}><option value="">Tidak dihubungkan ke invoice</option>{receiptOptions?.invoices.map((invoice) => <option key={invoice.invoice_id} value={invoice.invoice_id}>{invoice.invoice_kind} · {invoice.official_number} · sisa {invoice.outstanding.toLocaleString('id-ID')}</option>)}</select></label>}
             {receiptNotice && <p role="status">{receiptNotice}</p>}
             <div className="receipt-candidates">{visibleReceiptSources.map((candidate) => {
               const selected = draft.allocations.find((item) => item.source_key === candidate.source_key)
@@ -226,7 +226,7 @@ export default function ProjectDocumentComposer({ project, document, writesEnabl
               return <article key={candidate.source_key} className={`receipt-candidate${selected ? ' selected' : ''}`}><label className="receipt-candidate-check"><input type="checkbox" checked={Boolean(selected)} onChange={(event) => toggleAllocation(candidate.source_key, event.target.checked)} /><span><strong>{candidate.description}</strong><small>{candidate.transaction_date || 'Tanpa tanggal'} · tersedia Rp {amount.toLocaleString('id-ID')}</small></span></label><RupiahAmountInput label={`Nominal kuitansi ${candidate.description}`} value={selected?.amount ?? amount} required={false} disabled={!selected || saving} onChange={(nextAmount) => changeAllocationAmount(candidate.source_key, nextAmount ?? 0)} /></article>
             })}</div>
             {focusReceiptSelection && !showAllReceiptSources && allReceiptSources.length > visibleReceiptSources.length && <button type="button" className="secondary-button receipt-more-sources" onClick={() => setShowAllReceiptSources(true)}>Pilih pembayaran lain ({allReceiptSources.length - visibleReceiptSources.length})</button>}
-            {!draft.allocations.length && <p className="receipt-selection-hint" role="status">Pilih minimal satu pembayaran untuk mengaktifkan pratinjau dan penyimpanan.</p>}
+            {!draft.allocations.length && <p className="receipt-selection-hint" role="status">Pilih minimal satu pembayaran dulu.</p>}
           </>}
         </section>}
 
@@ -241,22 +241,22 @@ export default function ProjectDocumentComposer({ project, document, writesEnabl
               : draft.discount_mode === 'percent' && <label>Nilai diskon (%)<input inputMode="decimal" value={draft.discount_value} onChange={(event) => change('discount_value', event.target.value)} /></label>}
             <label>Pajak persen<input aria-label="Pajak persen" inputMode="decimal" value={draft.tax_percent} onChange={(event) => change('tax_percent', event.target.value)} /></label>
           </>}
-          <label>Disiapkan oleh <span className="field-help">Nama tim Hollawall yang membuat dokumen.</span><input value={draft.prepared_by} onChange={(event) => change('prepared_by', event.target.value)} placeholder="Nama penyusun" /></label>
-          <label>{draft.type === 'receipt' ? 'Diterima oleh' : 'Penanda tangan klien'} <span className="field-help">Nama pihak klien yang menerima atau menyetujui.</span><input value={draft.client_signatory} onChange={(event) => change('client_signatory', event.target.value)} placeholder="Nama pihak klien" /></label>
+          <label>Disiapkan oleh <span className="field-help">Orang Hollawall yang membuat dokumen.</span><input value={draft.prepared_by} onChange={(event) => change('prepared_by', event.target.value)} placeholder="Nama pembuat" /></label>
+          <label>{draft.type === 'receipt' ? 'Diterima oleh' : 'Tanda tangan klien'} <span className="field-help">Orang dari klien yang menerima atau menyetujui.</span><input value={draft.client_signatory} onChange={(event) => change('client_signatory', event.target.value)} placeholder="Nama dari klien" /></label>
           </div>
           <div className="document-text-grid">
-            <label>{draft.type === 'receipt' ? 'Keterangan pembayaran' : 'Catatan'} <span className="field-help">{draft.type === 'receipt' ? 'Contoh: Pelunasan termin pertama.' : 'Informasi tambahan yang tampil di bawah total.'}</span><textarea aria-label="Catatan" value={draft.notes} onChange={(event) => change('notes', event.target.value)} placeholder={draft.type === 'receipt' ? 'Tulis keterangan bila diperlukan' : 'Tulis catatan bila diperlukan'} /></label>
-            {draft.type !== 'receipt' && <label>Syarat pembayaran <span className="field-help">Contoh: DP 50%, pelunasan sebelum pengiriman.</span><textarea value={draft.payment_terms} onChange={(event) => change('payment_terms', event.target.value)} placeholder="Tulis ketentuan pembayaran" /></label>}
+            <label>{draft.type === 'receipt' ? 'Keterangan pembayaran' : 'Catatan'} <span className="field-help">{draft.type === 'receipt' ? 'Contoh: Pelunasan termin pertama.' : 'Tampil di bawah total.'}</span><textarea aria-label="Catatan" value={draft.notes} onChange={(event) => change('notes', event.target.value)} placeholder={draft.type === 'receipt' ? 'Boleh dikosongkan' : 'Boleh dikosongkan'} /></label>
+            {draft.type !== 'receipt' && <label>Syarat pembayaran <span className="field-help">Contoh: DP 50%, pelunasan sebelum pengiriman.</span><textarea value={draft.payment_terms} onChange={(event) => change('payment_terms', event.target.value)} placeholder="Boleh dikosongkan" /></label>}
           </div>
-          {draft.type !== 'receipt' && <div className="document-optional"><label>Gambar Project (PNG/JPEG) <span className="field-help">Opsional. Gambar akan dikompresi sebelum disimpan.</span><input aria-label="Gambar Project" type="file" accept="image/png,image/jpeg" disabled={saving || imageProcessing} onChange={uploadImage} /></label>{imageProcessing && <p role="status">Memproses gambar…</p>}{draft.project_image_url && <div className="quotation-image-preview"><img src={draft.project_image_url} alt="Pratinjau gambar Project" /><button type="button" className="secondary-button" disabled={saving || imageProcessing} onClick={() => setDeleteConfirmation({ title: 'Hapus gambar Project?', description: 'Gambar akan dihapus dari dokumen yang sedang diedit.', consequence: 'Perubahan berlaku setelah draf disimpan.', confirmLabel: 'Hapus gambar', onConfirm: () => change('project_image_url', null) })}>Hapus gambar</button></div>}</div>}
+          {draft.type !== 'receipt' && <div className="document-optional"><label>Gambar Project (PNG/JPEG) <span className="field-help">Boleh dikosongkan. Ukuran gambar dikecilkan otomatis.</span><input aria-label="Gambar Project" type="file" accept="image/png,image/jpeg" disabled={saving || imageProcessing} onChange={uploadImage} /></label>{imageProcessing && <p role="status">Memproses gambar…</p>}{draft.project_image_url && <div className="quotation-image-preview"><img src={draft.project_image_url} alt="Pratinjau gambar Project" /><button type="button" className="secondary-button" disabled={saving || imageProcessing} onClick={() => setDeleteConfirmation({ title: 'Hapus gambar Project?', description: 'Gambar dihapus dari dokumen.', consequence: 'Berlaku setelah draf disimpan.', confirmLabel: 'Hapus gambar', onConfirm: () => change('project_image_url', null) })}>Hapus gambar</button></div>}</div>}
         </section>}
         </fieldset>
         <div className="document-save-bar">
           <div aria-label={`Total ${typeName}`} className="document-live-total"><span>{draft.type === 'receipt' && !receiptReady ? 'Pembayaran belum dipilih' : calculationError ? 'Periksa nilai item' : `Total ${typeName}`}</span><strong>{draft.type === 'receipt' && !receiptReady ? '—' : calculationError ? '—' : money}</strong>{calculationError && <small>{calculationError}</small>}</div>
-          <div>{!writesEnabled && <span className="write-disabled-note">Penyimpanan dokumen belum diaktifkan.</span>}<button type="button" className="secondary-button" onClick={close} disabled={saving || imageProcessing}>Batal</button><button type="submit" className={onSaveAndIssue ? 'secondary-button' : 'primary-button'} disabled={!writesEnabled || saving || imageProcessing || !receiptReady}>{imageProcessing ? 'Memproses gambar…' : saving ? 'Menyimpan…' : 'Simpan draf'}</button>{onSaveAndIssue && <button type="submit" data-document-action="issue" className="primary-button" disabled={!writesEnabled || saving || imageProcessing || !receiptReady}>{saving ? 'Memproses…' : 'Simpan & terbitkan'}</button>}</div>
+          <div>{!writesEnabled && <span className="write-disabled-note">Dokumen belum bisa disimpan saat ini.</span>}<button type="button" className="secondary-button" onClick={close} disabled={saving || imageProcessing}>Batal</button><button type="submit" className={onSaveAndIssue ? 'secondary-button' : 'primary-button'} disabled={!writesEnabled || saving || imageProcessing || !receiptReady}>{imageProcessing ? 'Memproses gambar…' : saving ? 'Menyimpan…' : 'Simpan draf'}</button>{onSaveAndIssue && <button type="submit" data-document-action="issue" className="primary-button" disabled={!writesEnabled || saving || imageProcessing || !receiptReady}>{saving ? 'Memproses…' : 'Simpan & terbitkan'}</button>}</div>
         </div>
       </form>
-      <aside className={`document-preview-pane${view === 'edit' ? ' mobile-hidden-panel' : ''}`} aria-label={`Pratinjau ${typeName}`}><div className="document-preview-label"><span>PRATINJAU LANGSUNG · {policy.template_key.toUpperCase()}</span><small>{calculationError ? 'Periksa nilai item' : receiptReady ? `${policy.page_size} · terbarui otomatis` : 'Menunggu pembayaran'}</small></div>{receiptReady && !calculationError ? <ProjectDocumentPreview project={project} document={previewDraft} /> : <section className="document-preview-empty"><ReceiptText size={28} /><h3>{calculationError ? 'Pratinjau perlu diperbaiki' : 'Pratinjau belum tersedia'}</h3><p>{calculationError || 'Pilih pembayaran di sebelah kiri. Total dan isi kuitansi akan muncul otomatis.'}</p></section>}</aside>
+      <aside className={`document-preview-pane${view === 'edit' ? ' mobile-hidden-panel' : ''}`} aria-label={`Pratinjau ${typeName}`}><div className="document-preview-label"><span>PRATINJAU LANGSUNG · {policy.template_key.toUpperCase()}</span><small>{calculationError ? 'Periksa nilai item' : receiptReady ? `${policy.page_size} · terbarui otomatis` : 'Menunggu pembayaran'}</small></div>{receiptReady && !calculationError ? <ProjectDocumentPreview project={project} document={previewDraft} /> : <section className="document-preview-empty"><ReceiptText size={28} /><h3>{calculationError ? 'Cek lagi isiannya' : 'Belum ada pratinjau'}</h3><p>{calculationError || 'Pilih pembayaran dulu, isi kuitansi muncul otomatis.'}</p></section>}</aside>
     </div>
     </>}
     {deleteConfirmation && <DeleteConfirmationDialog confirmation={deleteConfirmation} onClose={() => setDeleteConfirmation(null)} />}

@@ -40,7 +40,7 @@ describe('ProjectLifecycleMarketChart', () => {
   it('starts with a four-company overview, then opens one shared annual instrument', () => {
     const { container } = render(<ProjectLifecycleMarketChart projects={projects} transactions={transactions} year={2026} asOf={new Date('2026-10-28T12:00:00+07:00')} onOpen={vi.fn()} />)
 
-    expect(screen.getByRole('region', { name: 'Ringkasan portfolio 2026' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Ringkasan unit 2026' })).toBeTruthy()
     expect(container.querySelectorAll('[data-company-summary]')).toHaveLength(4)
     const logos = [...container.querySelectorAll('[data-company-summary]')].map(button => [
       button.getAttribute('data-company-summary'), button.querySelector('img')?.alt,
@@ -55,7 +55,7 @@ describe('ProjectLifecycleMarketChart', () => {
     expect(container.querySelectorAll('.project-market-viewport')).toHaveLength(1)
     expect(container.querySelectorAll('.project-market-axis')).toHaveLength(1)
     expect(container.querySelectorAll('.project-market-month')).toHaveLength(12)
-    expect(screen.getByRole('region', { name: 'Timeline lifecycle Project 2026 Holla' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Timeline Project 2026 Holla' })).toBeTruthy()
     expect(container.querySelector('[data-project-company]')?.getAttribute('data-project-company')).toBe('Holla')
     expect(container.querySelectorAll('[data-project-candle]')).toHaveLength(2)
   })

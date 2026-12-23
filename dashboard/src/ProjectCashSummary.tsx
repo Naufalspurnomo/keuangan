@@ -59,7 +59,7 @@ export default function ProjectCashSummary({ project, rows, api, onOpenContract,
     setPaymentError('')
     setPaymentSummary(null)
     try { const result = await api.getPaymentSummary(project.id); if (request === requestId.current) setPaymentSummary(result) }
-    catch (error) { if (request === requestId.current) { setPaymentSummary(null); setPaymentError(paymentSummaryErrorMessage(error, 'Rincian kontrak belum dapat dimuat.')) } }
+    catch (error) { if (request === requestId.current) { setPaymentSummary(null); setPaymentError(paymentSummaryErrorMessage(error, 'Nilai kontrak belum bisa dimuat.')) } }
   }, [api, project.id])
   useEffect(() => { void loadPayment(); return () => { requestId.current += 1 } }, [loadPayment, rows])
   const projectRows = rows.filter((row) => row.project_id === project.id)
@@ -72,9 +72,9 @@ export default function ProjectCashSummary({ project, rows, api, onOpenContract,
     setExporting(true)
     try {
       await exportProjectCashPdf(project, projectRows)
-      notify('PDF Rincian Kas disiapkan.', 'success')
+      notify('PDF Rincian Kas diunduh.', 'success')
     } catch {
-      notify('PDF belum dapat dibuat. Coba lagi.', 'error')
+      notify('PDF belum bisa dibuat. Coba lagi.', 'error')
     } finally {
       setExporting(false)
     }
@@ -111,24 +111,24 @@ export default function ProjectCashSummary({ project, rows, api, onOpenContract,
   })
   const donutSegments = remainingSegment ? [remainingSegment, ...segments] : segments
   return <section className="project-cash-summary" aria-label={`Ringkasan kas ${project.name}`}>
-    <header className="project-cash-heading"><h2>Ringkasan kas</h2><p>Seluruh transaksi yang tercatat untuk Project ini.</p></header>
+    <header className="project-cash-heading"><h2>Ringkasan kas</h2><p>Dari semua transaksi Project ini.</p></header>
     <div className="project-cash-totals">
       <div><span>Kas masuk</span><strong className="positive">{IDR.format(totals.income)}</strong></div>
       <div><span>Kas keluar</span><strong className="negative">{IDR.format(totals.expense)}</strong></div>
       <div><span>Akumulasi</span><strong className={totals.net >= 0 ? 'positive' : 'negative'}>{IDR.format(totals.net)}</strong><small>Kas masuk − kas keluar</small></div>
     </div>
     <section className="project-contract-details" aria-label="Kontrak Project">
-      {paymentError ? <p role="alert">{paymentError} <button type="button" onClick={() => void loadPayment()}>Coba lagi</button>{onReviewDocuments && <button type="button" onClick={onReviewDocuments}>Periksa dokumen</button>}</p> : paymentMismatch ? <p role="alert">Data pembayaran dan kas belum sinkron. <button type="button" onClick={() => { void (onRefresh ? onRefresh() : loadPayment()).catch(() => setPaymentError('Data belum dapat diperbarui. Coba lagi.')) }}>Muat ulang data</button></p> : paymentSummary ? <>
+      {paymentError ? <p role="alert">{paymentError} <button type="button" onClick={() => void loadPayment()}>Coba lagi</button>{onReviewDocuments && <button type="button" onClick={onReviewDocuments}>Periksa dokumen</button>}</p> : paymentMismatch ? <p role="alert">Data pembayaran dan kas belum cocok. <button type="button" onClick={() => { void (onRefresh ? onRefresh() : loadPayment()).catch(() => setPaymentError('Data belum bisa diperbarui. Coba lagi.')) }}>Muat ulang data</button></p> : paymentSummary ? <>
         <dl>
           <div><dt>Nilai kontrak</dt><dd>{paymentSummary.local_review_needed ? 'Perlu ditinjau' : paymentSummary.contract_total == null ? '—' : IDR.format(paymentSummary.contract_total)}</dd>{!paymentSummary.local_review_needed && onOpenContract && <button type="button" className="project-contract-action" onClick={onOpenContract}>{paymentSummary.contract_total == null ? 'Isi nilai kontrak' : 'Lihat kontrak'}</button>}</div>
           <div><dt>Sisa nilai kontrak</dt><dd>{paymentSummary.local_review_needed ? 'Perlu ditinjau' : paymentSummary.contract_outstanding == null ? '—' : IDR.format(paymentSummary.contract_outstanding)}</dd></div>
         </dl>
-        {paymentSummary.local_review_needed && <p role="alert">Data kontrak atau pembayaran perlu diperiksa. {onReviewDocuments && <button type="button" onClick={onReviewDocuments}>Periksa dokumen</button>}</p>}
+        {paymentSummary.local_review_needed && <p role="alert">Ada kontrak atau pembayaran yang belum cocok. {onReviewDocuments && <button type="button" onClick={onReviewDocuments}>Periksa dokumen</button>}</p>}
       </> : <p>Memuat rincian kontrak…</p>}
     </section>
     <div className="project-cash-sections">
       <div className="project-cash-comparison">
-      <section className="project-cash-statement" aria-label="Rincian kas berdasarkan kategori">
+      <section className="project-cash-statement" aria-label="Rincian kas per kategori">
         <header><div><h3>Rincian kas</h3><span>{project.company} · Seluruh periode</span></div><button type="button" className="icon-button project-cash-export" aria-label="Unduh Rincian Kas PDF" title="Unduh Rincian Kas PDF" disabled={exporting || !projectRows.length} onClick={() => void exportCashPdf()}><Download size={17} aria-hidden="true" /></button></header>
         <div className="project-statement-scroll" role="region" aria-label="Tabel rincian kas" tabIndex={0}>
         <table className="project-statement-table">
@@ -149,7 +149,7 @@ export default function ProjectCashSummary({ project, rows, api, onOpenContract,
             <tr className="project-statement-total"><th scope="row">{section.label}</th><td>{section.id === 'income' ? IDR.format(section.total) : null}</td><td>{section.id === 'expense' ? IDR.format(section.total) : null}</td></tr>
           </tbody>)}
           <tfoot>
-            <tr className="project-statement-total"><th scope="row">Akumulasi kas</th><td colSpan={2}>{IDR.format(totals.net)}</td></tr>
+            <tr className="project-statement-total"><th scope="row">Sisa kas</th><td colSpan={2}>{IDR.format(totals.net)}</td></tr>
             <tr className="project-statement-total"><th scope="row">{totals.investorRate > 0 ? 'Bagian investor (5% dari pemasukan)' : 'Bagian investor'}</th><td colSpan={2}>{totals.investorRate > 0 ? `${totals.investorShare > 0 ? '−' : ''}${IDR.format(totals.investorShare)}` : 'Tidak berlaku'}</td></tr>
             <tr className="project-statement-balance"><th scope="row">Laba bersih{totals.investorRate > 0 ? ' setelah investor' : ''}</th><td colSpan={2}>{IDR.format(totals.netAfterInvestor ?? totals.net)}</td></tr>
             <tr className="project-statement-total"><th scope="row">Margin laba</th><td colSpan={2}>{totals.income > 0 ? `${(((totals.netAfterInvestor ?? totals.net) / totals.income) * 100).toLocaleString('id-ID', { maximumFractionDigits: 2 })}%` : '—'}</td></tr>

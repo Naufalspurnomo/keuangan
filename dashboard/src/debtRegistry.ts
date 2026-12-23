@@ -15,6 +15,6 @@ export const CANONICAL_DEBT_REGISTRY = {
 
 export function canonicalDebtIdentity(wallet: string) {
   const identity = CANONICAL_DEBT_REGISTRY[wallet as keyof typeof CANONICAL_DEBT_REGISTRY]
-  if (!identity) throw new Error('Dompet hutang tidak memiliki identitas canonical.')
+  if (!identity) throw new Error('Dompet hutang tidak dikenali.')
   return identity
 }

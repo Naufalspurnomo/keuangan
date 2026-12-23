@@ -340,7 +340,7 @@ export default function ProjectLifecycleMarketChart({ projects, transactions, ye
     setZoom(1)
   }
 
-  return <section className="project-market-report" aria-label={`Lifecycle Project ${year}`}>
+  return <section className="project-market-report" aria-label={`Umur Project ${year}`}>
     <header className="project-market-report-head">
       <div><h3>Umur dan status Project</h3></div>
       <strong>{active} / {projects.length} aktif</strong>
@@ -354,7 +354,7 @@ export default function ProjectLifecycleMarketChart({ projects, transactions, ye
       <label className="market-company-select">Perusahaan pada timeline<select aria-label="Perusahaan grafik" value={companyView} onChange={(event) => chooseCompany(event.target.value as CompanyView)}><option value="all">Semua perusahaan</option>{MARKET_COMPANIES.map((company) => <option key={company} value={company}>{company}</option>)}</select></label>
     </div>
 
-    {companyView === 'all' ? <section className="project-market-overview" aria-label={`Ringkasan portfolio ${year}`}>
+    {companyView === 'all' ? <section className="project-market-overview" aria-label={`Ringkasan unit ${year}`}>
       <header><strong>Pilih perusahaan untuk membuka timeline</strong></header>
       <div>{groups.map((group) => {
         const oldestActive = group.projects.find(({ project }) => project.status === 'active')
@@ -362,12 +362,12 @@ export default function ProjectLifecycleMarketChart({ projects, transactions, ye
           <span className="project-market-overview-title"><ProjectBrandMark company={group.company} /><span><strong>{group.company}</strong><small>{companyCopy[group.company]}</small></span><i aria-hidden="true">↗</i></span>
           <span className="project-market-overview-count"><b>{group.projects.length}</b><small>Project pada {year}</small></span>
           <span className="project-market-overview-status"><span><b>{group.active}</b> aktif</span><span><b>{group.completed}</b> selesai</span></span>
-          <span className="project-market-overview-oldest"><small>{oldestActive ? 'Aktif paling lama' : 'Kondisi portfolio'}</small><strong>{oldestActive ? oldestActive.project.name : group.projects.length ? 'Tidak ada Project aktif' : 'Belum ada Project'}</strong>{oldestActive && <span>{oldestActive.days} hari</span>}</span>
+          <span className="project-market-overview-oldest"><small>{oldestActive ? 'Aktif paling lama' : 'Kondisi unit'}</small><strong>{oldestActive ? oldestActive.project.name : group.projects.length ? 'Tidak ada Project aktif' : 'Belum ada Project'}</strong>{oldestActive && <span>{oldestActive.days} hari</span>}</span>
         </button>
       })}</div>
     </section> : <>
       <div className="project-market-controls">
-        <p><ProjectBrandMark company={companyView} /><strong>Skala kolom {Math.round(zoom * 100)}%</strong><span>Geser untuk menelusuri, pilih Project untuk melihat rincian.</span></p>
+        <p><ProjectBrandMark company={companyView} /><strong>Skala kolom {Math.round(zoom * 100)}%</strong><span>Geser untuk melihat bulan lain, klik Project untuk rinciannya.</span></p>
         <div className="project-market-global-toolbar" role="group" aria-label="Kontrol timeline Project">
           <button type="button" onClick={() => setBoundedZoom(zoomRef.current / 1.2)} aria-label="Perkecil timeline">−</button>
           <button type="button" onClick={() => setBoundedZoom(zoomRef.current * 1.2)} aria-label="Perbesar timeline">+</button>
@@ -377,7 +377,7 @@ export default function ProjectLifecycleMarketChart({ projects, transactions, ye
       </div>
 
       <div className="project-market-canvas">
-        <div ref={viewportRef} className="project-market-viewport" role="region" aria-label={`Timeline lifecycle Project ${year} ${companyView}`} tabIndex={0} onPointerDown={startPointer} onPointerMove={movePointer} onPointerUp={stopPointer} onPointerCancel={stopPointer}>
+        <div ref={viewportRef} className="project-market-viewport" role="region" aria-label={`Timeline Project ${year} ${companyView}`} tabIndex={0} onPointerDown={startPointer} onPointerMove={movePointer} onPointerUp={stopPointer} onPointerCancel={stopPointer}>
           <div className="project-market-chart" style={{ '--market-width': `${chartWidth}px`, '--axis-width': `${AXIS_WIDTH}px`, '--market-column': `${BASE_COLUMN * zoom}px` } as CSSProperties}>
             <div className="project-market-axis" aria-hidden="true">
               <strong>{year}</strong>
@@ -422,10 +422,10 @@ export default function ProjectLifecycleMarketChart({ projects, transactions, ye
       <div className="project-market-selection-actions"><button type="button" className="secondary-button" onClick={() => onOpen(selected.project)}>Buka Project</button>{selected.project.status === 'active' && onQuickComplete && <button type="button" className="primary-button" onClick={() => onQuickComplete(selected.project)}>Selesaikan Project</button>}</div>
     </aside>}
 
-    <footer className="project-market-legend" aria-label="Keterangan lifecycle Project">
+    <footer className="project-market-legend" aria-label="Keterangan grafik">
       <div><span className="age-band-swatches" aria-hidden="true"><i /><i /><i /><i /><i /></span><p><strong>Umur Project</strong><small>0–14 · 15–30 · 31–60 · 61–90 · 91+ hari</small></p></div>
-      <div><span className="activity-key" aria-hidden="true" /><p><strong>Rentang transaksi</strong><small>Transaksi pertama sampai transaksi terakhir</small></p></div>
-      <div><span className="completed-key" aria-hidden="true">✓</span><p><strong>Project selesai</strong><small>End-cap menandai lifecycle yang telah ditutup</small></p></div>
+      <div><span className="activity-key" aria-hidden="true" /><p><strong>Rentang transaksi</strong><small>Dari transaksi pertama sampai terakhir</small></p></div>
+      <div><span className="completed-key" aria-hidden="true">✓</span><p><strong>Project selesai</strong><small>Garis di ujung berarti Project sudah selesai</small></p></div>
     </footer></>}
   </section>
 }

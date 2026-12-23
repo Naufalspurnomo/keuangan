@@ -158,7 +158,7 @@ function ActiveCalendarSection({ portfolio, projects, asOf, onOpen }: { portfoli
       <div className="active-age-summary"><strong>{ordered.length}</strong><span>Project aktif</span><em>Tertua {oldestAge} hari</em></div>
     </header>
     {visible.length ? <>
-      <div className="active-calendar-toolbar"><span><Move size={14} /> Seret area kosong · klik candle untuk detail</span><b>Snapshot {calendar.snapshotLabel} · {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, ordered.length)} dari {ordered.length}</b></div>
+      <div className="active-calendar-toolbar"><span><Move size={14} /> Geser untuk melihat bulan lain, klik batang untuk detail</span><b>Snapshot {calendar.snapshotLabel} · {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, ordered.length)} dari {ordered.length}</b></div>
       <div className={`active-calendar-frame ${canScrollRight ? 'has-more-right' : ''}`}>
         <div ref={viewportRef} className="active-calendar-viewport" onScroll={syncPanCue} onPointerDown={startPan} onPointerMove={movePan} onPointerUp={stopPan} onPointerCancel={stopPan}>
           <div className="active-calendar" style={{ '--calendar-height': `${calendar.height}px`, '--project-columns': visible.length } as CSSProperties}>
@@ -200,13 +200,13 @@ function ActiveCalendarSection({ portfolio, projects, asOf, onOpen }: { portfoli
         }}><ArrowRight size={18} /></button>}
       </div>
       <footer>
-        <div className="candle-legend" aria-label="Keterangan project candle">
-          <div><span className="age-gradient" aria-hidden="true" /><p><strong>Warna umur bergerak bertahap</strong><small>Hijau: baru · kuning/oranye: menua · merah: 75+ hari</small></p></div>
+        <div className="candle-legend" aria-label="Keterangan grafik">
+          <div><span className="age-gradient" aria-hidden="true" /><p><strong>Warna menunjukkan umur Project</strong><small>Hijau: baru · kuning/oranye: mulai lama · merah: 75+ hari</small></p></div>
           <div><span className="activity-key" aria-hidden="true" /><p><strong>Garis putih = rentang transaksi</strong><small>Titik bawah: transaksi pertama · titik atas: transaksi terakhir</small></p></div>
         </div>
-        {pageCount > 1 && <nav aria-label={`Pagination chart ${portfolio}`}><button type="button" onClick={() => setPage((value) => Math.max(0, value - 1))} disabled={page === 0} aria-label={`Halaman sebelumnya ${portfolio}`}><ArrowLeft size={15} /></button><span>{page + 1} / {pageCount}</span><button type="button" onClick={() => setPage((value) => Math.min(pageCount - 1, value + 1))} disabled={page === pageCount - 1} aria-label={`Halaman berikutnya ${portfolio}`}><ArrowRight size={15} /></button></nav>}
+        {pageCount > 1 && <nav aria-label={`Halaman grafik ${portfolio}`}><button type="button" onClick={() => setPage((value) => Math.max(0, value - 1))} disabled={page === 0} aria-label={`Halaman sebelumnya ${portfolio}`}><ArrowLeft size={15} /></button><span>{page + 1} / {pageCount}</span><button type="button" onClick={() => setPage((value) => Math.min(pageCount - 1, value + 1))} disabled={page === pageCount - 1} aria-label={`Halaman berikutnya ${portfolio}`}><ArrowRight size={15} /></button></nav>}
       </footer>
-    </> : <p className="active-age-empty">Tidak ada Project aktif pada unit ini.</p>}
+    </> : <p className="active-age-empty">Belum ada Project aktif di unit ini.</p>}
   </section>
 }
 
@@ -222,7 +222,7 @@ export default function ActiveProjectAgeChart({ projects, portfolios, query, asO
     .filter((section) => section.projects.length)
 
   return <section className="active-project-age-report" aria-label="Timeline kalender Project aktif">
-    <header className="active-project-age-head"><div><p className="eyebrow">ACTIVE PROJECT MARKET</p><h2>Timeline kalender Project aktif</h2><span>Setiap candle adalah Project. Posisi bulan, tanggal mulai, panjang durasi, dan warna umur memakai data snapshot yang sama.</span></div><strong>{chartProjects.length} Project aktif</strong></header>
-    {sections.length ? <div className="active-age-sections">{sections.map((section) => <ActiveCalendarSection key={section.portfolio} {...section} asOf={asOf} onOpen={onOpen} />)}</div> : <p className="active-age-empty">Tidak ada Project aktif untuk filter ini.</p>}
+    <header className="active-project-age-head"><div><p className="eyebrow">PROJECT AKTIF</p><h2>Timeline kalender Project aktif</h2><span>Setiap batang adalah satu Project. Makin panjang, makin lama berjalan.</span></div><strong>{chartProjects.length} Project aktif</strong></header>
+    {sections.length ? <div className="active-age-sections">{sections.map((section) => <ActiveCalendarSection key={section.portfolio} {...section} asOf={asOf} onOpen={onOpen} />)}</div> : <p className="active-age-empty">Tidak ada Project aktif yang cocok.</p>}
   </section>
 }

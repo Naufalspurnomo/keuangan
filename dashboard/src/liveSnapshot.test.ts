@@ -57,7 +57,7 @@ describe('loadLiveSnapshot', () => {
   it('rejects cross-origin URLs before making a request', async () => {
     const request = vi.fn()
 
-    await expect(loadLiveSnapshot('https://attacker.example/snapshot', request)).rejects.toThrow('Snapshot harus same-origin.')
+    await expect(loadLiveSnapshot('https://attacker.example/snapshot', request)).rejects.toThrow('Alamat server tidak sesuai. Muat ulang halaman.')
     expect(request).not.toHaveBeenCalled()
   })
 
@@ -65,21 +65,21 @@ describe('loadLiveSnapshot', () => {
     const response = new Response('<html>login</html>', { status: 401, headers: { 'content-type': 'text/html' } })
     const json = vi.spyOn(response, 'json')
 
-    await expect(loadLiveSnapshot(undefined, vi.fn(async () => response))).rejects.toThrow('Snapshot unavailable (401)')
+    await expect(loadLiveSnapshot(undefined, vi.fn(async () => response))).rejects.toThrow('Data belum bisa dibuka (401)')
     expect(json).not.toHaveBeenCalled()
   })
 
   it('rejects successful non-JSON responses', async () => {
     const response = new Response('<html>login</html>', { status: 200, headers: { 'content-type': 'text/html' } })
 
-    await expect(loadLiveSnapshot(undefined, vi.fn(async () => response))).rejects.toThrow('Respons snapshot bukan JSON.')
+    await expect(loadLiveSnapshot(undefined, vi.fn(async () => response))).rejects.toThrow('Jawaban server tidak terbaca. Coba lagi.')
   })
 
   it.each([
-    ['null payload', null, 'Snapshot tidak valid.'],
-    ['wrong contract version', { ...validLiveSnapshot(), version: 'dashboard.snapshot.v2' }, 'Kontrak snapshot tidak cocok.'],
-    ['missing metadata', { ...validLiveSnapshot(), meta: null }, 'Kontrak snapshot tidak cocok.'],
-    ['non-array transactions', { ...validLiveSnapshot(), transactions: {} }, 'Kontrak snapshot tidak cocok.'],
+    ['null payload', null, 'Data dari server tidak terbaca. Coba lagi.'],
+    ['wrong contract version', { ...validLiveSnapshot(), version: 'dashboard.snapshot.v2' }, 'Data dari server tidak terbaca. Coba lagi.'],
+    ['missing metadata', { ...validLiveSnapshot(), meta: null }, 'Data dari server tidak terbaca. Coba lagi.'],
+    ['non-array transactions', { ...validLiveSnapshot(), transactions: {} }, 'Data dari server tidak terbaca. Coba lagi.'],
   ])('rejects %s', async (_label, payload, message) => {
     await expect(loadLiveSnapshot(undefined, vi.fn(async () => jsonResponse(payload)))).rejects.toThrow(message)
   })

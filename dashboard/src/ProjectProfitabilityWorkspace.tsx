@@ -1,4 +1,4 @@
-import { Eye, RefreshCw, ScanLine, ShieldCheck } from 'lucide-react'
+import { Eye, ScanLine, ShieldCheck } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
@@ -8,6 +8,7 @@ import { createProjectEvidenceApi, type ProjectEvidenceApi, type ProjectTransact
 import type { ProjectPaymentSummary } from './projectDocuments'
 import { visibleProjectStatus } from './projectStatus'
 import { useNotification } from './Notifications'
+import RefreshButton from './RefreshButton'
 
 const IDR = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 })
 const COMPACT = new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 })
@@ -18,8 +19,8 @@ function sum(rows: FinanceTransaction[]) {
 }
 
 function evidenceLabel(row: FinanceTransaction) {
-  if (row.evidence_source === 'media_ocr') return row.ocr_mode ? `Media OCR · ${row.ocr_mode}` : 'Media OCR'
-  if (row.evidence_source === 'message') return 'Pesan sumber tercatat'
+  if (row.evidence_source === 'media_ocr') return row.ocr_mode ? `Dibaca dari foto · ${row.ocr_mode}` : 'Dibaca dari foto'
+  if (row.evidence_source === 'message') return 'Dari pesan WhatsApp'
   return row.input_source || 'Input manual'
 }
 
@@ -70,7 +71,7 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
     } catch (reason) {
       if (request === activeController.current) {
         setSummary(null)
-        setError(paymentSummaryErrorMessage(reason, 'Nilai kontrak dan sisa kontrak belum dapat dimuat.'))
+        setError(paymentSummaryErrorMessage(reason, 'Nilai kontrak belum bisa dimuat.'))
       }
     } finally {
       if (request === activeController.current) setLoading(false)
@@ -90,7 +91,7 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
       const result = await api.listExpenseClassifications(project.id)
       if (request === classificationController.current) setClassifications(result)
     } catch {
-      if (request === classificationController.current) setClassificationError('Pemeriksaan jenis pengeluaran belum dapat dimuat.')
+      if (request === classificationController.current) setClassificationError('Jenis pengeluaran belum bisa dimuat.')
     }
   }, [api, project.id])
   useEffect(() => { void loadClassifications(); return () => { classificationController.current += 1 } }, [loadClassifications])
@@ -101,10 +102,10 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
     setClassificationError('')
     try {
       await api.classifyExpense(project.id, row.id, classification, { amount: row.amount, date: row.date, description: row.notes, category: row.category ?? null }).submit(session)
-      if (activeProjectId.current === project.id) notify('Peninjauan jenis pengeluaran tersimpan.', 'success')
+      if (activeProjectId.current === project.id) notify('Jenis pengeluaran tersimpan.', 'success')
       if (activeProjectId.current === project.id) await loadClassifications()
     } catch (reason) {
-      if (activeProjectId.current === project.id) setClassificationError(reason instanceof Error ? reason.message : 'Jenis pengeluaran belum dapat disimpan.')
+      if (activeProjectId.current === project.id) setClassificationError(reason instanceof Error ? reason.message : 'Jenis pengeluaran belum bisa disimpan.')
     } finally {
       setClassifying('')
     }
@@ -116,7 +117,7 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
       setEvidence(await evidenceApi.list(project.id))
     } catch {
       setEvidence([])
-      setEvidenceError('Bukti transaksi belum dapat dimuat.')
+      setEvidenceError('Bukti transaksi belum bisa dimuat.')
     }
   }, [evidenceApi, project.id])
 
@@ -169,7 +170,7 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
   return <section className="project-profitability" aria-busy={loading}>
     <header className="project-profitability-head">
       <div><p className="eyebrow">KEUANGAN PROJECT</p><h2>Ringkasan keuangan</h2><p>Dompet {project.wallet} · {rows.length} transaksi tercatat</p></div>
-      <button type="button" className="secondary-button" onClick={() => { void load(); void loadClassifications() }} disabled={loading}><RefreshCw size={15} /> Perbarui ringkasan</button>
+      <RefreshButton label="Perbarui ringkasan" loading={loading} onClick={() => { void load(); void loadClassifications() }} />
     </header>
     {error && <p role="alert" className="document-state-alert">{error}</p>}
     {classificationError && <p role="alert" className="document-state-alert">{classificationError}</p>}
@@ -178,19 +179,19 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
     <section className="project-profitability-metrics" aria-label={`Ringkasan kas ${project.name}`}>
       <article><small>Nilai kontrak</small><strong>{contract === null ? '—' : IDR.format(contract)}</strong></article>
       <article><small>Kas masuk</small><strong className="positive">{IDR.format(report.income)}</strong></article>
-      <article><small>Sisa nilai kontrak</small><strong>{summary?.contract_outstanding == null ? '—' : IDR.format(summary.contract_outstanding)}</strong><span>Menurut alokasi pembayaran</span></article>
+      <article><small>Sisa nilai kontrak</small><strong>{summary?.contract_outstanding == null ? '—' : IDR.format(summary.contract_outstanding)}</strong><span>Dari pembayaran yang masuk</span></article>
       <article><small>Invoice belum lunas</small><strong>{summary == null ? '—' : IDR.format(summary.invoices.reduce((total, invoice) => total + invoice.outstanding, 0))}</strong><span>Berbeda dari sisa nilai kontrak</span></article>
-      <article><small>Pengeluaran Project tercatat</small><strong className="negative">{IDR.format(report.expense)}</strong></article>
-      <article><small>Gaji/upah tercatat</small><strong>{IDR.format(report.salary)}</strong></article>
+      <article><small>Pengeluaran Project</small><strong className="negative">{IDR.format(report.expense)}</strong></article>
+      <article><small>Gaji/upah</small><strong>{IDR.format(report.salary)}</strong></article>
       <article><small>Arus kas bersih</small><strong className={report.net >= 0 ? 'positive' : 'negative'}>{IDR.format(report.net)}</strong></article>
-      <article><small>Perkiraan laba/rugi sementara</small><strong className={margin === null || margin >= 0 ? 'positive' : 'negative'}>{margin === null ? '—' : IDR.format(margin)}</strong>{marginPct !== null && <span>{marginPct.toLocaleString('id-ID', { maximumFractionDigits: 1 })}% dari nilai kontrak</span>}</article>
+      <article><small>Laba/rugi sementara</small><strong className={margin === null || margin >= 0 ? 'positive' : 'negative'}>{margin === null ? '—' : IDR.format(margin)}</strong>{marginPct !== null && <span>{marginPct.toLocaleString('id-ID', { maximumFractionDigits: 1 })}% dari nilai kontrak</span>}</article>
     </section>
-    <p className="payment-summary-warning">{localReview ? 'Berdasarkan transaksi Project yang tercatat.' : report.finalized ? 'Laba rugi final berdasarkan seluruh pemasukan dan pengeluaran Project. Transaksi baru tetap memperbarui angka ini secara realtime.' : 'Laba rugi akan tersedia setelah Project dinyatakan selesai.'}</p>
+    <p className="payment-summary-warning">{localReview ? 'Dihitung dari transaksi Project.' : report.finalized ? 'Dihitung dari semua transaksi Project. Kalau ada transaksi baru, angkanya ikut berubah.' : 'Laba rugi final muncul setelah Project selesai.'}</p>
     </div>
     <div className="project-finance-pane" hidden={view !== 'profit'}>
     <section id="project-finance-profit" className="project-cost-breakdown" aria-label="Laba rugi Project">
       <h3>{report.finalized && !localReview ? 'Laba Rugi Final' : 'Laba Rugi'}</h3>
-      {!report.finalized && !localReview ? <p>Laporan muncul otomatis setelah Project berstatus Selesai.</p> : <>
+      {!report.finalized && !localReview ? <p>Muncul otomatis setelah Project ditandai Selesai.</p> : <>
         <div className="project-profitability-metrics">
           <article><small>Total pemasukan</small><strong className="positive">{IDR.format(report.income)}</strong></article>
           <article><small>Total pengeluaran</small><strong className="negative">{IDR.format(report.expense)}</strong></article>
@@ -198,16 +199,16 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
           <article><small>Potongan investor</small><strong>{report.investorRate ? IDR.format(report.investorShare) : 'Tidak berlaku'}</strong><span>{report.investorRate ? '5% dari pemasukan · Holla / Texturin Surabaya' : 'Perusahaan lain'}</span></article>
           <article><small>Laba bersih</small><strong className={(report.netAfterInvestor ?? 0) >= 0 ? 'positive' : 'negative'}>{IDR.format(report.netAfterInvestor ?? report.net)}</strong></article>
         </div>
-        <p className="payment-summary-warning">{localReview ? 'Berdasarkan transaksi Project yang tercatat.' : 'Rumus: pemasukan − seluruh pengeluaran. Transaksi baru setelah Project selesai tetap masuk realtime.'}</p>
+        <p className="payment-summary-warning">{localReview ? 'Dihitung dari transaksi Project.' : 'Pemasukan dikurangi semua pengeluaran, termasuk transaksi susulan.'}</p>
       </>}
     </section>
     </div>
     <div className="project-finance-pane" hidden={view !== 'cash'}>
     <section id="project-finance-cash" className="project-finance-filters" aria-label="Filter arus kas">
-      <h3>Arus Kas</h3><p>Ringkasan di atas mencakup seluruh transaksi tercatat. Filter berikut berlaku untuk tren dan daftar transaksi.</p>
+      <h3>Arus Kas</h3><p>Filter ini untuk grafik dan daftar di bawah. Ringkasan di atas tetap dari semua transaksi.</p>
       <label>Dari tanggal <input type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /></label>
       <label>Sampai tanggal <input type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /></label>
-      {dateFrom && dateTo && dateFrom > dateTo && <p role="alert">Tanggal awal harus sebelum atau sama dengan tanggal akhir.</p>}
+      {dateFrom && dateTo && dateFrom > dateTo && <p role="alert">Tanggal awal tidak boleh lewat dari tanggal akhir.</p>}
     </section>
     <div className="project-profitability-grid">
       <section className="project-profitability-chart" aria-label="Tren pemasukan dan biaya Project">
@@ -215,13 +216,13 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
         {report.monthly.length ? <>
           <ResponsiveContainer width="100%" height={260}><BarChart data={report.monthly} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}><CartesianGrid vertical={false} stroke="var(--line)" strokeDasharray="3 3" /><XAxis dataKey="month" tickFormatter={monthLabel} axisLine={false} tickLine={false} /><YAxis width={58} tickFormatter={(value) => COMPACT.format(Number(value))} axisLine={false} tickLine={false} /><Tooltip formatter={(value) => IDR.format(Number(value))} labelFormatter={(value) => monthLabel(String(value))} /><Legend /><Bar dataKey="income" name="Pemasukan" fill="var(--positive)" radius={[4, 4, 0, 0]} /><Bar dataKey="expense" name="Pengeluaran" fill="var(--negative)" radius={[4, 4, 0, 0]} /></BarChart></ResponsiveContainer>
           <div className="project-monthly-table-wrap"><table className="project-monthly-table"><caption>Data tren bulanan</caption><thead><tr><th>Bulan</th><th>Pemasukan</th><th>Pengeluaran</th><th>Arus kas bersih</th></tr></thead><tbody>{report.monthly.map((item) => <tr key={item.month}><td>{monthLabel(item.month)}</td><td>{IDR.format(item.income)}</td><td>{IDR.format(item.expense)}</td><td>{IDR.format(item.income - item.expense)}</td></tr>)}</tbody></table></div>
-        </> : <p>Belum ada tren transaksi.</p>}
+        </> : <p>Belum ada transaksi.</p>}
       </section>
     </div>
     <section className="project-evidence-list" aria-label="Bukti transaksi Project">
-      <header><div><ShieldCheck size={17} /><strong>Bukti transaksi</strong></div><span>Foto privat · satu foto per transaksi</span></header>
+      <header><div><ShieldCheck size={17} /><strong>Bukti transaksi</strong></div><span>Satu foto per transaksi, hanya admin yang bisa lihat</span></header>
       {evidenceError && <p role="alert" className="document-state-alert">{evidenceError}</p>}
-      {!filteredRows.length && <p>Tidak ada transaksi untuk periode ini.</p>}
+      {!filteredRows.length && <p>Tidak ada transaksi di periode ini.</p>}
       {(showAllRows ? filteredRows : filteredRows.slice(0, 5)).map((row) => {
         const item = evidenceBySource.get(row.id)
         return <article key={row.id}>
@@ -233,7 +234,7 @@ export default function ProjectProfitabilityWorkspace({ project, rows, api, sess
           </div>
         </article>
       })}
-      {filteredRows.length > 5 && <button type="button" className="secondary-button" onClick={() => setShowAllRows((current) => !current)}>{showAllRows ? 'Tampilkan lebih sedikit' : `Lihat semua ${filteredRows.length} transaksi`}</button>}
+      {filteredRows.length > 5 && <button type="button" className="secondary-button" onClick={() => setShowAllRows((current) => !current)}>{showAllRows ? 'Tampilkan sedikit' : `Lihat semua ${filteredRows.length} transaksi`}</button>}
     </section>
     </div>
   </section>

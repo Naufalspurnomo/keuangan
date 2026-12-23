@@ -64,7 +64,7 @@ describe('useFinanceWorkspace', () => {
     const draft = createEmptyDocumentDraft(created!.id, 'invoice', '2026-11-01')
     draft.lines[0] = { ...draft.lines[0], description: 'Termin', unit_price: 1000 }
     await documentApi.createDocument(draft).submit(session)
-    expect(() => act(() => hook.result.current.removeProject(created!.id))).toThrow(/masih memiliki dokumen/)
+    expect(() => act(() => hook.result.current.removeProject(created!.id))).toThrow(/masih punya dokumen/)
     expect(hook.result.current.workspace.projects.some((item) => item.id === created!.id)).toBe(true)
   })
 

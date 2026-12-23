@@ -123,14 +123,14 @@ function record(value: unknown): Record<string, unknown> | null {
 function sameOriginPath(endpoint: string) {
   const target = new URL(endpoint, window.location.origin)
   if (target.origin !== window.location.origin) {
-    throw new TransactionWriteError('Endpoint pencatatan harus same-origin.', { code: 'cross_origin_endpoint' })
+    throw new TransactionWriteError('Alamat server tidak sesuai. Muat ulang halaman.', { code: 'cross_origin_endpoint' })
   }
   return target.pathname + target.search
 }
 
 async function jsonResponse(response: Response, contract: string, writeAttempt = false): Promise<Record<string, unknown>> {
   const uncertain = writeAttempt && (response.ok || response.status === 408 || response.status >= 500)
-  const unknownMessage = 'Status transaksi belum pasti. Coba lagi dengan isian yang sama. Jika memuat ulang halaman, periksa riwayat sebelum mencatat kembali.'
+  const unknownMessage = 'Belum pasti tersimpan. Simpan lagi tanpa mengubah isian, atau cek daftar transaksi dulu.'
   if (!response.headers.get('content-type')?.toLocaleLowerCase('en-US').includes('application/json')) {
     throw new TransactionWriteError(uncertain ? unknownMessage : `Respons ${contract} bukan JSON.`, {
       code: 'invalid_response',
@@ -159,8 +159,8 @@ function apiError(body: Record<string, unknown>, status: number) {
   const serverMessage = typeof error?.message === 'string' ? error.message : ''
   const uncertain = status === 408 || status >= 500
   const fallback = uncertain
-    ? 'Hasil pencatatan belum dapat dipastikan. Coba lagi dengan permintaan yang sama.'
-    : 'Transaksi ditolak dan belum dicatat.'
+    ? 'Belum pasti tersimpan. Coba lagi.'
+    : 'Transaksi belum tersimpan. Cek isiannya.'
   return new TransactionWriteError(uncertain ? fallback : serverMessage || fallback, {
     code,
     uncertain,
@@ -181,7 +181,7 @@ export async function loadTransactionWriteSession(options: ApiOptions = {}): Pro
       headers: { Accept: 'application/json' },
     })
   } catch {
-    throw new TransactionWriteError('Status pencatatan tidak dapat dimuat.', {
+    throw new TransactionWriteError('Pencatatan belum siap. Coba lagi.', {
       code: 'write_session_unavailable',
       retryable: true,
     })
@@ -198,7 +198,7 @@ export async function loadTransactionWriteSession(options: ApiOptions = {}): Pro
         && typeof capabilities.canonical_finance_writes_enabled !== 'boolean')
       || (capabilities?.canonical_debt_writes_enabled !== undefined
         && typeof capabilities.canonical_debt_writes_enabled !== 'boolean')) {
-    throw new TransactionWriteError('Kontrak sesi pencatatan tidak cocok.', { code: 'invalid_write_session' })
+    throw new TransactionWriteError('Jawaban server tidak terbaca. Muat ulang halaman.', { code: 'invalid_write_session' })
   }
   return {
     csrfToken: data.csrf_token,
@@ -247,7 +247,7 @@ function recordedTransaction(body: Record<string, unknown>, response: Response):
     && data.sheet_message_id === undefined
     && data.projection_status === undefined
   if (!data || (!sheetValid && !postgresValid)) {
-    throw new TransactionWriteError('Server belum memberikan bukti pencatatan yang lengkap.', {
+    throw new TransactionWriteError('Belum pasti tersimpan. Cek daftar transaksi.', {
       code: 'unverified_recording',
       uncertain: true,
       retryable: true,
@@ -284,7 +284,7 @@ export function createTransactionWriteAttempt(
   const request = options.request ?? fetch
   const idempotencyKey = (options.keyFactory ?? generateIdempotencyKey)()
   if (!/^\S{16,128}$/.test(idempotencyKey)) {
-    throw new TransactionWriteError('Idempotency key tidak valid.', { code: 'invalid_idempotency_key' })
+    throw new TransactionWriteError('Permintaan tidak dikenali. Muat ulang halaman.', { code: 'invalid_idempotency_key' })
   }
   const immutablePayload = Object.freeze({ ...payload })
   const body = JSON.stringify({ idempotency_key: idempotencyKey, ...immutablePayload })
@@ -294,12 +294,12 @@ export function createTransactionWriteAttempt(
     payload: immutablePayload,
     async submit(session: TransactionWriteSession) {
       if (!session.canonicalWritesEnabled) {
-        throw new TransactionWriteError('Pencatatan transaksi kanonis belum diaktifkan.', {
+        throw new TransactionWriteError('Transaksi belum bisa dicatat saat ini.', {
           code: 'canonical_finance_writes_disabled',
         })
       }
       if (typeof session.csrfToken !== 'string' || session.csrfToken.length < 16) {
-        throw new TransactionWriteError('Sesi pencatatan tidak valid.', { code: 'invalid_write_session' })
+        throw new TransactionWriteError('Sesi sudah habis. Muat ulang halaman.', { code: 'invalid_write_session' })
       }
       let response: Response
       try {
@@ -317,7 +317,7 @@ export function createTransactionWriteAttempt(
           body,
         })
       } catch {
-        throw new TransactionWriteError('Koneksi terputus dan status transaksi belum pasti. Coba lagi dengan isian yang sama. Jika memuat ulang halaman, periksa riwayat sebelum mencatat kembali.', {
+        throw new TransactionWriteError('Koneksi terputus, jadi belum pasti tersimpan. Simpan lagi tanpa mengubah isian, atau cek daftar transaksi dulu.', {
           code: 'transaction_outcome_unknown',
           uncertain: true,
           retryable: true,
@@ -327,7 +327,7 @@ export function createTransactionWriteAttempt(
       if (!response.ok) throw apiError(responseBody, response.status)
       const recorded = recordedTransaction(responseBody, response)
       if (recorded.authority !== 'postgresql') {
-        throw new TransactionWriteError('Server belum memberikan bukti pencatatan PostgreSQL.', {
+        throw new TransactionWriteError('Belum pasti tersimpan. Cek daftar transaksi.', {
           code: 'unverified_recording', uncertain: true, retryable: true, status: response.status,
         })
       }
@@ -341,13 +341,13 @@ export function createCanonicalTransactionMutation(
   options: WriteAttemptOptions = {},
 ) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.transactionId)) {
-    throw new TransactionWriteError('ID transaksi kanonis tidak valid.', { code: 'invalid_transaction_id' })
+    throw new TransactionWriteError('Transaksi ini tidak dikenali. Muat ulang halaman.', { code: 'invalid_transaction_id' })
   }
   if (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1) {
-    throw new TransactionWriteError('Versi transaksi tidak valid.', { code: 'invalid_transaction_version' })
+    throw new TransactionWriteError('Transaksi ini sudah berubah. Muat ulang halaman.', { code: 'invalid_transaction_version' })
   }
   const reason = input.reason.trim()
-  if (!reason) throw new TransactionWriteError('Alasan wajib diisi.', { code: 'reason_required' })
+  if (!reason) throw new TransactionWriteError('Alasan harus diisi.', { code: 'reason_required' })
   if (input.action === 'correction'
       && input.amount === undefined
       && input.adminFee === undefined
@@ -355,14 +355,14 @@ export function createCanonicalTransactionMutation(
       && input.description === undefined
       && input.category === undefined
       && input.purchasedBy === undefined) {
-    throw new TransactionWriteError('Koreksi harus mengubah tanggal, nominal, keterangan, atau kategori.', { code: 'empty_correction' })
+    throw new TransactionWriteError('Belum ada yang diubah.', { code: 'empty_correction' })
   }
   const params = new URLSearchParams({ action: input.action, transaction_id: input.transactionId })
   const endpoint = sameOriginPath(`${options.endpoint ?? TRANSACTIONS_ENDPOINT}?${params.toString()}`)
   const request = options.request ?? fetch
   const idempotencyKey = (options.keyFactory ?? generateIdempotencyKey)()
   if (!/^\S{16,128}$/.test(idempotencyKey)) {
-    throw new TransactionWriteError('Idempotency key tidak valid.', { code: 'invalid_idempotency_key' })
+    throw new TransactionWriteError('Permintaan tidak dikenali. Muat ulang halaman.', { code: 'invalid_idempotency_key' })
   }
   const body = JSON.stringify({
     idempotency_key: idempotencyKey,
@@ -380,12 +380,12 @@ export function createCanonicalTransactionMutation(
     idempotencyKey,
     async submit(session: TransactionWriteSession): Promise<CanonicalTransactionMutationResult> {
       if (!session.canonicalWritesEnabled) {
-        throw new TransactionWriteError('Perubahan transaksi belum diaktifkan.', {
+        throw new TransactionWriteError('Transaksi belum bisa diubah saat ini.', {
           code: 'canonical_finance_writes_disabled',
         })
       }
       if (typeof session.csrfToken !== 'string' || session.csrfToken.length < 16) {
-        throw new TransactionWriteError('Sesi pencatatan tidak valid.', { code: 'invalid_write_session' })
+        throw new TransactionWriteError('Sesi sudah habis. Muat ulang halaman.', { code: 'invalid_write_session' })
       }
       let response: Response
       try {
@@ -403,7 +403,7 @@ export function createCanonicalTransactionMutation(
           body,
         })
       } catch {
-        throw new TransactionWriteError('Koneksi terputus dan status perubahan belum pasti. Coba lagi dengan isian yang sama. Jika memuat ulang halaman, periksa riwayat sebelum mengulangi perubahan.', {
+        throw new TransactionWriteError('Koneksi terputus, jadi belum pasti tersimpan. Simpan lagi tanpa mengubah isian, atau cek daftar transaksi dulu.', {
           code: 'transaction_outcome_unknown',
           uncertain: true,
           retryable: true,
@@ -419,7 +419,7 @@ export function createCanonicalTransactionMutation(
           || !Number.isSafeInteger(transaction.version)
           || (status !== 'correction' && status !== 'reversal')
           || typeof data?.duplicate !== 'boolean') {
-        throw new TransactionWriteError('Server belum memberikan bukti perubahan yang lengkap.', {
+        throw new TransactionWriteError('Belum pasti tersimpan. Cek daftar transaksi.', {
           code: 'unverified_mutation', uncertain: true, retryable: true, status: response.status,
         })
       }

@@ -74,7 +74,7 @@ describe('LiveSnapshotBanner', () => {
     await waitFor(() => expect(screen.getByRole('region', { name: 'Status data' })).toBeTruthy())
     expect(screen.getByText('Ringkasan keuangan')).toBeTruthy()
     expect(screen.getAllByText((text) => text.replace(/\s/g, '') === 'Rp15.000.000')).toHaveLength(2)
-    expect(screen.getByText(/12 baris valid · 1 perlu ditinjau/)).toBeTruthy()
+    expect(screen.getByText(/12 transaksi · 1 perlu dicek/)).toBeTruthy()
     expect(screen.getByText(/Segar · Data sampai 1 November 2026/)).toBeTruthy()
     expect(loader).toHaveBeenCalledTimes(1)
     expect(loader).toHaveBeenCalledWith(expect.objectContaining({
@@ -85,16 +85,16 @@ describe('LiveSnapshotBanner', () => {
 
   it('fails closed and retries without displaying demo data as live', async () => {
     const loader = vi.fn()
-      .mockRejectedValueOnce(new Error('Snapshot unavailable (503)'))
+      .mockRejectedValueOnce(new Error('Data belum bisa dibuka (503)'))
       .mockResolvedValueOnce(snapshot())
     render(<LiveSnapshotBanner loader={loader} />)
 
     const error = await screen.findByRole('alert')
-    expect(error.textContent).toContain('Data belum tersedia')
-    expect(error.textContent).toContain('Snapshot unavailable (503)')
+    expect(error.textContent).toContain('Data belum bisa dibuka')
+    expect(error.textContent).toContain('Data belum bisa dibuka (503)')
     expect(screen.queryByText('Rp15.000.000')).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Coba lagi data' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Coba lagi' }))
 
     await waitFor(() => expect(screen.getByText('Ringkasan keuangan')).toBeTruthy())
     expect(loader).toHaveBeenCalledTimes(2)
@@ -130,10 +130,11 @@ describe('LiveSnapshotBanner', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Muat ulang data' }))
 
     const warning = await screen.findByRole('alert')
-    expect(warning).toHaveTextContent('Data tidak terverifikasi')
+    expect(warning).toHaveTextContent('Bukan angka terbaru')
     expect(warning).toHaveTextContent('refresh offline')
     expect(screen.queryByText(/Segar ·/)).toBeNull()
-    expect(screen.getAllByText(/pembacaan terakhir/i)).toHaveLength(2)
+    expect(screen.getByText(/masih yang sebelumnya/i)).toBeTruthy()
+    expect(screen.getByText(/terakhir diperbarui/i)).toBeTruthy()
     expect(screen.getByRole('region', { name: 'Status data' })).toHaveClass('live-snapshot--refresh-error')
     expect(screen.getByRole('region', { name: 'Status data' })).not.toHaveClass('live-snapshot--error')
   })

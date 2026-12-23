@@ -56,7 +56,7 @@ describe('Project transaction evidence', () => {
     const project = workspace.projects.find((item) => item.id === row.project_id)!
     const evidence = { list: vi.fn(async () => { throw new Error('offline') }) } as unknown as ProjectEvidenceApi
     render(<ProjectTransactionTable project={project} rows={[row]} projects={[project]} evidenceApi={evidence} session={session} />)
-    expect(await screen.findByRole('alert')).toHaveTextContent('Daftar bukti belum dapat dimuat')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Foto bukti belum bisa dimuat')
     expect(screen.queryByText('Belum ada foto')).toBeNull()
   })
 })

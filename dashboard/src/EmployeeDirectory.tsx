@@ -1,21 +1,22 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Plus, RefreshCw } from 'lucide-react'
+import { Plus } from 'lucide-react'
+import RefreshButton from './RefreshButton'
 import { Modal } from './FinanceForms'
 import { useNotification } from './Notifications'
 
 type Employee = { id: string; name: string; active: boolean; revision: string }
 type Directory = { employees: Employee[]; csrf: string }
 type Dialog = { action: 'create' } | { action: 'disable' | 'enable'; row: Employee }
-const titles = { create: 'Tambah karyawan', disable: 'Nonaktifkan karyawan?', enable: 'Aktifkan kembali?' }
-const labels = { create: 'Simpan karyawan', disable: 'Nonaktifkan', enable: 'Aktifkan kembali' }
-const result = { create: 'Akun berhasil dibuat.', disable: 'Akun dinonaktifkan.', enable: 'Akun aktif kembali.' }
+const titles = { create: 'Tambah karyawan', disable: 'Nonaktifkan karyawan?', enable: 'Aktifkan lagi?' }
+const labels = { create: 'Simpan karyawan', disable: 'Nonaktifkan', enable: 'Aktifkan lagi' }
+const result = { create: 'Akun berhasil dibuat.', disable: 'Akun dinonaktifkan.', enable: 'Akun aktif lagi.' }
 
 async function directoryRequest(options: RequestInit): Promise<Directory> {
   const res = await fetch('/admin/api/presensi-employees.php', { credentials: 'same-origin', cache: 'no-store', ...options })
   const data = await res.json()
-  if (!res.ok) throw new Error(data?.error?.message || 'Akses karyawan tidak tersedia.')
+  if (!res.ok) throw new Error(data?.error?.message || 'Data karyawan tidak bisa dibuka.')
   if (data?.version !== 'presensi.employees.v1' || !Array.isArray(data.employees) || !data.csrf) {
-    throw new Error('Muat ulang halaman untuk memeriksa sesi admin.')
+    throw new Error('Sesi admin belum terbaca. Muat ulang halaman.')
   }
   return data
 }
@@ -35,7 +36,7 @@ export default function EmployeeDirectory({ onShowHistory }: { onShowHistory?: (
       if (!controller.signal.aborted) setDirectory(data)
     }).catch(reason => {
       if (!controller.signal.aborted) setError(reason instanceof Error && !(reason instanceof TypeError || reason instanceof SyntaxError)
-        ? reason.message : 'Daftar belum dapat dimuat. Coba lagi.')
+        ? reason.message : 'Daftar belum bisa dimuat. Coba lagi.')
     })
     return () => controller.abort()
   }, [reload])
@@ -51,7 +52,7 @@ export default function EmployeeDirectory({ onShowHistory }: { onShowHistory?: (
     const fields = new FormData(event.currentTarget)
     const action = dialog.action
     const name = dialog.action === 'create' ? String(fields.get('name') ?? '').trim() : dialog.row.name
-    if (!name || new TextEncoder().encode(name).length > 100) return setError('Periksa nama karyawan. Batasnya 100 byte.')
+    if (!name || new TextEncoder().encode(name).length > 100) return setError('Nama belum sesuai, maksimal 100 karakter.')
     const body = dialog.action === 'create' ? { action, name } :
       { action, id: dialog.row.id, revision: dialog.row.revision }
     setBusy(true)
@@ -66,7 +67,7 @@ export default function EmployeeDirectory({ onShowHistory }: { onShowHistory?: (
       notify(name + ' — ' + result[action], 'success')
     } catch (reason) {
       setError(reason instanceof Error && !(reason instanceof TypeError || reason instanceof SyntaxError || reason instanceof DOMException)
-        ? reason.message : 'Hasil simpan belum diketahui. Tutup formulir dan muat ulang daftar sebelum mencoba lagi.')
+        ? reason.message : 'Belum pasti tersimpan. Tutup form ini dan muat ulang daftar sebelum mencoba lagi.')
     } finally { setBusy(false) }
   }
 
@@ -77,8 +78,8 @@ export default function EmployeeDirectory({ onShowHistory }: { onShowHistory?: (
     <header>
       <h2>Karyawan</h2>
       <div className="employee-actions">
-        <button className="secondary-button" aria-label="Muat ulang daftar karyawan" disabled={busy || (!directory && !error)}
-          onClick={() => { change(null); setDirectory(null); setReload(n => n + 1) }}><RefreshCw size={16} /></button>
+        <RefreshButton label="Muat ulang daftar karyawan" disabled={busy || (!directory && !error)}
+          onClick={() => { change(null); setDirectory(null); setReload(n => n + 1) }} />
         <button className="primary-button" disabled={!directory || busy} onClick={() => change({ action: 'create' })}><Plus size={16} /> Tambah karyawan</button>
       </div>
     </header>
@@ -97,8 +98,8 @@ export default function EmployeeDirectory({ onShowHistory }: { onShowHistory?: (
         <span>{row.active ? 'Aktif' : 'Nonaktif'}</span>
         <div className="employee-actions">
           {onShowHistory && <button className="secondary-button" aria-label={'Lihat riwayat ' + row.name} onClick={() => onShowHistory(row.id, row.name)}>Riwayat</button>}
-          <button className="secondary-button" aria-label={(row.active ? 'Nonaktifkan ' : 'Aktifkan kembali ') + row.name}
-            onClick={() => change({ action: row.active ? 'disable' : 'enable', row })}>{row.active ? 'Nonaktifkan' : 'Aktifkan kembali'}</button>
+          <button className="secondary-button" aria-label={(row.active ? 'Nonaktifkan ' : 'Aktifkan lagi ') + row.name}
+            onClick={() => change({ action: row.active ? 'disable' : 'enable', row })}>{row.active ? 'Nonaktifkan' : 'Aktifkan lagi'}</button>
         </div>
       </div>)}
       {!visible.length && <p>Tidak ada karyawan yang cocok.</p>}
@@ -110,8 +111,8 @@ export default function EmployeeDirectory({ onShowHistory }: { onShowHistory?: (
             <label>Nama karyawan<input name="name" required maxLength={100} autoComplete="off" /></label>
           </> : <strong>{dialog.row.name}</strong>}
           {dialog.action === 'create'
-            ? <p>Karyawan masuk ke Presensi menggunakan nama ini. Nama harus unik.</p>
-            : <p>{dialog.action === 'disable' ? 'Akses presensi langsung dihentikan. Riwayat dan check-in yang masih terbuka tetap tersimpan.' : 'Karyawan dapat masuk lagi menggunakan nama yang terdaftar.'}</p>}
+            ? <p>Nama ini dipakai karyawan untuk masuk Presensi. Tidak boleh sama dengan yang lain.</p>
+            : <p>{dialog.action === 'disable' ? 'Karyawan tidak bisa presensi lagi. Riwayatnya tetap tersimpan.' : 'Karyawan bisa presensi lagi dengan nama ini.'}</p>}
           {error && <p role="alert" className="form-error">{error}</p>}
         </div>
         <footer><button type="button" disabled={busy} className="secondary-button" onClick={() => change(null)}>Batal</button>

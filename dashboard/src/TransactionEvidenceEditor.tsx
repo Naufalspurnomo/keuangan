@@ -30,7 +30,7 @@ export default function TransactionEvidenceEditor({ row, api, session }: { row: 
     setBusy(true)
     try {
       const image = await compressEvidenceImage(file)
-      if (item) await api.replace(item, image, 'Penggantian foto bukti transaksi', session)
+      if (item) await api.replace(item, image, 'Ganti foto bukti transaksi', session)
       else await api.upload(row.project_id ?? '', key, image, session)
       await load()
       notify('Foto bukti tersimpan.', 'success')
@@ -43,7 +43,7 @@ export default function TransactionEvidenceEditor({ row, api, session }: { row: 
     if (!item || busy) return
     setBusy(true)
     try {
-      await api.remove(item, 'Penghapusan foto bukti transaksi', session)
+      await api.remove(item, 'Hapus foto bukti transaksi', session)
       await load()
       notify('Foto bukti dihapus.', 'success')
     } finally { setBusy(false) }

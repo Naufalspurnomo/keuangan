@@ -5,8 +5,8 @@ type ProjectIdentity = { id: string; wallet: string; company: string }
 export type ProjectIntegrityResult = { ok: true } | { ok: false; pending: true } | { ok: false; pending: false; message: string }
 
 const pending = (): ProjectIntegrityResult => ({ ok: false, pending: true })
-const unavailable = (): ProjectIntegrityResult => ({ ok: false, pending: false, message: 'Rincian kas belum dapat diverifikasi. Muat ulang data atau periksa transaksi Project.' })
-const mismatch = (): ProjectIntegrityResult => ({ ok: false, pending: false, message: 'Jurnal kas dan rincian transaksi Project belum cocok. Periksa transaksi dan biaya admin sebelum menggunakan angka Project.' })
+const unavailable = (): ProjectIntegrityResult => ({ ok: false, pending: false, message: 'Rincian kas belum bisa dicek. Muat ulang halaman atau periksa transaksi Project.' })
+const mismatch = (): ProjectIntegrityResult => ({ ok: false, pending: false, message: 'Total kas dan transaksi Project belum cocok. Periksa transaksi dan biaya adminnya dulu.' })
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 /** Do not present a partial or unreconciled live snapshot as a financial statement. */

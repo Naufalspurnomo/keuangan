@@ -955,10 +955,10 @@ html[data-theme='dark'] .danger-button {
 .negative { color: var(--negative) !important; }
 
 /* Modal, feedback, and empty states -------------------------------------- */
+.delete-dialog-backdrop,
 .finance-modal-backdrop,
 .modal-backdrop {
-  background: color-mix(in srgb, var(--holla-navy) 58%, transparent);
-  backdrop-filter: blur(4px);
+  background: rgb(6 14 18 / .68);
 }
 
 .finance-modal,
@@ -1665,4 +1665,8 @@ html[data-theme='dark'] .app-notifications > .app-notification {
 @media (max-width: 900px) {
   .sheets-sync { width: 28px; justify-content: center; }
   .sheets-sync span { display: none; }
+}
+
+.application-state .secondary-button + .secondary-button {
+  margin-left: var(--space-2);
 }

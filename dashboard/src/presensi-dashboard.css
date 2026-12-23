@@ -223,3 +223,4 @@
   .presensi-evidence img,
   .presensi-photo-placeholder { width: 92px; }
 }
+.presensi-day-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }

@@ -37,7 +37,7 @@ OVERVIEW = {
         "operating_inflow": "Pemasukan operasional",
         "operating_outflow": "Pengeluaran operasional",
         "net_operating_cashflow": "Arus kas operasional bersih",
-        "open_internal_debt": "Hutang antar-dompet terbuka",
+        "open_internal_debt": "Hutang antar dompet terbuka",
         "project_cashflow": "Arus kas proyek bersih",
     },
     "drilldowns": {},
@@ -452,7 +452,7 @@ class DashboardVisualAcceptanceTests(unittest.TestCase):
                 page.goto(self.base_url, wait_until="domcontentloaded", timeout=90_000)
                 page.goto(f"{self.base_url}#inbox-reviews", wait_until="domcontentloaded", timeout=90_000)
                 page.get_by_role("heading", name="Perlu Ditinjau", exact=True).wait_for()
-                expect(page.get_by_text("Tidak ada pesan yang menunggu keputusan.")).to_be_visible()
+                expect(page.get_by_text("Tidak ada pesan yang perlu dicek.")).to_be_visible()
                 self.assertFalse(page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth"))
                 self.assertEqual(errors, [])
                 context.close()
@@ -543,13 +543,13 @@ class DashboardVisualAcceptanceTests(unittest.TestCase):
         page.locator(".sidebar nav button").filter(has_text="Arus Kas").click()
         page.get_by_role("heading", name="Arus Kas", exact=True).wait_for()
         expect(page.locator(".cashflow-workspace")).to_have_count(1)
-        expect(page.get_by_text("Kas masuk eksternal")).to_be_visible()
-        expect(page.locator(".ops-metric-strip article").filter(has_text="Transfer internal terbuka")).to_be_visible()
+        expect(page.get_by_text("Uang masuk", exact=True)).to_be_visible()
+        expect(page.locator(".ops-metric-strip article").filter(has_text="Hutang antar dompet")).to_be_visible()
         expect(page.get_by_text(re.compile(r"Naufalspurnomo|Naufal Spurnomo", re.I))).to_have_count(0)
 
         page.get_by_role("button", name="Buka navigasi").click()
         page.locator(".sidebar nav button").filter(has_text="Dompet").click()
-        page.get_by_role("heading", name="Posisi kas per sumber").wait_for()
+        page.get_by_role("heading", name="Saldo per dompet").wait_for()
         expect(page.locator(".wallet-workspace")).to_have_count(1)
         expect(page.get_by_text(re.compile(r"Dompet 1 dari 7", re.I))).to_be_visible()
         expect(page.get_by_role("navigation", name="Filter mutasi")).to_be_visible()

@@ -1032,7 +1032,7 @@
     .content .project-register article { grid-template-columns: minmax(0,1fr); padding: 12px; gap: 8px; }
     .content .project-register-main { grid-column: 1; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
     .content .project-register-main > span { padding: 0; }
-    .content .project-register .project-register-main > .registry-name:first-child { grid-area: 1 / 1 / 2 / -1; padding-right: 74px; grid-template-columns: 52px minmax(0,1fr); column-gap: 8px; }
+    .content .project-register .project-register-main > .registry-name:first-child { grid-area: 1 / 1 / 2 / -1; padding-right: 58px; grid-template-columns: 40px minmax(0,1fr); column-gap: 8px; }
     .content .registry-name .project-brand-mark-frame { width: 52px; }
     .content .project-register .project-register-main > b { align-self: start; }
     .content .project-register-main > b { position: static; grid-area: 1 / 2; justify-self: end; margin: 0; }

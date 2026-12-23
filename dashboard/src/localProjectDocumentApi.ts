@@ -44,7 +44,7 @@ function readState() {
     const parsed = JSON.parse(raw) as Partial<LocalDocumentState> | null
     if (parsed?.version === 1 && Array.isArray(parsed.documents) && Array.isArray(parsed.quotations)) return parsed as LocalDocumentState
   } catch { /* Preserve invalid data for recovery. */ }
-  throw new Error('Data dokumen lokal tidak dapat dibaca. Data lama tidak dihapus.')
+  throw new Error('Data dokumen lokal tidak bisa dibaca. Data lama tidak dihapus.')
 }
 
 export function localProjectHasDocuments(projectId: string) {
@@ -98,7 +98,7 @@ function validateReceipt(draft: ProjectDocumentDraft, state: LocalDocumentState,
   for (const allocation of draft.allocations) {
     const row = workspace.transactions.find((item) => item.project_id === draft.project_id && item.direction === 'income' && allocationMatches(allocation, item.id))
     if (!row || (allocation.transaction_id && allocation.source_key && allocation.transaction_id !== allocation.source_key)) throw new Error('Transaksi kuitansi tidak ditemukan. Pilih ulang pembayaran.')
-    if (seen.has(row.id)) throw new Error('Pembayaran yang sama tidak dapat dipilih dua kali.')
+    if (seen.has(row.id)) throw new Error('Pembayaran yang sama tidak bisa dipilih dua kali.')
     seen.add(row.id)
     const invoiceLinks = localPaymentAllocations(row)
     if (draft.applies_to_invoice_id && !invoiceLinks.some((entry) => entry.invoice_id === draft.applies_to_invoice_id)) throw new Error('Pembayaran ini belum terhubung ke invoice yang dipilih. Hubungkan pembayaran ke invoice terlebih dahulu.')
@@ -286,7 +286,7 @@ export function createLocalProjectDocumentApis(getWorkspace: () => Readonly<Fina
         const state = readState()
         const current = state.documents.find((item) => item.id === documentId)
         if (!current) throw new Error('Dokumen tidak ditemukan.')
-        if (current.status !== 'draft') throw new Error('Hanya draf yang dapat diubah.')
+        if (current.status !== 'draft') throw new Error('Hanya draf yang bisa diubah.')
         validateReceipt({ ...draft, id: current.id }, state, getWorkspace())
         const saved = documentRecord(draft, current)
         writeState({ ...state, documents: state.documents.map((item) => item.id === documentId ? saved : item) })
@@ -298,7 +298,7 @@ export function createLocalProjectDocumentApis(getWorkspace: () => Readonly<Fina
         const state = readState()
         const current = state.documents.find((item) => item.id === documentId)
         if (!current) throw new Error('Dokumen tidak ditemukan.')
-        if (current.status !== 'draft') throw new Error('Hanya draf yang dapat diterbitkan.')
+        if (current.status !== 'draft') throw new Error('Hanya draf yang bisa diterbitkan.')
         validateReceipt(current, state, getWorkspace())
         if (current.type === 'sales_order' && state.documents.some((item) => item.id !== current.id && item.project_id === current.project_id && item.type === 'sales_order' && item.status === 'issued')) throw new Error('Project ini sudah memiliki kontrak terbit. Buat revisi dari kontrak yang ada.')
         const now = new Date().toISOString()
@@ -319,7 +319,7 @@ export function createLocalProjectDocumentApis(getWorkspace: () => Readonly<Fina
         const current = state.documents.find((item) => item.id === documentId)
         if (!current) throw new Error('Dokumen tidak ditemukan.')
         if (current.status !== 'issued' && current.status !== 'draft') throw new Error('Dokumen ini sudah tidak aktif.')
-        if (!reason.trim()) throw new Error('Alasan pembatalan wajib diisi.')
+        if (!reason.trim()) throw new Error('Alasan pembatalan harus diisi.')
         const saved = { ...current, status: 'void' as const, void_reason: reason, updated_at: new Date().toISOString(), lock_version: current.lock_version + 1 }
         writeState({ ...state, documents: state.documents.map((item) => item.id === documentId ? saved : item) })
         return saved

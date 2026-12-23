@@ -39,13 +39,13 @@ function key() {
 }
 
 function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Respons bukti tidak valid.')
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Jawaban server tidak terbaca. Coba lagi.')
   return value as Record<string, unknown>
 }
 
 function validateImage(file: File) {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size < 1 || file.size > 5 * 1024 * 1024) {
-    throw new Error('Bukti wajib JPEG, PNG, atau WebP maksimal 5 MiB.')
+    throw new Error('Foto harus JPEG, PNG, atau WebP, maksimal 5 MB.')
   }
 }
 
@@ -55,7 +55,7 @@ function normalize(value: unknown): ProjectTransactionEvidence {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(String(mime))) throw new Error('Format bukti tidak valid.')
   const size = row.byte_size
   const version = row.lock_version
-  if (!Number.isSafeInteger(size) || Number(size) <= 0 || !Number.isSafeInteger(version) || Number(version) < 0) throw new Error('Metadata bukti tidak valid.')
+  if (!Number.isSafeInteger(size) || Number(size) <= 0 || !Number.isSafeInteger(version) || Number(version) < 0) throw new Error('Data foto bukti tidak terbaca.')
   return {
     id: uuid(String(row.id)), project_id: uuid(String(row.project_id)), ledger_source_key: String(row.ledger_source_key),
     mime_type: mime as ProjectTransactionEvidence['mime_type'], byte_size: Number(size), sha256: String(row.sha256),
@@ -67,7 +67,7 @@ async function jsonResponse(response: Response) {
   const body = object(await response.json())
   if (!response.ok) {
     const error = object(body.error)
-    throw new Error(typeof error.message === 'string' ? error.message : 'Operasi bukti gagal.')
+    throw new Error(typeof error.message === 'string' ? error.message : 'Foto bukti belum berhasil diproses. Coba lagi.')
   }
   const data = object(body.data)
   return data
@@ -78,9 +78,9 @@ export function createProjectEvidenceApi(options: EvidenceApiOptions = {}) {
   const request = options.request ?? fetch
   const keyFactory = options.keyFactory ?? key
   const sessionHeaders = (session: ProjectDocumentSession) => {
-    if (!session.capabilities.documentWrites || session.csrfToken.length < 16) throw new Error('Sesi perubahan bukti tidak aktif.')
+    if (!session.capabilities.documentWrites || session.csrfToken.length < 16) throw new Error('Sesi sudah habis. Muat ulang halaman.')
     const idempotencyKey = keyFactory()
-    if (!/^\S{16,128}$/.test(idempotencyKey)) throw new Error('Idempotency key tidak valid.')
+    if (!/^\S{16,128}$/.test(idempotencyKey)) throw new Error('Permintaan tidak dikenali. Muat ulang halaman.')
     return { idempotencyKey, csrf: session.csrfToken }
   }
   const cache = new Map<string, { items: ProjectTransactionEvidence[]; expires: number }>()
@@ -119,7 +119,7 @@ export function createProjectEvidenceApi(options: EvidenceApiOptions = {}) {
     async replace(evidence: ProjectTransactionEvidence, file: File, reason: string, session: ProjectDocumentSession) {
       validateImage(file)
       const cleanReason = reason.trim()
-      if (!cleanReason || cleanReason.length > 1000) throw new Error('Alasan perubahan bukti wajib diisi.')
+      if (!cleanReason || cleanReason.length > 1000) throw new Error('Alasan perubahan bukti harus diisi.')
       const { idempotencyKey, csrf } = sessionHeaders(session)
       const body = new FormData()
       body.set('expected_version', String(evidence.lock_version))
@@ -138,7 +138,7 @@ export function createProjectEvidenceApi(options: EvidenceApiOptions = {}) {
     },
     async remove(evidence: ProjectTransactionEvidence, reason: string, session: ProjectDocumentSession) {
       const cleanReason = reason.trim()
-      if (!cleanReason || cleanReason.length > 1000) throw new Error('Alasan penghapusan bukti wajib diisi.')
+      if (!cleanReason || cleanReason.length > 1000) throw new Error('Alasan penghapusan bukti harus diisi.')
       const { idempotencyKey, csrf } = sessionHeaders(session)
       const response = await request(`${endpoint}?action=remove&evidence_id=${encodeURIComponent(uuid(evidence.id))}`, {
         method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
@@ -153,7 +153,7 @@ export function createProjectEvidenceApi(options: EvidenceApiOptions = {}) {
     },
     async download(evidenceId: string) {
       const response = await request(`${endpoint}?action=download&evidence_id=${encodeURIComponent(uuid(evidenceId))}`, { credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: { Accept: 'image/jpeg, image/png, image/webp' } })
-      if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw new Error('Bukti belum dapat dibuka.')
+      if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw new Error('Bukti belum bisa dibuka.')
       return response.blob()
     },
   }

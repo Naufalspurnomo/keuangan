@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { loadLiveSnapshot, type LiveSnapshotLoadOptions } from './liveSnapshot'
 import type { DashboardSnapshot, ProjectSummary, WalletSnapshot } from './snapshot'
+import RefreshButton from './RefreshButton'
 
 type LiveSnapshotLoader = (options?: LiveSnapshotLoadOptions) => Promise<DashboardSnapshot>
 
@@ -57,7 +58,7 @@ const freshnessLabels: Record<DashboardSnapshot['meta']['freshness'], string> = 
 }
 
 function readableError(error: unknown): Error {
-  return error instanceof Error ? error : new Error('Permintaan data live gagal.')
+  return error instanceof Error ? error : new Error('Data belum bisa diambil. Coba lagi.')
 }
 
 function formatSnapshotDate(value: string | null): string {
@@ -69,7 +70,7 @@ function formatSnapshotDate(value: string | null): string {
 export function adaptLiveSnapshot(snapshot: DashboardSnapshot): LiveSnapshotViewModel {
   const { metrics } = snapshot.overview
   return {
-    source: snapshot.meta.source ?? 'Sumber keuangan terautentikasi',
+    source: snapshot.meta.source ?? 'Data keuangan kantor',
     freshness: snapshot.meta.freshness,
     freshnessLabel: freshnessLabels[snapshot.meta.freshness],
     dataThrough: snapshot.meta.data_through ?? null,
@@ -193,7 +194,7 @@ export function LiveSnapshotBanner({ endpoint, loader = loadLiveSnapshot }: Live
         <span className="live-snapshot__pulse" aria-hidden="true" />
         <div>
           <strong>Memuat data keuangan</strong>
-          <p>Menyiapkan ringkasan terbaru.</p>
+          <p>Sebentar, data terbaru sedang diambil.</p>
         </div>
       </section>
     )
@@ -203,10 +204,10 @@ export function LiveSnapshotBanner({ endpoint, loader = loadLiveSnapshot }: Live
     return (
       <section className="live-snapshot live-snapshot--error" role="alert">
         <div>
-          <strong>Data belum tersedia</strong>
+          <strong>Data belum bisa dibuka</strong>
           <p>{state.error.message}</p>
         </div>
-        <button type="button" onClick={() => void state.reload().catch(() => undefined)} aria-label="Coba lagi data">
+        <button type="button" onClick={() => void state.reload().catch(() => undefined)} aria-label="Coba lagi">
           Coba lagi
         </button>
       </section>
@@ -220,21 +221,19 @@ export function LiveSnapshotBanner({ endpoint, loader = loadLiveSnapshot }: Live
   return (
     <section className={`live-snapshot live-snapshot--${refreshFailed ? 'refresh-error' : view.freshness}`} aria-label="Status data">
       {state.error && <div className="live-snapshot__refresh-error" role="alert">
-        <strong>Data tidak terverifikasi</strong>
-        <p>Pembaruan gagal: {state.error.message}. Angka di bawah adalah pembacaan terakhir dan tidak boleh dianggap terbaru.</p>
+        <strong>Bukan angka terbaru</strong>
+        <p>Data belum diperbarui: {state.error.message}. Angka di bawah masih yang sebelumnya.</p>
       </div>}
       <div className="live-snapshot__heading">
         <div>
           <span className="live-snapshot__eyebrow">Ringkasan keuangan</span>
           <h2>{view.source}</h2>
           <p>
-            {refreshFailed ? 'Pembacaan terakhir' : view.freshnessLabel} · Data sampai {formatSnapshotDate(view.dataThrough)} · {view.validRows} baris valid ·{' '}
-            {view.invalidRows} perlu ditinjau
+            {refreshFailed ? 'Terakhir diperbarui' : view.freshnessLabel} · Data sampai {formatSnapshotDate(view.dataThrough)} · {view.validRows} transaksi ·{' '}
+            {view.invalidRows} perlu dicek
           </p>
         </div>
-        <button type="button" onClick={() => void state.reload().catch(() => undefined)} aria-label="Muat ulang data" disabled={state.refreshing}>
-          {state.refreshing ? 'Memperbarui…' : 'Muat ulang'}
-        </button>
+        <RefreshButton label="Muat ulang data" loading={state.refreshing} onClick={() => void state.reload().catch(() => undefined)} />
       </div>
       <div className="live-snapshot__metrics">
         <article>
@@ -246,7 +245,7 @@ export function LiveSnapshotBanner({ endpoint, loader = loadLiveSnapshot }: Live
           <strong>{rupiah.format(view.netOperatingCashflow)}</strong>
         </article>
         <article>
-          <span>Hutang internal terbuka</span>
+          <span>Hutang internal belum lunas</span>
           <strong>{rupiah.format(view.openInternalDebt)}</strong>
         </article>
         <article>

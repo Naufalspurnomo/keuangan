@@ -32,7 +32,7 @@ export async function compressProjectImage(file: File) {
         const width = image.naturalWidth
         const height = image.naturalHeight
         if (width <= 0 || height <= 0 || width * height > MAX_SOURCE_PIXELS) {
-          reject(new Error('Dimensi gambar terlalu besar untuk diproses.'))
+          reject(new Error('Gambar terlalu besar. Pakai yang lebih kecil.'))
           return
         }
         const scale = Math.min(1, MAX_IMAGE_DIMENSION / Math.max(width, height))
@@ -50,7 +50,7 @@ export async function compressProjectImage(file: File) {
         const approximateBytes = Math.ceil((data.split(',')[1]?.length ?? 0) * 0.75)
         if (data.length > MAX_DATA_URL_CHARACTERS || approximateBytes > MAX_IMAGE_BYTES
             || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(data)) {
-          reject(new Error('Gambar terlalu besar setelah dikompresi. Gunakan gambar yang lebih sederhana.'))
+          reject(new Error('Gambar masih terlalu besar. Pakai gambar lain.'))
           return
         }
         resolve(data)

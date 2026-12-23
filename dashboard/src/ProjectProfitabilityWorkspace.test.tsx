@@ -75,18 +75,18 @@ describe('ProjectProfitabilityWorkspace', () => {
     const metrics = within(screen.getByRole('region', { name: 'Ringkasan kas Surabaya Office' }))
     await waitFor(() => expect(metrics.getByText('Nilai kontrak').parentElement).toHaveTextContent(/1\.000\.000/))
     expect(metrics.getByText('Kas masuk').parentElement).toHaveTextContent(/400\.000/)
-    expect(metrics.getByText('Pengeluaran Project tercatat').parentElement).toHaveTextContent(/300\.000/)
-    expect(metrics.getByText('Gaji/upah tercatat').parentElement).toHaveTextContent(/100\.000/)
+    expect(metrics.getByText('Pengeluaran Project').parentElement).toHaveTextContent(/300\.000/)
+    expect(metrics.getByText('Gaji/upah').parentElement).toHaveTextContent(/100\.000/)
     expect(metrics.getByText('Arus kas bersih').parentElement).toHaveTextContent(/100\.000/)
-    expect(metrics.getByText('Perkiraan laba/rugi sementara').parentElement).toHaveTextContent(/100\.000/)
-    expect(screen.getByText(/Laba rugi final berdasarkan seluruh pemasukan/)).toBeTruthy()
+    expect(metrics.getByText('Laba/rugi sementara').parentElement).toHaveTextContent(/100\.000/)
+    expect(screen.getByText(/Dihitung dari semua transaksi Project/)).toBeTruthy()
     expect(metrics.getByText('Sisa nilai kontrak').parentElement).toHaveTextContent(/600\.000/)
     fireEvent.click(screen.getByRole('button', { name: 'Laba Rugi' }))
     expect(screen.getByText('Laba Rugi Final')).toBeTruthy()
     expect(screen.getByText('Potongan investor').parentElement).toHaveTextContent(/20\.000/)
     fireEvent.click(screen.getByRole('button', { name: 'Arus Kas' }))
-    expect(screen.getByText(/Media OCR · vision/)).toBeTruthy()
-    expect(screen.getByText('Foto privat · satu foto per transaksi')).toBeTruthy()
+    expect(screen.getByText(/Dibaca dari foto · vision/)).toBeTruthy()
+    expect(screen.getByText('Satu foto per transaksi, hanya admin yang bisa lihat')).toBeTruthy()
     const monthly = screen.getByRole('table', { name: 'Data tren bulanan' })
     expect(monthly).toHaveTextContent('Nov 26')
     expect(monthly).toHaveTextContent(/400\.000/)
@@ -98,7 +98,7 @@ describe('ProjectProfitabilityWorkspace', () => {
     const evidence = { list: vi.fn().mockResolvedValue([item]), upload: vi.fn(), replace: vi.fn(), remove: vi.fn(), download: vi.fn() }
     render(<ProjectProfitabilityWorkspace project={project} rows={rows} api={api} evidenceApi={evidence} />)
     fireEvent.click(screen.getByRole('button', { name: 'Arus Kas' }))
-    expect(await screen.findByText('Foto privat · satu foto per transaksi')).toBeTruthy()
+    expect(await screen.findByText('Satu foto per transaksi, hanya admin yang bisa lihat')).toBeTruthy()
     expect(await screen.findByRole('button', { name: 'Lihat foto' })).toBeTruthy()
     expect(screen.queryByText('Tambah foto')).toBeNull()
     expect(screen.queryByText('Ganti foto')).toBeNull()
@@ -109,8 +109,8 @@ describe('ProjectProfitabilityWorkspace', () => {
     const unavailable = { getPaymentSummary: vi.fn(async () => { throw new Error('offline') }), listExpenseClassifications: vi.fn(async () => []) } as unknown as ProjectDocumentApi
     render(<ProjectProfitabilityWorkspace project={project} rows={rows} api={unavailable} evidenceApi={evidenceApi} />)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Nilai kontrak dan sisa kontrak belum dapat dimuat')
-    expect(screen.getByText('Perkiraan laba/rugi sementara').parentElement).toHaveTextContent(/100\.000/)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nilai kontrak belum bisa dimuat')
+    expect(screen.getByText('Laba/rugi sementara').parentElement).toHaveTextContent(/100\.000/)
   })
 
   it('filters cash transactions without changing the lifetime estimate', async () => {
@@ -118,9 +118,9 @@ describe('ProjectProfitabilityWorkspace', () => {
     await waitFor(() => expect(screen.getByText('Nilai kontrak').parentElement).toHaveTextContent(/1\.000\.000/))
     fireEvent.click(screen.getByRole('button', { name: 'Arus Kas' }))
     fireEvent.change(screen.getByLabelText('Dari tanggal'), { target: { value: '2026-11-03' } })
-    expect(screen.queryByText(/Media OCR · vision/)).toBeNull()
+    expect(screen.queryByText(/Dibaca dari foto · vision/)).toBeNull()
     expect(within(screen.getByRole('region', { name: 'Bukti transaksi Project' })).getByText('Cat dan kuas')).toBeTruthy()
-    expect(screen.getByText('Perkiraan laba/rugi sementara').parentElement).toHaveTextContent(/100\.000/)
+    expect(screen.getByText('Laba/rugi sementara').parentElement).toHaveTextContent(/100\.000/)
   })
 
   it.skip('excludes reviewed non-cost payments from the project estimate and rejects stale reviews', async () => {
@@ -129,9 +129,9 @@ describe('ProjectProfitabilityWorkspace', () => {
       { source_key: 'material', amount: 200_000, date: '2026-11-03', description: 'Cat dan kuas', category: 'Bahan Alat', classification: 'non_cost' },
     ]) } as unknown as ProjectDocumentApi
     const { rerender } = render(<ProjectProfitabilityWorkspace project={project} rows={rows} api={reviewed} evidenceApi={evidenceApi} />)
-    await waitFor(() => expect(screen.getByText('Perkiraan laba/rugi sementara').parentElement).toHaveTextContent(/900\.000/))
+    await waitFor(() => expect(screen.getByText('Laba/rugi sementara').parentElement).toHaveTextContent(/900\.000/))
     rerender(<ProjectProfitabilityWorkspace project={project} rows={[rows[0], rows[1], { ...rows[2], amount: 250_000 }]} api={reviewed} evidenceApi={evidenceApi} />)
-    expect(screen.getByText('Perkiraan laba/rugi sementara').parentElement).toHaveTextContent(/100\.000/)
+    expect(screen.getByText('Laba/rugi sementara').parentElement).toHaveTextContent(/100\.000/)
   })
 
   it.skip('lets an authorized user review an expense without changing the underlying amount', async () => {

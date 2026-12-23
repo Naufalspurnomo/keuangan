@@ -14,8 +14,8 @@ const healthMeta: Record<ProjectHealth, { label: string; copy: string }> = {
   healthy: { label: 'Baru · Sehat', copy: 'Berjalan 0–14 hari' },
   watch: { label: 'Pantau', copy: 'Berjalan 15–30 hari' },
   overdue: { label: 'Lewat 30 hari', copy: 'Aktif dan perlu perhatian' },
-  completed: { label: 'Selesai', copy: 'Lifecycle sudah ditutup' },
-  unmarked: { label: 'Belum ditandai', copy: 'Marker Start/Selesai belum ada' },
+  completed: { label: 'Selesai', copy: 'Sudah selesai' },
+  unmarked: { label: 'Tanpa tanggal', copy: 'Tanggal mulai atau selesai belum ada' },
 }
 
 const portfolioIdentity: Record<string, { mark: string; copy: string }> = {
@@ -99,14 +99,14 @@ export default function ProjectHealthBoard({ projects, asOf, onOpen }: { project
 
   return <section className="project-health-board project-portfolio-ledger">
     <header className="project-register-head">
-      <div><p className="eyebrow">UNIT USAHA</p><h2>Hollawall &amp; Texturin</h2><p>Pilih unit usaha untuk melihat Project, status, umur, dan arus kas dari sumber yang sama.</p></div>
-      <div className="project-summary-stats" aria-label="Ringkasan kesehatan Project">
+      <div><p className="eyebrow">UNIT USAHA</p><h2>Hollawall &amp; Texturin</h2><p>Pilih unit usaha untuk melihat Project dan kasnya.</p></div>
+      <div className="project-summary-stats" aria-label="Ringkasan kondisi Project">
         {[
           { key: 'healthy', count: counts.healthy, label: 'Baru · Sehat' },
           { key: 'watch', count: counts.watch, label: 'Pantau' },
           { key: 'overdue', count: counts.overdue, label: 'Lewat 30 hari' },
           { key: 'completed', count: counts.completed, label: 'Selesai' },
-          { key: 'unmarked', count: counts.unmarked, label: 'Belum ditandai' },
+          { key: 'unmarked', count: counts.unmarked, label: 'Tanpa tanggal' },
         ].filter((item) => item.count > 0).map((item) => <span className={item.key} key={item.key}><strong>{item.count}</strong>{item.label}</span>)}
       </div>
     </header>
@@ -117,14 +117,14 @@ export default function ProjectHealthBoard({ projects, asOf, onOpen }: { project
         <span className="result-count"><strong>{filtered.length.toLocaleString('id-ID')}</strong> Project</span>
       </div>
 
-      <div className="portfolio-switcher" role="group" aria-label="Filter portfolio">
-        <button type="button" className={portfolio === 'all' ? 'active portfolio-all' : 'portfolio-all'} onClick={() => setPortfolio('all')} aria-pressed={portfolio === 'all'} aria-label="Filter portfolio Semua portfolio">
+      <div className="portfolio-switcher" role="group" aria-label="Filter unit">
+        <button type="button" className={portfolio === 'all' ? 'active portfolio-all' : 'portfolio-all'} onClick={() => setPortfolio('all')} aria-pressed={portfolio === 'all'} aria-label="Filter unit Semua unit">
           <i>∑</i><span><strong>Semua unit</strong><small>{projects.length.toLocaleString('id-ID')} Project</small></span>
         </button>
         {portfolioOptions.map((value) => {
           const identity = portfolioIdentity[value] ?? { mark: value.charAt(0), copy: 'Portfolio' }
           const count = projects.filter((project) => project.portfolio === value).length
-          return <button type="button" key={value} className={`${portfolio === value ? 'active ' : ''}${portfolioClass(value)}`} onClick={() => setPortfolio(value)} aria-pressed={portfolio === value} aria-label={`Filter portfolio ${value}`}>
+          return <button type="button" key={value} className={`${portfolio === value ? 'active ' : ''}${portfolioClass(value)}`} onClick={() => setPortfolio(value)} aria-pressed={portfolio === value} aria-label={`Filter unit ${value}`}>
             <i>{identity.mark}</i><span><strong>{value}</strong><small>{count.toLocaleString('id-ID')} Project · {identity.copy}</small></span>
           </button>
         })}
@@ -135,7 +135,7 @@ export default function ProjectHealthBoard({ projects, asOf, onOpen }: { project
     {filter !== 'completed' && <ActiveProjectAgeChart projects={projects} portfolios={chartPortfolios} query={query} asOf={asOf} onOpen={onOpen} />}
 
     <div className="project-ledger-filter-block">
-      <p>FILTER DAFTAR Project</p>
+      <p>FILTER PROJECT</p>
       <div className="project-filter-rail" role="group" aria-label="Filter daftar Project">
         {([
           ['all', 'Semua'], ['active', 'Aktif'], ['attention', 'Perlu perhatian'], ['completed', 'Selesai'],
@@ -144,9 +144,9 @@ export default function ProjectHealthBoard({ projects, asOf, onOpen }: { project
     </div>
 
     {filtered.length ? <section className="project-ledger-results" aria-label="Daftar Project per perusahaan">
-      <header><div><p className="eyebrow">DAFTAR Project · DATA AKTUAL</p><h2>Project per unit usaha</h2><p>Klik satu baris untuk membuka transaksi Project. Umur dihitung sejak marker Mulai; arus kas bersih adalah pemasukan dikurangi pengeluaran Project.</p></div><span>{page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, filtered.length)} dari {filtered.length.toLocaleString('id-ID')}</span></header>
+      <header><div><p className="eyebrow">DAFTAR PROJECT</p><h2>Project per unit usaha</h2><p>Klik satu baris untuk membuka transaksi Project. Umur dihitung sejak tanggal mulai.</p></div><span>{page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, filtered.length)} dari {filtered.length.toLocaleString('id-ID')}</span></header>
       <div className="portfolio-project-groups">
-        {[...groupedVisible, ...(unmappedVisible.length ? [{ name: 'Belum dipetakan' as Portfolio, projects: unmappedVisible }] : [])].map((group) => {
+        {[...groupedVisible, ...(unmappedVisible.length ? [{ name: 'Belum dipilih' as Portfolio, projects: unmappedVisible }] : [])].map((group) => {
           const identity = portfolioIdentity[group.name] ?? { mark: group.name.charAt(0), copy: 'Portfolio' }
           return <section className={`portfolio-project-group ${portfolioClass(group.name)}`} key={group.name}>
             <header><i>{identity.mark}</i><div><h3>{group.name}</h3><p>{identity.copy}</p></div><span>{group.projects.length} tampil</span></header>
@@ -154,9 +154,9 @@ export default function ProjectHealthBoard({ projects, asOf, onOpen }: { project
             <div className="project-ledger-rows">{group.projects.map((project) => {
               const health = projectHealth(project)
               const meta = healthMeta[health]
-              const accessibleDescription = `${project.portfolio ?? 'Belum dipetakan'}, ${project.transaction_count ?? 0} transaksi, aktivitas terakhir ${dateLabel(project.last_activity_on)}, ${meta.label}, umur ${project.age_days ?? 'belum tersedia'} hari, arus kas bersih ${IDR.format(project.net_cashflow)}`
+              const accessibleDescription = `${project.portfolio ?? 'Belum dipilih'}, ${project.transaction_count ?? 0} transaksi, aktivitas terakhir ${dateLabel(project.last_activity_on)}, ${meta.label}, umur ${project.age_days ?? 'belum tersedia'} hari, arus kas bersih ${IDR.format(project.net_cashflow)}`
               return <button type="button" className={`project-ledger-row ${health}`} key={`${project.portfolio ?? 'unmapped'}-${project.name}`} onClick={() => onOpen(project.name, project.portfolio)} aria-label={`Buka transaksi Project ${project.name}, ${accessibleDescription}`}>
-                <span className="project-ledger-main"><strong>{project.name}</strong><small>{project.portfolio ?? 'Belum dipetakan'} · {project.transaction_count ?? 0} transaksi · aktivitas terakhir {dateLabel(project.last_activity_on)}</small></span>
+                <span className="project-ledger-main"><strong>{project.name}</strong><small>{project.portfolio ?? 'Belum dipilih'} · {project.transaction_count ?? 0} transaksi · aktivitas terakhir {dateLabel(project.last_activity_on)}</small></span>
                 <span className={`health-label ${health}`}>{meta.label}</span>
                 <span className="project-ledger-age"><small>Umur</small><strong>{project.age_days === null || project.age_days === undefined ? '—' : `${project.age_days} hari`}</strong></span>
                 <span className={`project-ledger-money ${project.net_cashflow >= 0 ? 'positive' : 'negative'}`}><small>Arus kas</small><strong>{IDR.format(project.net_cashflow)}</strong></span>
@@ -165,7 +165,7 @@ export default function ProjectHealthBoard({ projects, asOf, onOpen }: { project
           </section>
         })}
       </div>
-      {pageCount > 1 && <nav className="project-ledger-pagination" aria-label="Pagination Project"><button type="button" onClick={() => setPage((value) => Math.max(0, value - 1))} disabled={page === 0}><ArrowLeft size={16} /> Sebelumnya</button><span>Halaman {page + 1} / {pageCount}</span><button type="button" onClick={() => setPage((value) => Math.min(pageCount - 1, value + 1))} disabled={page === pageCount - 1}>Berikutnya <ArrowRight size={16} /></button></nav>}
-    </section> : <div className="project-empty"><strong>Project tidak ditemukan</strong><p>Ubah pencarian, perusahaan, atau status.</p></div>}
+      {pageCount > 1 && <nav className="project-ledger-pagination" aria-label="Halaman Project"><button type="button" onClick={() => setPage((value) => Math.max(0, value - 1))} disabled={page === 0}><ArrowLeft size={16} /> Sebelumnya</button><span>Halaman {page + 1} / {pageCount}</span><button type="button" onClick={() => setPage((value) => Math.min(pageCount - 1, value + 1))} disabled={page === pageCount - 1}>Berikutnya <ArrowRight size={16} /></button></nav>}
+    </section> : <div className="project-empty"><strong>Project tidak ditemukan</strong><p>Coba ganti pencarian atau filternya.</p></div>}
   </section>
 }

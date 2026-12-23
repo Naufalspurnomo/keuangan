@@ -1,3 +1,4 @@
+import ModalLayer from './ModalLayer'
 import { Ban, CheckCircle2, Download, FilePlus2, Plus, RefreshCw, RotateCcw, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
@@ -55,7 +56,7 @@ function displayDate(value: string) {
 
 function errorFlags(reason: unknown) {
   const error = reason && typeof reason === 'object' ? reason as { stale?: boolean; uncertain?: boolean; retryable?: boolean; message?: string } : {}
-  return { stale: error.stale === true, uncertain: error.uncertain === true, retryable: error.retryable === true, message: error.message || 'Permintaan belum dapat diselesaikan.' }
+  return { stale: error.stale === true, uncertain: error.uncertain === true, retryable: error.retryable === true, message: error.message || 'Belum berhasil. Coba lagi.' }
 }
 
 export default function ProjectDocumentsWorkspace({ project, api, session, route, onRouteChange, onNotice, quotationApi, onRecordPayment, recentPayment, onDismissRecentPayment, quickIssueEnabled = false, paymentRevision, paymentCandidates = [], onLinkPayment, onCloseDocument }: ProjectDocumentsWorkspaceProps) {
@@ -101,7 +102,7 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
     }).catch(() => {
       if (isCurrent()) {
         setDocuments([])
-        appendError('Dokumen belum dapat dimuat. Periksa koneksi lalu coba lagi.')
+        appendError('Dokumen belum bisa dimuat. Cek internet lalu coba lagi.')
       }
     })
     const paymentRequest = api.getPaymentSummary(project.id).then((summary) => {
@@ -130,7 +131,7 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
       api.getDocument(route.document).then((document) => {
         if (!cancelled) setActive(document)
       }).catch(() => {
-        if (!cancelled) { setActive(null); setError('Dokumen belum dapat dibuka.') }
+        if (!cancelled) { setActive(null); setError('Dokumen belum bisa dibuka.') }
       }).finally(() => { if (!cancelled) setLoading(false) })
     } else if (route.type === 'receipt') {
       const prefill = receiptPrefill.current
@@ -144,14 +145,14 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
           const invoiceAvailable = prefill?.invoiceId && selected?.invoice_available_amounts ? selected.invoice_available_amounts[prefill.invoiceId] : undefined
           if (selected) next.allocations = [{ ...selected, amount: Math.min(selected.available_amount ?? selected.amount, prefill?.receiptAmount ?? Number.POSITIVE_INFINITY, invoiceAvailable ?? Number.POSITIVE_INFINITY) }]
           if (prefill?.invoiceId && options.invoices.some((invoice) => invoice.invoice_id === prefill.invoiceId)) next.applies_to_invoice_id = prefill.invoiceId
-          if (prefill?.transactionId && !selected) setError('Pembayaran yang baru dicatat tidak lagi tersedia untuk kuitansi. Periksa daftar pembayaran sebelum melanjutkan.')
-          else if (prefill?.invoiceId && !next.applies_to_invoice_id) setError('Invoice pilihan tidak lagi tersedia. Pilih invoice lain jika diperlukan.')
+          if (prefill?.transactionId && !selected) setError('Pembayaran yang baru dicatat tidak bisa dibuatkan kuitansi. Cek daftar pembayarannya.')
+          else if (prefill?.invoiceId && !next.applies_to_invoice_id) setError('Invoice ini sudah tidak ada. Pilih yang lain kalau perlu.')
           setReceiptOptions(selected ? { ...options, transactions: [selected, ...options.transactions.filter((item) => item.source_key !== selected.source_key)] } : options)
           setFocusedReceipt(Boolean(selected || (paymentRevision !== undefined && prefill?.invoiceId)))
           setActive(next)
         }
       }).catch(() => {
-        if (!cancelled) { receiptPrefill.current = prefill; setActive(null); setReceiptOptions(null); setError('Pilihan pembayaran belum dapat dimuat.') }
+        if (!cancelled) { receiptPrefill.current = prefill; setActive(null); setReceiptOptions(null); setError('Pilihan pembayaran belum bisa dimuat.') }
       }).finally(() => { if (!cancelled) setLoading(false) })
     } else if (route.type) {
       setReceiptOptions(null)
@@ -176,9 +177,9 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
     try {
       const summary = await api.getPaymentSummary(project.id)
       setPaymentSummary(summary)
-      announce('Perubahan dikonfirmasi dan dibaca kembali dari server.')
+      announce('Dokumen tersimpan.')
     } catch {
-      announce('Perubahan dokumen sudah dikonfirmasi. Ringkasan pembayaran belum dapat dimuat ulang; gunakan Coba lagi.', 'error')
+      announce('Dokumen tersimpan, tapi ringkasan pembayaran belum diperbarui. Klik Coba lagi.', 'error')
     }
   // replaceDocument only uses stable React setters.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -200,14 +201,14 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
     } catch (reason) {
       const flags = errorFlags(reason)
       if (flags.stale) {
-        const message = 'Data berubah di server. Versi terbaru telah dimuat; periksa kembali sebelum mengulangi.'
+        const message = 'Dokumen ini baru saja diubah. Versi terbaru sudah dibuka, cek dulu sebelum menyimpan lagi.'
         setError(message)
         announce(message, 'error')
         if (active?.id) {
-          try { await authoritativeReadback(active.id) } catch { announce('Versi terbaru belum dapat dibaca kembali.', 'error') }
+          try { await authoritativeReadback(active.id) } catch { announce('Versi terbaru belum bisa dibuka.', 'error') }
         }
       } else if (flags.uncertain) {
-        const message = `Hasil perubahan belum pasti: ${flags.message}`
+        const message = `Belum pasti tersimpan: ${flags.message}`
         setError(message)
         announce(message, 'error')
         if (flags.retryable) {
@@ -252,35 +253,35 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
     }
     const record = saved as ProjectDocumentRecord
     const issued = await execute(api.issueDocument(record.id, record.lock_version), async (result) => authoritativeReadback(result.id))
-    if (!issued) setError((current) => `Draf sudah tersimpan. Periksa statusnya sebelum mencoba menerbitkan lagi. ${current}`)
+    if (!issued) setError((current) => `Draf sudah tersimpan. Cek statusnya dulu sebelum menerbitkan lagi. ${current}`)
     return issued
   }
 
   const issue = () => {
     if (!active || !('status' in active) || active.status !== 'draft') return
     const document = active
-    setConfirmAction({ title: 'Terbitkan dokumen?', description: 'Dokumen akan mendapat nomor dan tidak dapat diedit setelah diterbitkan.', confirmLabel: 'Terbitkan', busyLabel: 'Menerbitkan…', icon: <CheckCircle2 size={21} aria-hidden="true" />, onConfirm: async () => {
+    setConfirmAction({ title: 'Terbitkan dokumen?', description: 'Dokumen bisa nomor resmi dan tidak bisa diedit lagi.', confirmLabel: 'Terbitkan', busyLabel: 'Menerbitkan…', icon: <CheckCircle2 size={21} aria-hidden="true" />, onConfirm: async () => {
       const ok = await execute(api.issueDocument(document.id, document.lock_version), async () => authoritativeReadback(document.id))
-      if (!ok) throw new Error('Status penerbitan belum dapat dipastikan. Tutup dialog dan periksa dokumen sebelum mencoba lagi.')
+      if (!ok) throw new Error('Belum pasti terbit. Tutup ini dan cek dokumennya dulu.')
     } })
   }
 
   const revise = () => {
     if (!active || !('status' in active) || active.status !== 'issued') return
     const document = active
-    setConfirmAction({ title: 'Buat revisi?', description: 'Dokumen terbit ini akan digantikan oleh draf revisi.', confirmLabel: 'Buat revisi', busyLabel: 'Menyiapkan…', icon: <RotateCcw size={21} aria-hidden="true" />, onConfirm: async () => {
+    setConfirmAction({ title: 'Buat revisi?', description: 'Draf revisi menggantikan dokumen yang sudah terbit.', confirmLabel: 'Buat revisi', busyLabel: 'Menyiapkan…', icon: <RotateCcw size={21} aria-hidden="true" />, onConfirm: async () => {
       const ok = await execute(api.reviseDocument(document.id, document.lock_version), async (revision) => {
         await authoritativeReadback(revision.id)
         onRouteChange({ tab: 'documents', projectId: project.id, document: revision.id })
       })
-      if (!ok) throw new Error('Status revisi belum dapat dipastikan. Tutup dialog dan periksa dokumen sebelum mencoba lagi.')
+      if (!ok) throw new Error('Belum pasti dibuat. Tutup ini dan cek dokumennya dulu.')
     } })
   }
 
   const confirmVoid = () => {
     if (!active || !('status' in active) || (active.status !== 'issued' && active.status !== 'draft')) return
     const reason = voidReason.trim() || (active.status === 'draft' ? 'Draf dibatalkan' : '')
-    if (!reason) { setError('Alasan pembatalan wajib diisi.'); return }
+    if (!reason) { setError('Alasan pembatalan harus diisi.'); return }
     setVoiding(false)
     void execute(api.voidDocument(active.id, reason, active.lock_version), async () => authoritativeReadback(active.id))
   }
@@ -297,7 +298,7 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
       anchor.download = `${'number' in active && active.number ? active.number.replaceAll('/', '-') : active.id}.pdf`
       anchor.click()
       URL.revokeObjectURL(url)
-      announce('Unduhan PDF disiapkan.')
+      announce('PDF diunduh.')
     } catch (reason) {
       const message = errorFlags(reason).message
       setError(message)
@@ -330,7 +331,7 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
   if (active) {
     const composing = !('status' in active) || active.status === 'draft'
     return <div className={`project-documents-active${composing ? ' document-compose-shell' : ''}`} aria-busy={busy}>
-    {error && <div role="alert" className="document-state-alert"><strong>{error}</strong>{retryCommand && <button type="button" className="secondary-button" onClick={retrySame} disabled={busy}>Ulangi permintaan yang sama</button>}</div>}
+    {error && <div role="alert" className="document-state-alert"><strong>{error}</strong>{retryCommand && <button type="button" className="secondary-button" onClick={retrySame} disabled={busy}>Coba lagi</button>}</div>}
     {'status' in active && active.status !== 'draft' ? <>
       <header className="document-record-actions">
         <button type="button" className="secondary-button" onClick={close}><X size={16} /> Tutup dokumen</button>
@@ -340,29 +341,29 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
           {active.status === 'issued' && <button type="button" className="secondary-button danger" onClick={() => setVoiding(true)} disabled={!writesEnabled || busy}><Ban size={16} /> Batalkan dokumen</button>}
         </div>
       </header>
-      {!writesEnabled && <p className="write-disabled-note">Perubahan dokumen belum diaktifkan.</p>}
+      {!writesEnabled && <p className="write-disabled-note">Dokumen hanya bisa dilihat saat ini.</p>}
       <ProjectDocumentPreview project={project} document={active} />
     </> : <>
-      {!writesEnabled && <p className="write-disabled-note">Perubahan dokumen belum diaktifkan.</p>}
+      {!writesEnabled && <p className="write-disabled-note">Dokumen hanya bisa dilihat saat ini.</p>}
       <ProjectDocumentComposer project={project} document={active} writesEnabled={writesEnabled} saving={busy || Boolean(retryCommand)} receiptOptions={receiptOptions} focusReceiptSelection={focusedReceipt} compactInvoiceReceipt={paymentRevision !== undefined && focusedReceipt && Boolean(active.applies_to_invoice_id)} onSave={saveDraft} onSaveAndIssue={quickIssueEnabled ? saveAndIssue : undefined} onClose={close} onOpenTransactions={() => onRouteChange({ tab: 'transactions', projectId: project.id })} onRecordPayment={paymentRevision !== undefined && onRecordPayment ? () => { const invoice = receiptOptions?.invoices.find((item) => item.invoice_id === active.applies_to_invoice_id); close(); onRecordPayment(invoice) } : undefined} />
       {paymentRevision !== undefined && 'status' in active && active.status === 'draft' && active.type === 'receipt' && <div className="document-issue-bar"><button type="button" className="secondary-button danger" disabled={!writesEnabled || busy} onClick={() => { setVoidReason(''); setVoiding(true) }}>Batalkan draf kuitansi</button></div>}
       {'status' in active && !quickIssueEnabled && <div className="document-issue-bar"><button type="button" className="primary-button" onClick={issue} disabled={!writesEnabled || busy}>Terbitkan dokumen</button></div>}
     </>}
-    {voiding && <div className="modal-backdrop" role="presentation"><section ref={voidDialog.dialogRef} onKeyDown={voidDialog.onKeyDown} className="modal-card document-void-dialog" role="dialog" aria-modal="true" aria-label={'status' in active && active.status === 'draft' ? 'Batalkan draf kuitansi' : 'Batalkan dokumen'} tabIndex={-1}>
+    {voiding && <ModalLayer><section ref={voidDialog.dialogRef} onKeyDown={voidDialog.onKeyDown} className="modal-card document-void-dialog" role="dialog" aria-modal="true" aria-label={'status' in active && active.status === 'draft' ? 'Batalkan draf kuitansi' : 'Batalkan dokumen'} tabIndex={-1}>
       <header><h2>{'status' in active && active.status === 'draft' ? 'Batalkan draf kuitansi' : 'Batalkan dokumen'}</h2><button type="button" className="icon-button" aria-label="Tutup pembatalan" onClick={() => setVoiding(false)}><X size={19} /></button></header>
-      <p>{'status' in active && active.status === 'draft' ? 'Pembayaran akan tersedia lagi untuk kuitansi lain.' : 'Pembatalan disimpan sebagai jejak audit. Dokumen tidak dihapus.'}</p>
+      <p>{'status' in active && active.status === 'draft' ? 'Pembayarannya bisa dipakai lagi untuk kuitansi lain.' : 'Dokumen tetap tersimpan dengan status Dibatalkan.'}</p>
       {'status' in active && active.status !== 'draft' && <label>Alasan pembatalan<textarea aria-label="Alasan pembatalan" value={voidReason} onChange={(event) => setVoidReason(event.target.value)} autoFocus /></label>}
-      <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setVoiding(false)}>Kembali</button><button type="button" className="primary-button danger" onClick={confirmVoid}>Konfirmasi pembatalan</button></div>
-    </section></div>}
+      <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setVoiding(false)}>Kembali</button><button type="button" className="primary-button danger" onClick={confirmVoid}>Batalkan dokumen</button></div>
+    </section></ModalLayer>}
     {confirmAction && <DeleteConfirmationDialog confirmation={confirmAction} onClose={() => setConfirmAction(null)} />}
   </div>
   }
 
   return <section className="project-documents-workspace" aria-busy={loading}>
-    {!writesEnabled && <p className="write-disabled-note">Perubahan dokumen belum diaktifkan.</p>}
+    {!writesEnabled && <p className="write-disabled-note">Dokumen hanya bisa dilihat saat ini.</p>}
     {error && <div role="alert" className="document-state-alert"><strong>{error}</strong><button type="button" className="secondary-button" onClick={() => { if (route.type === 'receipt') setReceiptAttempt((value) => value + 1); else void loadList() }}><RefreshCw size={16} /> Coba lagi</button></div>}
-    {preparingReceipt && <p role="status" className="document-state-notice"><strong>Menyiapkan kuitansi…</strong> Memeriksa invoice dan transaksi pemasukan yang tersedia.</p>}
-    {recentPayment?.projectId === project.id && <section className="project-payment-next" aria-label="Pemasukan baru tercatat"><div><strong>Pemasukan {IDR.format(recentPayment.amount)} tercatat</strong><span>{paymentRevision !== undefined ? 'Kuitansi dapat dibuat sekarang atau nanti.' : recentPayment.invoiceId ? 'Buat kuitansi untuk menghubungkannya ke invoice pilihan.' : 'Buat kuitansi sekarang, atau lanjutkan nanti.'}</span></div><div><button type="button" className="secondary-button" onClick={() => { createReceipt(recentPayment); onDismissRecentPayment?.() }}>Buat kuitansi</button><button type="button" className="icon-button" aria-label="Tutup saran kuitansi" onClick={onDismissRecentPayment}><X size={17} /></button></div></section>}
+    {preparingReceipt && <p role="status" className="document-state-notice"><strong>Menyiapkan kuitansi…</strong> Mencari invoice dan pemasukan yang bisa dipakai.</p>}
+    {recentPayment?.projectId === project.id && <section className="project-payment-next" aria-label="Pemasukan tersimpan"><div><strong>Pemasukan {IDR.format(recentPayment.amount)} tercatat</strong><span>{paymentRevision !== undefined ? 'Mau langsung buat kuitansinya?' : recentPayment.invoiceId ? 'Buat kuitansi supaya terhubung ke invoicenya.' : 'Mau langsung buat kuitansinya?'}</span></div><div><button type="button" className="secondary-button" onClick={() => { createReceipt(recentPayment); onDismissRecentPayment?.() }}>Buat kuitansi</button><button type="button" className="icon-button" aria-label="Tutup saran kuitansi" onClick={onDismissRecentPayment}><X size={17} /></button></div></section>}
     <ProjectQuotationPanel
       project={project}
       compactIntro={paymentRevision !== undefined}
@@ -376,8 +377,8 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
       }}
       additionalCreateActions={<>{contractDocument && <button type="button" className="secondary-button" onClick={() => open(contractDocument)}>{contractDocument.status === 'issued' ? 'Lihat kontrak' : 'Isi nilai kontrak'}</button>}<button type="button" className="secondary-button" onClick={() => create('invoice')} disabled={!writesEnabled}><FilePlus2 size={16} /> Buat invoice</button>{onRecordPayment && <button type="button" className="secondary-button" onClick={() => onRecordPayment()} disabled={!writesEnabled}>Catat pembayaran</button>}<button type="button" className="secondary-button" onClick={() => createReceipt()} disabled={!writesEnabled || loading || preparingReceipt}>{preparingReceipt ? <RefreshCw className="is-spinning" size={16} /> : <Plus size={16} />} {preparingReceipt ? 'Menyiapkan kuitansi…' : 'Buat kuitansi'}</button></>}
     />
-    {paymentSummary && <section className="payment-summary" aria-label="Ringkasan pembayaran"><header><div><p className="eyebrow">STATUS PEMBAYARAN</p><h3>{paymentSummary.local_review_needed ? 'Pembayaran perlu ditinjau' : paymentSummary.payment_status === 'NOT_CONTRACTED' ? (paymentRevision !== undefined ? 'Nilai kontrak belum ditetapkan' : 'Sales Order belum diterbitkan') : paymentSummary.payment_status === 'PAID' ? 'Lunas' : paymentSummary.payment_status === 'PARTIALLY_PAID' ? 'Dibayar sebagian' : 'Belum dibayar'}</h3></div></header>{paymentSummary.local_review_needed && <p role="alert" className="payment-summary-warning">Data kontrak atau pembayaran perlu diperiksa. Buka dokumen terkait untuk meninjau atau membatalkannya.</p>}<div className="payment-summary-grid"><span><small>Nilai kontrak</small><strong>{paymentSummary.contract_total === null ? '—' : IDR.format(paymentSummary.contract_total)}</strong></span><span><small>Sudah ditagihkan</small><strong>{IDR.format(paymentSummary.invoiced_total)}</strong></span><span><small>Sudah dibayar</small><strong>{paymentSummary.local_review_needed ? '—' : IDR.format(paymentSummary.paid_total)}</strong></span><span><small>Belum dibayar</small><strong>{paymentSummary.local_review_needed || paymentSummary.contract_outstanding === null ? '—' : IDR.format(paymentSummary.contract_outstanding)}</strong></span><span><small>Belum ditagihkan</small><strong>{paymentSummary.unbilled_total === null ? '—' : IDR.format(paymentSummary.unbilled_total)}</strong></span></div>{!paymentSummary.local_review_needed && paymentSummary.unapplied_total > 0 && (paymentRevision === undefined || paymentSummary.invoices.length > 0) && <p className="payment-summary-warning">{IDR.format(paymentSummary.unapplied_total)} sudah diterima tetapi belum dialokasikan ke invoice aktif.</p>}{!paymentSummary.local_review_needed && paymentSummary.overpaid_total > 0 && <p className="payment-summary-warning">Kelebihan pembayaran {IDR.format(paymentSummary.overpaid_total)} perlu direkonsiliasi.</p>}{paymentSummary.invoices.length > 0 && <div className="invoice-payment-list">{paymentSummary.invoices.map((invoice) => <article key={invoice.invoice_id}><div><strong>{invoice.invoice_kind} · {invoice.official_number}</strong><span>{paymentSummary.local_review_needed ? 'Perlu ditinjau' : invoice.payment_status === 'PAID' ? 'Lunas' : invoice.payment_status === 'PARTIALLY_PAID' ? 'Dibayar sebagian' : 'Belum dibayar'}</span><small>{paymentSummary.local_review_needed ? 'Pembayaran perlu diperiksa.' : `${IDR.format(invoice.paid_total)} dibayar · ${IDR.format(invoice.outstanding)} tersisa`}</small></div>{(onRecordPayment || paymentRevision !== undefined) && <div className="invoice-shortcut-actions">{onRecordPayment && !paymentSummary.local_review_needed && invoice.outstanding > 0 && <button type="button" className="secondary-button" aria-label={"Catat pembayaran " + invoice.official_number} onClick={() => onRecordPayment(invoice)}>Catat pembayaran</button>}{!paymentSummary.local_review_needed && invoice.outstanding > 0 && onLinkPayment && availablePayments(invoice).length > 0 && <button type="button" className="secondary-button" aria-expanded={linkInvoiceId === invoice.invoice_id} onClick={() => { setLinkInvoiceId(linkInvoiceId === invoice.invoice_id ? null : invoice.invoice_id); setLinkTransactionId('') }}>Pakai pemasukan tercatat</button>}{linkInvoiceId === invoice.invoice_id && onLinkPayment && <div className="invoice-link-payment"><label>Pilih pemasukan<select value={linkTransactionId} onChange={(event) => setLinkTransactionId(event.target.value)}><option value="">Pilih transaksi</option>{availablePayments(invoice).map((row) => <option key={row.id} value={row.id}>{displayDate(row.date)} · {row.notes} · tersedia {IDR.format(localPaymentAvailable(row))}</option>)}</select></label><button type="button" className="primary-button" disabled={!linkTransactionId || linkBusy} onClick={async () => { const selected = availablePayments(invoice).find((row) => row.id === linkTransactionId); if (!selected || linkBusy) return; setLinkBusy(true); try { if (await onLinkPayment(invoice, selected)) { setLinkInvoiceId(null); setLinkTransactionId('') } } finally { setLinkBusy(false) } }}>{linkBusy ? 'Menyimpan…' : 'Hubungkan'}</button></div>}{receiptAction(invoice)}{paymentRevision !== undefined && documents.some((document) => document.id === invoice.invoice_id) && <button type="button" className="secondary-button" aria-label={"Buka " + invoice.official_number} onClick={() => { const document = documents.find((item) => item.id === invoice.invoice_id); if (document) open(document) }}>Buka</button>}</div>}</article>)}</div>}</section>}
-    {loading && !sorted.length ? <div className="project-detail-empty project-document-empty" role="status"><strong>Memuat dokumen…</strong><span>Mengambil daftar terbaru dari server tanpa menahan Quotation dan Invoice.</span></div> : !error && !sorted.length && (paymentRevision === undefined || !paymentSummary?.invoices.length) ? <div className="project-detail-empty project-document-empty"><strong>{paymentRevision === undefined ? 'Belum ada Invoice atau kuitansi.' : 'Belum ada invoice atau kuitansi.'}</strong>{paymentRevision === undefined && <span>Dokumen tersimpan dan dapat dibuka kembali dari daftar ini.</span>}</div> : <div className="project-document-list">{sorted.map((document) => <article key={document.id} className="project-document-card" aria-label={document.number ?? `${documentTypeLabel(document.type)} draf`}>
+    {paymentSummary && <section className="payment-summary" aria-label="Ringkasan pembayaran"><header><div><p className="eyebrow">STATUS PEMBAYARAN</p><h3>{paymentSummary.local_review_needed ? 'Pembayaran belum cocok' : paymentSummary.payment_status === 'NOT_CONTRACTED' ? (paymentRevision !== undefined ? 'Nilai kontrak belum diisi' : 'Sales Order belum diterbitkan') : paymentSummary.payment_status === 'PAID' ? 'Lunas' : paymentSummary.payment_status === 'PARTIALLY_PAID' ? 'Dibayar sebagian' : 'Belum dibayar'}</h3></div></header>{paymentSummary.local_review_needed && <p role="alert" className="payment-summary-warning">Ada kontrak atau pembayaran yang belum cocok. Buka dokumennya untuk mengecek.</p>}<div className="payment-summary-grid"><span><small>Nilai kontrak</small><strong>{paymentSummary.contract_total === null ? '—' : IDR.format(paymentSummary.contract_total)}</strong></span><span><small>Sudah ditagihkan</small><strong>{IDR.format(paymentSummary.invoiced_total)}</strong></span><span><small>Sudah dibayar</small><strong>{paymentSummary.local_review_needed ? '—' : IDR.format(paymentSummary.paid_total)}</strong></span><span><small>Belum dibayar</small><strong>{paymentSummary.local_review_needed || paymentSummary.contract_outstanding === null ? '—' : IDR.format(paymentSummary.contract_outstanding)}</strong></span><span><small>Belum ditagihkan</small><strong>{paymentSummary.unbilled_total === null ? '—' : IDR.format(paymentSummary.unbilled_total)}</strong></span></div>{!paymentSummary.local_review_needed && paymentSummary.unapplied_total > 0 && (paymentRevision === undefined || paymentSummary.invoices.length > 0) && <p className="payment-summary-warning">{IDR.format(paymentSummary.unapplied_total)} sudah diterima tapi belum dialokasikan ke invoice aktif.</p>}{!paymentSummary.local_review_needed && paymentSummary.overpaid_total > 0 && <p className="payment-summary-warning">Kelebihan pembayaran {IDR.format(paymentSummary.overpaid_total)} perlu direkonsiliasi.</p>}{paymentSummary.invoices.length > 0 && <div className="invoice-payment-list">{paymentSummary.invoices.map((invoice) => <article key={invoice.invoice_id}><div><strong>{invoice.invoice_kind} · {invoice.official_number}</strong><span>{paymentSummary.local_review_needed ? 'Perlu ditinjau' : invoice.payment_status === 'PAID' ? 'Lunas' : invoice.payment_status === 'PARTIALLY_PAID' ? 'Dibayar sebagian' : 'Belum dibayar'}</span><small>{paymentSummary.local_review_needed ? 'Pembayaran belum cocok.' : `${IDR.format(invoice.paid_total)} dibayar · ${IDR.format(invoice.outstanding)} tersisa`}</small></div>{(onRecordPayment || paymentRevision !== undefined) && <div className="invoice-shortcut-actions">{onRecordPayment && !paymentSummary.local_review_needed && invoice.outstanding > 0 && <button type="button" className="secondary-button" aria-label={"Catat pembayaran " + invoice.official_number} onClick={() => onRecordPayment(invoice)}>Catat pembayaran</button>}{!paymentSummary.local_review_needed && invoice.outstanding > 0 && onLinkPayment && availablePayments(invoice).length > 0 && <button type="button" className="secondary-button" aria-expanded={linkInvoiceId === invoice.invoice_id} onClick={() => { setLinkInvoiceId(linkInvoiceId === invoice.invoice_id ? null : invoice.invoice_id); setLinkTransactionId('') }}>Pakai pemasukan yang ada</button>}{linkInvoiceId === invoice.invoice_id && onLinkPayment && <div className="invoice-link-payment"><label>Pilih pemasukan<select value={linkTransactionId} onChange={(event) => setLinkTransactionId(event.target.value)}><option value="">Pilih transaksi</option>{availablePayments(invoice).map((row) => <option key={row.id} value={row.id}>{displayDate(row.date)} · {row.notes} · tersedia {IDR.format(localPaymentAvailable(row))}</option>)}</select></label><button type="button" className="primary-button" disabled={!linkTransactionId || linkBusy} onClick={async () => { const selected = availablePayments(invoice).find((row) => row.id === linkTransactionId); if (!selected || linkBusy) return; setLinkBusy(true); try { if (await onLinkPayment(invoice, selected)) { setLinkInvoiceId(null); setLinkTransactionId('') } } finally { setLinkBusy(false) } }}>{linkBusy ? 'Menyimpan…' : 'Hubungkan'}</button></div>}{receiptAction(invoice)}{paymentRevision !== undefined && documents.some((document) => document.id === invoice.invoice_id) && <button type="button" className="secondary-button" aria-label={"Buka " + invoice.official_number} onClick={() => { const document = documents.find((item) => item.id === invoice.invoice_id); if (document) open(document) }}>Buka</button>}</div>}</article>)}</div>}</section>}
+    {loading && !sorted.length ? <div className="project-detail-empty project-document-empty" role="status"><strong>Memuat dokumen…</strong><span>Sebentar, daftar terbaru sedang diambil.</span></div> : !error && !sorted.length && (paymentRevision === undefined || !paymentSummary?.invoices.length) ? <div className="project-detail-empty project-document-empty"><strong>{paymentRevision === undefined ? 'Belum ada Invoice atau kuitansi.' : 'Belum ada invoice atau kuitansi.'}</strong>{paymentRevision === undefined && <span>Dokumen yang dibuat muncul di sini.</span>}</div> : <div className="project-document-list">{sorted.map((document) => <article key={document.id} className="project-document-card" aria-label={document.number ?? `${documentTypeLabel(document.type)} draf`}>
       <div><span className={`document-status ${document.status}`}>{documentStatusLabel(document.status)}</span><small>{documentTypeLabel(document.type)}</small><strong>{document.number ?? `${documentTypeLabel(document.type)} draf`}</strong><span>Diperbarui {displayDate(document.updated_at)}</span></div>
       <div><strong>{IDR.format(document.totals.total)}</strong><button type="button" className="secondary-button" aria-label={`Buka ${document.number ?? `${documentTypeLabel(document.type)} draf`}`} onClick={() => open(document)}>Buka</button></div>
     </article>)}</div>}

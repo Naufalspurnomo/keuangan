@@ -267,7 +267,7 @@ describe('authenticated transaction API', () => {
     await expect(loadTransactionWriteSession({ request: vi.fn(async () => new Response(JSON.stringify({ data: {} }), {
       status: 200,
       headers: { 'content-type': 'application/json' },
-    })) })).rejects.toThrow('Kontrak sesi pencatatan tidak cocok')
+    })) })).rejects.toThrow('Jawaban server tidak terbaca')
   })
 
   it.each(['correction', 'reversal'] as const)('submits canonical %s with immutable retry identity', async (action) => {

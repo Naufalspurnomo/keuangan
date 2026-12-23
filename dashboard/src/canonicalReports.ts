@@ -14,9 +14,9 @@ export const CANONICAL_REPORT_TYPES: ReadonlyArray<{ value: CanonicalReportType;
   { value: 'cashflow', label: 'Arus kas' },
   { value: 'wallet-position', label: 'Posisi dompet' },
   { value: 'project-profitability', label: 'Profitabilitas Project' },
-  { value: 'project-lifecycle', label: 'Lifecycle Project' },
+  { value: 'project-lifecycle', label: 'Status Project' },
   { value: 'office-operations', label: 'Operasional kantor' },
-  { value: 'debt-aging', label: 'Aging hutang' },
+  { value: 'debt-aging', label: 'Umur hutang' },
   { value: 'transaction-audit', label: 'Audit transaksi' },
 ]
 
@@ -70,7 +70,7 @@ export function buildCanonicalReportDataset(workspace: FinanceWorkspace, model: 
   }
   if (type === 'project-lifecycle') {
     const rows = workspace.projects.map((project) => [project.id, project.name, status(project.status), project.started_on, project.completed_on ?? '—', project.company, project.wallet])
-    return { ...base, title: 'Lifecycle Project', headers: ['UUID', 'Project', 'Status', 'Mulai', 'Selesai', 'Unit', 'Dompet'], rows, totals: [['Jumlah Project', String(rows.length)]] }
+    return { ...base, title: 'Status Project', headers: ['UUID', 'Project', 'Status', 'Mulai', 'Selesai', 'Unit', 'Dompet'], rows, totals: [['Jumlah Project', String(rows.length)]] }
   }
   if (type === 'debt-aging') {
     const today = new Date(`${workspace.live_data_through ?? new Date().toISOString().slice(0, 10)}T00:00:00Z`).getTime()
@@ -80,11 +80,11 @@ export function buildCanonicalReportDataset(workspace: FinanceWorkspace, model: 
       const project = workspace.projects.find((item) => item.id === debt.project_id)
       return [debt.id, debt.date, debt.due_at ?? '—', age, debt.lender, debt.borrower, project?.name ?? '—', money(debt.amount), money(debt.repaid), money(debt.amount - debt.repaid)]
     })
-    return { ...base, title: 'Aging Hutang', headers: ['UUID', 'Pencairan', 'Jatuh tempo', 'Aging', 'Pemberi dana', 'Peminjam', 'Project', 'Principal', 'Terbayar', 'Outstanding'], rows, totals: [['Outstanding', money(workspace.debts.reduce((sum, debt) => sum + debt.amount - debt.repaid, 0))]] }
+    return { ...base, title: 'Umur Hutang', headers: ['UUID', 'Pencairan', 'Jatuh tempo', 'Aging', 'Pemberi pinjaman', 'Peminjam', 'Project', 'Principal', 'Terbayar', 'Outstanding'], rows, totals: [['Outstanding', money(workspace.debts.reduce((sum, debt) => sum + debt.amount - debt.repaid, 0))]] }
   }
   if (type === 'transaction-audit') {
     const rows = workspace.transactions.map((row) => [row.canonical_transaction_id ?? row.id, String(row.transaction_version ?? 1), row.date, row.scope, row.wallet, row.company ?? '—', row.direction, money(row.amount), row.recorded_by ?? '—', row.evidence_source ?? '—', row.notes])
-    return { ...base, title: 'Audit Transaksi', headers: ['UUID', 'Versi', 'Tanggal', 'Scope', 'Dompet', 'Unit', 'Jenis', 'Jumlah', 'Actor', 'Evidence', 'Keterangan'], rows, totals: [['Jumlah record efektif', String(rows.length)]] }
+    return { ...base, title: 'Audit Transaksi', headers: ['UUID', 'Versi', 'Tanggal', 'Scope', 'Dompet', 'Unit', 'Jenis', 'Jumlah', 'Actor', 'Evidence', 'Keterangan'], rows, totals: [['Jumlah transaksi', String(rows.length)]] }
   }
   const scoped = type === 'office-operations' ? { ...model, rows: model.rows.filter((row) => row.scope === 'office') } : model
   const rows = transactionRows(scoped)
@@ -95,7 +95,7 @@ export function buildCanonicalReportDataset(workspace: FinanceWorkspace, model: 
     title: type === 'office-operations' ? 'Operasional Kantor' : 'Arus Kas',
     headers: ['Tanggal', 'Aktivitas', 'Dompet', 'Unit', 'Project', 'Jenis', 'Keterangan', 'Jumlah', 'Biaya Admin'],
     rows,
-    totals: [['Pemasukan', money(income)], ['Pengeluaran', money(expense)], ['Bersih', money(income - expense)], ['Jumlah record', String(rows.length)]],
+    totals: [['Pemasukan', money(income)], ['Pengeluaran', money(expense)], ['Bersih', money(income - expense)], ['Jumlah data', String(rows.length)]],
   }
 }
 

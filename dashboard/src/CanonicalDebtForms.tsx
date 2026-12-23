@@ -1,3 +1,4 @@
+import ModalLayer from './ModalLayer'
 import { X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 
@@ -67,10 +68,10 @@ export function useModalDialog(onClose: () => void, active = true, dismissible =
 
 function Modal({ title, children, onClose, busy = false }: { title: string; children: React.ReactNode; onClose: () => void; busy?: boolean }) {
   const dialog = useModalDialog(onClose, true, !busy)
-  return <div className="modal-backdrop" role="presentation"><section ref={dialog.dialogRef} onKeyDown={dialog.onKeyDown} className="modal-card" role="dialog" aria-modal="true" aria-busy={busy || undefined} aria-label={title} tabIndex={-1}>
-    <header><div><p className="eyebrow">HUTANG INTERNAL</p><h2>{title}</h2></div><button type="button" className="icon-button" aria-label="Tutup formulir hutang" disabled={busy} onClick={onClose}><X size={19} /></button></header>
+  return <ModalLayer><section ref={dialog.dialogRef} onKeyDown={dialog.onKeyDown} className="modal-card" role="dialog" aria-modal="true" aria-busy={busy || undefined} aria-label={title} tabIndex={-1}>
+    <header><div><p className="eyebrow">HUTANG INTERNAL</p><h2>{title}</h2></div><button type="button" className="icon-button" aria-label="Tutup form hutang" disabled={busy} onClick={onClose}><X size={19} /></button></header>
     {children}
-  </section></div>
+  </section></ModalLayer>
 }
 
 export function CanonicalDebtCreateForm({ projects, saving, initialProjectId = null, initialBorrower = CANONICAL_WALLETS[1], onSave, onClose }: {
@@ -101,24 +102,24 @@ export function CanonicalDebtCreateForm({ projects, saving, initialProjectId = n
     try {
       setError('')
       const amount = principal ?? 0
-      if (lender === borrower) throw new Error('Dompet peminjam dan pemberi dana harus berbeda.')
-      if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('Jumlah wajib berupa rupiah bulat lebih dari nol.')
-      if (!description.trim()) throw new Error('Keterangan wajib diisi.')
-      if (dueOn && dueOn < occurredOn) throw new Error('Jatuh tempo tidak boleh sebelum tanggal pencairan.')
+      if (lender === borrower) throw new Error('Dompet peminjam dan pemberi pinjaman tidak boleh sama.')
+      if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('Isi jumlah lebih dari nol, tanpa koma.')
+      if (!description.trim()) throw new Error('Keterangan harus diisi.')
+      if (dueOn && dueOn < occurredOn) throw new Error('Jatuh tempo tidak boleh sebelum tanggal pinjam.')
       await onSave({ lender, borrower, projectId: projectId || null, principal: amount, occurredOn, dueOn: dueOn || null, description: description.trim().replace(/\s+/g, ' ') })
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Hutang belum dapat disimpan.')
+      setError(reason instanceof Error ? reason.message : 'Hutang belum bisa disimpan.')
     } finally { submitting.current = false; setPending(false) }
   }
-  return <Modal title="Tambah hutang antar-dompet" busy={busy} onClose={close}><form className="finance-form" onSubmit={submit} noValidate>
+  return <Modal title="Tambah hutang antar dompet" busy={busy} onClose={close}><form className="finance-form" onSubmit={submit} noValidate>
     {error && <p className="form-error" role="alert">{error}</p>}
     <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0 }}>
     <div className="form-grid">
-      <label>Dompet pemberi dana<select value={lender} onChange={(event) => setLender(event.target.value)}>{CANONICAL_WALLETS.map((wallet) => <option key={wallet}>{wallet}</option>)}</select></label>
+      <label>Dipinjam dari<select value={lender} onChange={(event) => setLender(event.target.value)}>{CANONICAL_WALLETS.map((wallet) => <option key={wallet}>{wallet}</option>)}</select></label>
       <label>Dompet peminjam<select value={borrower} onChange={(event) => setBorrower(event.target.value)}>{CANONICAL_WALLETS.map((wallet) => <option key={wallet}>{wallet}</option>)}</select></label>
-      <label>Project terkait<select value={projectId} onChange={(event) => setProjectId(event.target.value)}><option value="">Tanpa Project</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
+      <label>Untuk Project<select value={projectId} onChange={(event) => setProjectId(event.target.value)}><option value="">Tanpa Project</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
       <RupiahAmountInput label="Jumlah" value={principal} onChange={setPrincipal} />
-      <label>Tanggal pencairan<input type="date" value={occurredOn} onChange={(event) => setOccurredOn(event.target.value)} /></label>
+      <label>Tanggal pinjam<input type="date" value={occurredOn} onChange={(event) => setOccurredOn(event.target.value)} /></label>
       <label>Jatuh tempo<input type="date" value={dueOn} onChange={(event) => setDueOn(event.target.value)} /></label>
       <label className="wide">Keterangan<textarea value={description} onChange={(event) => setDescription(event.target.value)} /></label>
     </div>
@@ -150,15 +151,15 @@ export function CanonicalDebtRepaymentForm({ debt, saving, onSave, onClose }: {
     try {
       setError('')
       const value = amount ?? 0
-      if (!Number.isSafeInteger(value) || value <= 0 || value > outstanding) throw new Error('Pembayaran harus lebih dari nol dan tidak melebihi saldo terbuka.')
+      if (!Number.isSafeInteger(value) || value <= 0 || value > outstanding) throw new Error('Isi pembayaran lebih dari nol dan tidak melebihi sisa hutang.')
       await onSave(value, occurredOn, description.trim().replace(/\s+/g, ' '))
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Pembayaran belum dapat disimpan.')
+      setError(reason instanceof Error ? reason.message : 'Pembayaran belum bisa disimpan.')
     } finally { submitting.current = false; setPending(false) }
   }
-  return <Modal title="Catat pembayaran hutang" busy={busy} onClose={close}><form className="finance-form" onSubmit={submit} noValidate>
+  return <Modal title="Bayar hutang" busy={busy} onClose={close}><form className="finance-form" onSubmit={submit} noValidate>
     {error && <p className="form-error" role="alert">{error}</p>}
-    <p className="form-balance">Saldo terbuka: <strong>{new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(outstanding)}</strong></p>
+    <p className="form-balance">Sisa hutang: <strong>{new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(outstanding)}</strong></p>
     <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0 }}>
     <div className="form-grid"><RupiahAmountInput label="Jumlah pembayaran" value={amount} onChange={setAmount} /><label>Tanggal pembayaran<input type="date" value={occurredOn} onChange={(event) => setOccurredOn(event.target.value)} /></label>
       <label className="wide">Keterangan<textarea value={description} onChange={(event) => setDescription(event.target.value)} /></label>

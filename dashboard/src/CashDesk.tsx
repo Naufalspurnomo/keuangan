@@ -67,13 +67,13 @@ export default function CashDesk({ workspace, through, consolidated, onProject, 
   const index = months.indexOf(selected)
   const monthEnd = latest ? through : selected.rows.reduce((date, row) => row.date > date ? row.date : date, '')
 
-  return <section className="cash-desk" aria-label="Analisis arus kas bulanan">
+  return <section className="cash-desk" aria-label="Arus kas bulanan">
     <div className="cash-statement">
       <header>
-        <h2>Pergerakan kas</h2>
+        <h2>Uang masuk dan keluar</h2>
           <div className="desk-month">
             <button aria-label="Bulan sebelumnya" disabled={!index} onClick={() => changeMonth(months[index - 1].key)}><ChevronLeft size={17} /></button>
-            <select aria-label="Bulan analisis" value={selected.key} onChange={e => changeMonth(e.target.value)}>
+            <select aria-label="Pilih bulan" value={selected.key} onChange={e => changeMonth(e.target.value)}>
               {months.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
             </select>
             <button aria-label="Bulan berikutnya" disabled={latest} onClick={() => changeMonth(months[index + 1].key)}><ChevronRight size={17} /></button>
@@ -83,14 +83,14 @@ export default function CashDesk({ workspace, through, consolidated, onProject, 
         <div><span>Arus bersih · {selected.label}</span><strong className={tone(selected.net)}>{money(selected.net)}</strong></div>
         <div><span><ArrowDownLeft size={16} />Pemasukan</span><strong>{money(selected.income)}</strong></div>
         <div><span><ArrowUpRight size={16} />Pengeluaran</span><strong>{money(selected.expense)}</strong></div>
-        {consolidated !== undefined && <div><span>Kas konsolidasi · semua periode</span><strong>{money(consolidated)}</strong></div>}
+        {consolidated !== undefined && <div><span>Total kas · semua waktu</span><strong>{money(consolidated)}</strong></div>}
       </div>
     </div>
     <div className="cash-analysis">
       <aside className="desk-summary">
         <section className="desk-flow" aria-label="Tren kas 12 bulan">
           <header><h2>12 bulan terakhir</h2><small className="plot-key"><span>Masuk</span><span>Keluar</span></small></header>
-        <div className="desk-plot" role="group" aria-label="Pilih bulan pada grafik">
+        <div className="desk-plot" role="group" aria-label="Klik bulan di grafik">
           <div aria-hidden="true">{[1, .5, 0].map(n => <small key={n}>{compact.format(maximum * n)}</small>)}</div>
           {months.map(item => <button key={item.key} aria-pressed={item === selected}
             aria-label={item.label + ', masuk ' + money(item.income) + ', keluar ' + money(item.expense)}
@@ -101,8 +101,8 @@ export default function CashDesk({ workspace, through, consolidated, onProject, 
           </button>)}
         </div>
         </section>
-      <section className="desk-units" aria-label="Rincian unit bulan pilihan">
-        <header><h2>Kontribusi unit</h2><small>{selected.label}</small></header>
+      <section className="desk-units" aria-label="Rincian per unit">
+        <header><h2>Per unit</h2><small>{selected.label}</small></header>
         {units.map(item => <button key={item.key} aria-pressed={item === active} onClick={() => changeUnit(item === active ? '' : item.key)}>
           <span className="desk-company"><ProjectBrandMark company={item.key} />{item.key}</span>
           <strong className={tone(item.net)}>{money(item.net)}</strong>
@@ -116,13 +116,13 @@ export default function CashDesk({ workspace, through, consolidated, onProject, 
         <div><h2>{active?.key ?? 'Semua unit'} · {selected.label}</h2>
           {active && <button onClick={() => changeUnit('')}>Lihat semua unit</button>}</div>
         <div className="desk-tools">
-          <select className="desk-unit-select" aria-label="Unit untuk rincian" value={active?.key ?? ''} onChange={e => changeUnit(e.target.value)}>
+          <select className="desk-unit-select" aria-label="Pilih unit" value={active?.key ?? ''} onChange={e => changeUnit(e.target.value)}>
             <option value="">Semua unit</option>
             {units.map(item => <option value={item.key} key={item.key}>{item.key}</option>)}
           </select>
-          <label><Search size={16} /><input type="search" aria-label="Cari project atau klien" placeholder="Project atau klien" value={query} onChange={e => { setQuery(e.target.value); resetList() }} /></label>
+          <label><Search size={16} /><input type="search" aria-label="Cari project atau klien" placeholder="Cari project" value={query} onChange={e => { setQuery(e.target.value); resetList() }} /></label>
           <select aria-label="Urutkan rincian kas" value={order} onChange={e => { setOrder(e.target.value as typeof order); resetList() }}>
-            <option value="expense">Keluar terbesar</option><option value="income">Masuk terbesar</option><option value="net">Arus bersih terendah</option>
+            <option value="expense">Keluar terbesar</option><option value="income">Masuk terbesar</option><option value="net">Selisih terkecil</option>
           </select>
         </div>
       </header>
@@ -141,7 +141,7 @@ export default function CashDesk({ workspace, through, consolidated, onProject, 
           </div>}
         </article>
       })}
-      {!groups.length && <p>{search ? 'Project atau klien tidak ditemukan.' : 'Tidak ada transaksi. Pilih bulan lain pada grafik.'}</p>}
+      {!groups.length && <p>{search ? 'Project atau klien tidak ditemukan.' : 'Tidak ada transaksi. Coba bulan lain.'}</p>}
       {pages > 1 && <footer>
         <span>{groups.length} hasil · Halaman {current + 1} dari {pages}</span>
         <button disabled={!current} onClick={() => { expand(''); setPage(current - 1) }}>Sebelumnya</button>

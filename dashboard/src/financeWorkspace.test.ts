@@ -163,7 +163,7 @@ describe('local finance workspace', () => {
   it('blocks deletion of a project that still has financial records', () => {
     const workspace = seedFinanceWorkspace()
     const linked = workspace.projects.find((project) => workspace.transactions.some((transaction) => transaction.project_id === project.id))!
-    expect(() => deleteProject(workspace, linked.id)).toThrow('masih memiliki transaksi')
+    expect(() => deleteProject(workspace, linked.id)).toThrow('masih punya transaksi')
   })
 
   it('keeps historical transactions valid after cancellation while blocking new entries', () => {
@@ -176,7 +176,7 @@ describe('local finance workspace', () => {
     expect(() => createTransaction(cancelled, {
       date: '2026-12-01', direction: 'expense', amount: 500_000, scope: 'project', wallet: project.wallet,
       company: project.company, project_id: project.id, office_category: null, notes: 'Tidak boleh ditambah',
-    })).toThrow('Dibatalkan')
+    })).toThrow('dibatalkan')
   })
 
   it('keeps integer totals deterministic', () => {
@@ -207,7 +207,7 @@ describe('local finance workspace', () => {
     const workspace = seedFinanceWorkspace()
     const next = createDebt(workspace, { date: '2026-10-03', borrower: 'TX Bali', lender: 'CV HB', amount: 5_000_000, repaid: 1_000_000, notes: 'Dana sementara' })
     expect(next.debts.at(-1)?.amount).toBe(5_000_000)
-    expect(() => createDebt(workspace, { date: '2026-10-03', borrower: 'CV HB', lender: 'CV HB', amount: 5_000_000, repaid: 0, notes: 'Tidak valid' })).toThrow('harus berbeda')
+    expect(() => createDebt(workspace, { date: '2026-10-03', borrower: 'CV HB', lender: 'CV HB', amount: 5_000_000, repaid: 0, notes: 'Tidak valid' })).toThrow('tidak boleh sama')
     expect(() => createDebt(workspace, { date: '2026-10-03', borrower: 'TX Bali', lender: 'CV HB', amount: 5_000_000, repaid: 6_000_000, notes: 'Tidak valid' })).toThrow('melebihi hutang')
     expect(workspaceTotals(next)).toEqual(workspaceTotals(workspace))
   })
@@ -239,7 +239,7 @@ describe('local finance workspace', () => {
     expect(() => createTransaction(first, {
       date: '2026-10-02', direction: 'expense', amount: Number.MAX_SAFE_INTEGER, scope: 'office', wallet: 'TX Bali',
       company: null, project_id: null, office_category: 'Lainnya', notes: 'Batas aman kedua',
-    })).toThrow('melebihi batas aman')
+    })).toThrow('terlalu besar')
     expect(first.transactions.filter((row) => row.notes.startsWith('Batas aman')).length).toBe(1)
   })
 

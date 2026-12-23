@@ -19,7 +19,7 @@ async function run<T>(mode: IDBTransactionMode, operation: (store: IDBObjectStor
       const tx = db.transaction('evidence', mode)
       const request = operation(tx.objectStore('evidence'))
       tx.oncomplete = () => resolve(request.result)
-      tx.onerror = () => reject(tx.error ?? new Error('Bukti lokal tidak dapat disimpan.'))
+      tx.onerror = () => reject(tx.error ?? new Error('Bukti lokal tidak bisa disimpan.'))
       tx.onabort = () => reject(tx.error ?? new Error('Penyimpanan bukti lokal dibatalkan.'))
     })
   } finally { db.close() }
@@ -32,7 +32,7 @@ export function createLocalProjectEvidenceApi(): ProjectEvidenceApi {
       return rows.filter((row) => row.project_id === projectId).sort((a, b) => b.created_at.localeCompare(a.created_at))
     },
     async upload(projectId, ledgerSourceKey, file) {
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size < 1 || file.size > 5 * 1024 * 1024) throw new Error('Bukti wajib JPEG, PNG, atau WebP maksimal 5 MiB.')
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size < 1 || file.size > 5 * 1024 * 1024) throw new Error('Foto harus JPEG, PNG, atau WebP, maksimal 5 MB.')
       const hash = await crypto.subtle.digest('SHA-256', await file.arrayBuffer())
       const row: LocalEvidence = {
         id: crypto.randomUUID(), project_id: projectId, ledger_source_key: ledgerSourceKey,
@@ -46,8 +46,8 @@ export function createLocalProjectEvidenceApi(): ProjectEvidenceApi {
       return row
     },
     async replace(evidence, file, reason) {
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size < 1 || file.size > 5 * 1024 * 1024) throw new Error('Bukti wajib JPEG, PNG, atau WebP maksimal 5 MiB.')
-      if (!reason.trim() || reason.trim().length > 1000) throw new Error('Alasan perubahan bukti wajib diisi.')
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size < 1 || file.size > 5 * 1024 * 1024) throw new Error('Foto harus JPEG, PNG, atau WebP, maksimal 5 MB.')
+      if (!reason.trim() || reason.trim().length > 1000) throw new Error('Alasan perubahan bukti harus diisi.')
       const current = await run<LocalEvidence | undefined>('readonly', (store) => store.get(evidence.id))
       if (!current) throw new Error('Bukti lokal tidak ditemukan.')
       if (current.lock_version !== evidence.lock_version) throw new Error('Bukti telah berubah. Muat ulang sebelum menggantinya.')
@@ -62,7 +62,7 @@ export function createLocalProjectEvidenceApi(): ProjectEvidenceApi {
       return replacement
     },
     async remove(evidence, reason) {
-      if (!reason.trim() || reason.trim().length > 1000) throw new Error('Alasan penghapusan bukti wajib diisi.')
+      if (!reason.trim() || reason.trim().length > 1000) throw new Error('Alasan penghapusan bukti harus diisi.')
       const current = await run<LocalEvidence | undefined>('readonly', (store) => store.get(evidence.id))
       if (!current) throw new Error('Bukti lokal tidak ditemukan.')
       if (current.lock_version !== evidence.lock_version) throw new Error('Bukti telah berubah. Muat ulang sebelum menghapusnya.')

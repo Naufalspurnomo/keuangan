@@ -34,7 +34,8 @@
 
 /* Route changes should feel like the same workspace changing context. */
 .workspace-route {
-  animation: workspace-route-enter var(--motion-standard) var(--motion-ease) both;
+  /* backwards: transform yang tertinggal membuat elemen fixed terkurung di area halaman. */
+  animation: workspace-route-enter var(--motion-standard) var(--motion-ease) backwards;
   transform-origin: top center;
 }
 
@@ -130,11 +131,13 @@
 }
 
 /* Dialogs and toasts share one arrival language: opacity plus a small lift. */
+.delete-dialog-backdrop,
 .finance-modal-backdrop,
 .modal-backdrop {
   animation: motion-backdrop-in var(--motion-standard) var(--motion-ease) both;
 }
 
+.delete-dialog-backdrop > .delete-dialog,
 .finance-modal-backdrop > .finance-modal,
 .modal-backdrop > .modal-card {
   animation: motion-surface-in var(--motion-overlay) var(--motion-ease) both;
@@ -196,6 +199,8 @@
   }
 
   .workspace-route,
+  .delete-dialog-backdrop,
+  .delete-dialog-backdrop > .delete-dialog,
   .finance-modal-backdrop,
   .modal-backdrop,
   .finance-modal-backdrop > .finance-modal,

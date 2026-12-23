@@ -1,5 +1,5 @@
+import ModalLayer from './ModalLayer'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { createPortal } from 'react-dom'
 import {
   AlertTriangle, ArrowDown, ArrowUp, Check, ChevronRight, CircleAlert, CircleHelp, Download, Eye, FileSpreadsheet, FileText, History, LoaderCircle,
   MessageSquarePlus, Minus, RotateCcw, Settings2, Square, Trash2, X,
@@ -89,7 +89,7 @@ function PlanCard({ plan, actionable, busy, confirm, cancel }: { plan: AgentPlan
 function FilePreview({ content, busy, download, onClose }: { content: AgentFileContent; busy: boolean; download: () => void; onClose: () => void }) {
   const dialog = useModalDialog(onClose)
   // Portal: the page transition is transformed, which would trap a fixed backdrop inside it.
-  return createPortal(<div className="modal-backdrop" role="presentation"><section ref={dialog.dialogRef} onKeyDown={dialog.onKeyDown} className="modal-card agent-preview" role="dialog" aria-modal="true" aria-label={content.title} tabIndex={-1}>
+  return <ModalLayer><section ref={dialog.dialogRef} onKeyDown={dialog.onKeyDown} className="modal-card agent-preview" role="dialog" aria-modal="true" aria-label={content.title} tabIndex={-1}>
     <header><div><h2>{content.title}</h2>{content.subtitle && <p>{readable(content.subtitle)}</p>}</div><button type="button" className="icon-button" aria-label="Tutup pratinjau" onClick={onClose}><X size={19} /></button></header>
     <div className="agent-preview-body" tabIndex={0} role="region" aria-label="Isi file">{content.sections.map((section, index) => <section key={index}>
       {section.title && <h3>{section.title}</h3>}
@@ -101,7 +101,7 @@ function FilePreview({ content, busy, download, onClose }: { content: AgentFileC
       </>}
     </section>)}</div>
     <footer className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Tutup</button><button type="button" className="primary-button" onClick={download} disabled={busy}><Download size={16} aria-hidden="true" />{busy ? 'Menyiapkan…' : `Unduh ${FORMAT_LABEL[content.format]}`}</button></footer>
-  </section></div>, document.body)
+  </section></ModalLayer>
 }
 
 function FileCard({ api, runId, file }: { api: AgentApi; runId: string; file: AgentFileCard }) {

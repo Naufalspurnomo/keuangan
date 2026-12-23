@@ -12,7 +12,7 @@ describe('empty finance workspaces', () => {
     const onAdd = vi.fn()
     const props = { workspace, onAdd, onEdit: vi.fn(), onDelete: vi.fn() }
     const { rerender } = render(<OfficeWorkspace {...props} readOnly />)
-    expect(screen.getByText('Belum ada biaya kantor tercatat.')).toBeInTheDocument()
+    expect(screen.getByText('Belum ada biaya kantor.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Catat biaya' })).toBeNull()
     rerender(<OfficeWorkspace {...props} readOnly canCreateTransactions />)
     fireEvent.click(screen.getByRole('button', { name: 'Catat biaya' }))
@@ -24,7 +24,7 @@ describe('empty finance workspaces', () => {
   it('offers the debt action only when creation is allowed', () => {
     const onAdd = vi.fn()
     const { rerender } = render(<DebtWorkspace workspace={workspace} onAdd={onAdd} canCreate={false} />)
-    expect(screen.getByText('Belum ada hutang tercatat.')).toBeInTheDocument()
+    expect(screen.getByText('Belum ada hutang.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Tambah hutang' })).toBeNull()
     rerender(<DebtWorkspace workspace={workspace} onAdd={onAdd} />)
     fireEvent.click(screen.getByRole('button', { name: 'Tambah hutang' }))

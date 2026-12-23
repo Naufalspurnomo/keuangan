@@ -137,8 +137,8 @@ describe('ProjectDocumentPreview brand renderers', () => {
     })
     render(<ProjectDocumentPreview project={baseProject} document={document} />)
     const invalid = screen.getByRole('article', { name: 'Pratinjau tidak tersedia' })
-    expect(invalid).toHaveTextContent('Pratinjau tidak dapat dibuat')
-    expect(invalid).toHaveTextContent('Deskripsi item wajib diisi')
+    expect(invalid).toHaveTextContent('Pratinjau tidak bisa dibuat')
+    expect(invalid).toHaveTextContent('Deskripsi item harus diisi')
     expect(invalid).not.toHaveTextContent('Rp0')
   })
 

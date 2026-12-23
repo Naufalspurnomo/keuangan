@@ -14,7 +14,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
-  RefreshCw,
   Sun,
   WalletCards,
   X,
@@ -78,6 +77,7 @@ import {
 } from './localProjectParity'
 import { createDebtAttempt, createDebtCorrectionAttempt, createDebtRepaymentAttempt, createDebtReversalAttempt } from './debtApi'
 import { PendingWriteGuard, canonicalSignature } from './pendingWriteGuard'
+import RefreshButton from './RefreshButton'
 import PendingWriteNotice from './PendingWriteNotice'
 import {
   NO_PROJECT_DOCUMENT_WRITES,
@@ -138,17 +138,17 @@ function prefersReducedMotion() {
 }
 
 const pageMeta: Record<Page, { eyebrow: string; title: string; copy: string }> = {
-  overview: { eyebrow: 'DASHBOARD', title: 'Dashboard', copy: 'Posisi keuangan dari seluruh sumber data.' },
-  cashflow: { eyebrow: 'KEUANGAN', title: 'Arus Kas', copy: 'Pemasukan dan pengeluaran per periode.' },
-  wallets: { eyebrow: 'SUMBER DANA', title: 'Dompet', copy: 'Posisi CV HB, TX SBY, dan TX Bali.' },
+  overview: { eyebrow: 'DASHBOARD', title: 'Dashboard', copy: 'Kondisi keuangan kantor saat ini.' },
+  cashflow: { eyebrow: 'KEUANGAN', title: 'Arus Kas', copy: 'Uang masuk dan keluar tiap bulan.' },
+  wallets: { eyebrow: 'SUMBER DANA', title: 'Dompet', copy: 'Saldo CV HB, TX SBY, dan TX Bali.' },
 
-  projects: { eyebrow: 'PROJECT', title: 'Project', copy: 'Kinerja Project per tahun, perusahaan, dan status.' },
-  presensi: { eyebrow: 'KEHADIRAN', title: 'Presensi', copy: 'Waktu dalam WIB · Kantor dan project' },
-  office: { eyebrow: 'KEBUTUHAN KANTOR', title: 'Operasional Kantor', copy: 'Biaya kantor yang terpisah dari Project.' },
-  debts: { eyebrow: 'PERGERAKAN INTERNAL', title: 'Hutang', copy: 'Hutang antar-dompet tanpa mengubah kas konsolidasi.' },
-  reports: { eyebrow: 'PELAPORAN', title: 'Laporan', copy: 'Filter, pratinjau, dan ekspor PDF.' },
+  projects: { eyebrow: 'PROJECT', title: 'Project', copy: 'Semua Project per tahun, perusahaan, dan status.' },
+  presensi: { eyebrow: 'KEHADIRAN', title: 'Presensi', copy: 'Jam masuk dan pulang pegawai, dalam WIB.' },
+  office: { eyebrow: 'KANTOR', title: 'Operasional Kantor', copy: 'Biaya kantor di luar Project.' },
+  debts: { eyebrow: 'ANTAR DOMPET', title: 'Hutang', copy: 'Pinjam-meminjam antar dompet. Total kas tidak berubah.' },
+  reports: { eyebrow: 'PELAPORAN', title: 'Laporan', copy: 'Pilih data, cek hasilnya, lalu unduh.' },
   agent: { eyebrow: 'ASISTEN', title: 'Agent', copy: 'Tanya dan kerjakan keuangan kantor lewat percakapan.' },
-  'inbox-reviews': { eyebrow: 'KOTAK MASUK', title: 'Perlu Ditinjau', copy: 'Pesan tahan gagal yang memerlukan keputusan owner.' },
+  'inbox-reviews': { eyebrow: 'KOTAK MASUK', title: 'Perlu Ditinjau', copy: 'Pesan WhatsApp yang belum jelas sudah tercatat atau belum.' },
 }
 
 function useMobileNavigation() {
@@ -331,7 +331,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
         if (pending?.savedId && projects.some((project) => project.id === pending.savedId)) {
           pendingProjectSave.current = null
           setProjectModal(null)
-          setNotice(pending.creating ? 'Project tersimpan dan berhasil dipulihkan.' : 'Perubahan Project tersimpan dan berhasil dipulihkan.')
+          setNotice(pending.creating ? 'Project ternyata sudah tersimpan.' : 'Perubahan Project ternyata sudah tersimpan.')
         }
         setProjectCapabilities(forceReadOnly ? NO_PROJECT_DOCUMENT_WRITES : result.capabilities)
         setProjectApiAvailable(true)
@@ -339,7 +339,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
       .catch((error: unknown) => {
         if (sequence !== projectLoadSequence.current) return
         setProjectCapabilities(NO_PROJECT_DOCUMENT_WRITES)
-        setProjectApiError(error instanceof Error ? error.message : 'Data Project belum tersedia.')
+        setProjectApiError(error instanceof Error ? error.message : 'Data Project belum bisa dibuka.')
       })
       .finally(() => {
         if (sequence === projectLoadSequence.current) setProjectDataLoading(false)
@@ -456,17 +456,17 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
     window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' }))
   }
   const closeMenu = () => { setMenuOpen(false); if (mobile) window.requestAnimationFrame(() => menuButtonRef.current?.focus()) }
-  const commit = (action: () => void, success: string) => { if (readOnly) throw new Error('Data ini hanya dapat dilihat.'); action(); setNotice(success) }
-  const safe = (action: () => void, success: string) => { try { commit(action, success) } catch (error) { notify(error instanceof Error ? error.message : 'Tindakan belum dapat diproses.', 'error') } }
+  const commit = (action: () => void, success: string) => { if (readOnly) throw new Error('Data ini hanya bisa dilihat.'); action(); setNotice(success) }
+  const safe = (action: () => void, success: string) => { try { commit(action, success) } catch (error) { notify(error instanceof Error ? error.message : 'Belum berhasil. Coba lagi.', 'error') } }
   const saveProject = (input: ProjectInput) => {
     if (modal?.kind === 'project' && modal.value) return commit(() => finance.editProject(modal.value!.id, input), 'Project diperbarui.')
-    if (readOnly) throw new Error('Data ini hanya dapat dilihat.')
+    if (readOnly) throw new Error('Data ini hanya bisa dilihat.')
     const created = finance.addProject(input)
-    setNotice('Project aktif dibuat. Lanjutkan dengan mencatat transaksi Project.')
+    setNotice('Project dibuat. Sekarang bisa mulai catat transaksi.')
     pushRoute('projects', created.id)
   }
   const saveLocalProject = (draft: ProjectDraft & { referral_name?: string }) => {
-    if (readOnly) throw new Error('Data ini hanya dapat dilihat.')
+    if (readOnly) throw new Error('Data ini hanya bisa dilihat.')
     if (modal?.kind === 'project' && modal.value) {
       finance.editProject(modal.value.id, localProjectInput(draft, modal.value))
       setModal(null)
@@ -475,7 +475,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
     }
     const created = finance.addProject(localProjectInput(draft))
     setModal(null)
-    setNotice('Project aktif dibuat. Lanjutkan dengan mencatat transaksi Project.')
+    setNotice('Project dibuat. Sekarang bisa mulai catat transaksi.')
     pushRoute('projects', created.id)
   }
   const completeProject = (input: ProjectInput) => modal?.kind === 'complete-project'
@@ -485,21 +485,21 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
     const completedOn = [localIsoDate(), project.started_on, latestTransaction].sort().at(-1)!
     safe(() => finance.editProject(project.id, projectStatusInput(project, 'completed', completedOn)), 'Project diselesaikan.')
   }
-  const reactivateProject = (project: FinanceProject) => safe(() => finance.editProject(project.id, projectStatusInput(project, 'active', null)), 'Project diaktifkan kembali.')
+  const reactivateProject = (project: FinanceProject) => safe(() => finance.editProject(project.id, projectStatusInput(project, 'active', null)), 'Project aktif lagi.')
   const changeLocalProjectStatus = (status: ProductionProjectStatus) => {
     if (!selectedProject) return
     const latestTransaction = finance.workspace.transactions.filter((row) => row.project_id === selectedProject.id).reduce((latest, row) => row.date > latest ? row.date : latest, selectedProject.started_on)
     const completedOn = status === 'completed' ? [localIsoDate(), selectedProject.started_on, latestTransaction].sort().at(-1)! : null
-    const notice = status === 'completed' ? 'Project diselesaikan.' : status === 'active' ? 'Project diaktifkan kembali.' : 'Project dibatalkan.'
+    const notice = status === 'completed' ? 'Project diselesaikan.' : status === 'active' ? 'Project aktif lagi.' : 'Project dibatalkan.'
     safe(() => finance.editProject(selectedProject.id, localStatusProjectInput(selectedProject, status, completedOn)), notice)
   }
   const saveTransaction = (input: TransactionFormInput) => {
     if (readOnly) {
-      if (!canCreateTransactions || !onCreateLiveTransaction) throw new Error('Pencatatan transaksi belum tersedia.')
+      if (!canCreateTransactions || !onCreateLiveTransaction) throw new Error('Transaksi belum bisa dicatat saat ini.')
       return onCreateLiveTransaction(input).then((result) => {
-        notify(result.authority === 'postgresql' ? 'Transaksi tersimpan.' : 'Transaksi tersimpan. Tampilan sedang diperbarui.', 'success')
+        notify(result.authority === 'postgresql' ? 'Transaksi tersimpan.' : 'Transaksi tersimpan. Angka sedang diperbarui.', 'success')
         if (result.readback) {
-          void result.readback.catch(() => notify('Transaksi sudah tercatat, tetapi data terbaru belum dapat dimuat. Muat ulang halaman; jangan kirim transaksi yang sama lagi.', 'error', { persistent: true, source: 'transaction-readback' }))
+          void result.readback.catch(() => notify('Transaksi sudah tersimpan, tapi angkanya belum diperbarui. Muat ulang halaman, jangan catat dua kali.', 'error', { persistent: true, source: 'transaction-readback' }))
         }
       })
     }
@@ -509,7 +509,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
         if (input.contract_payment?.invoice_id && input.project_id) {
           const current = await localDocuments.documentApi.getPaymentSummary(input.project_id)
           const invoice = current.invoices.find((item) => item.invoice_id === input.contract_payment?.invoice_id)
-          if (!invoice || invoice.outstanding <= 0 || current.local_review_needed) throw new Error('Invoice tidak tersedia untuk pembayaran. Tutup formulir dan periksa invoice kembali.')
+          if (!invoice || invoice.outstanding <= 0 || current.local_review_needed) throw new Error('Invoice ini tidak bisa dibayar. Tutup form lalu cek invoicenya.')
           localInput = { ...input, contract_payment: { invoice_id: invoice.invoice_id, invoice_amount: Math.min(input.amount, invoice.outstanding) } }
         }
         const next = finance.addTransaction(localInput as TransactionInput)
@@ -520,7 +520,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
       return savePayment()
     }
     if (modal?.kind === 'transaction' && modal.value?.project_id && localTransactionHasReceipt(modal.value.project_id, modal.value.id)) {
-      throw new Error('Transaksi ini sudah digunakan pada kuitansi. Batalkan kuitansi terkait sebelum mengubah transaksi.')
+      throw new Error('Transaksi ini sudah dipakai di kuitansi. Batalkan kuitansinya dulu sebelum mengubah.')
     }
     return modal?.kind === 'transaction' && modal.value
       ? commit(() => finance.editTransaction(modal.value!.id, input as TransactionInput), 'Transaksi diperbarui.')
@@ -533,14 +533,14 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
   }
   const submitTransactionMutation = async (draft: TransactionMutationDraft) => {
     const target = transactionMutationTarget
-    if (!target || !onMutateLiveTransaction) throw new Error('Transaksi yang dipilih sudah tidak tersedia.')
+    if (!target || !onMutateLiveTransaction) throw new Error('Transaksi ini sudah tidak ada.')
     setTransactionLifecycleBusyId(target.row.id)
     try {
       const result = await onMutateLiveTransaction(target.row, target.action, draft)
       setTransactionMutationTarget(null)
       notify(result.readbackFailed
-        ? 'Perubahan sudah tersimpan, tetapi pembacaan ulang gagal. Muat ulang data; jangan kirim perubahan lagi.'
-        : target.action === 'correction' ? 'Koreksi tercatat dan data diperbarui.' : 'Transaksi dihapus dan data diperbarui.', result.readbackFailed ? 'error' : 'success', result.readbackFailed ? { persistent: true, source: 'transaction-mutation-readback' } : undefined)
+        ? 'Perubahan sudah tersimpan, tapi tampilannya belum diperbarui. Muat ulang halaman, jangan simpan dua kali.'
+        : target.action === 'correction' ? 'Transaksi diperbarui.' : 'Transaksi dihapus.', result.readbackFailed ? 'error' : 'success', result.readbackFailed ? { persistent: true, source: 'transaction-mutation-readback' } : undefined)
     } finally {
       setTransactionLifecycleBusyId(null)
     }
@@ -549,29 +549,29 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
     ? commit(() => finance.editDebt(modal.value!.id, input), 'Hutang diperbarui.')
     : commit(() => finance.addDebt(input), 'Hutang ditambahkan.')
   const saveLiveDebt = async (input: CanonicalDebtCreateInput) => {
-    if (!onCreateLiveDebt) throw new Error('Pencatatan hutang belum tersedia.')
+    if (!onCreateLiveDebt) throw new Error('Hutang belum bisa dicatat saat ini.')
     setDebtBusy(true)
-    try { const result = await onCreateLiveDebt(input); setModal(null); if (result.readbackFailed) notify('Hutang tersimpan, tetapi data belum dapat diperbarui. Muat ulang sebelum melanjutkan.', 'warning'); else setNotice('Hutang tersimpan dan data sudah diperbarui.') }
+    try { const result = await onCreateLiveDebt(input); setModal(null); if (result.readbackFailed) notify('Hutang tersimpan, tapi tampilannya belum diperbarui. Muat ulang halaman dulu.', 'warning'); else setNotice('Hutang tersimpan.') }
     finally { setDebtBusy(false) }
   }
   const repayLiveDebt = async (debt: FinanceDebt, amount: number, occurredOn: string, description: string) => {
-    if (!onRepayLiveDebt) throw new Error('Pembayaran hutang belum tersedia.')
+    if (!onRepayLiveDebt) throw new Error('Pembayaran hutang belum bisa dicatat saat ini.')
     setDebtBusy(true)
-    try { const result = await onRepayLiveDebt(debt, amount, occurredOn, description); setModal(null); if (result.readbackFailed) notify('Pembayaran tersimpan, tetapi data belum dapat diperbarui. Muat ulang sebelum melanjutkan.', 'warning'); else setNotice('Pembayaran hutang tersimpan dan data sudah diperbarui.') }
+    try { const result = await onRepayLiveDebt(debt, amount, occurredOn, description); setModal(null); if (result.readbackFailed) notify('Pembayaran tersimpan, tapi tampilannya belum diperbarui. Muat ulang halaman dulu.', 'warning'); else setNotice('Pembayaran hutang tersimpan.') }
     finally { setDebtBusy(false) }
   }
   const submitDebtMutation = async (draft: DebtMutationDraft) => {
-    if (!debtMutationTarget || !onMutateLiveDebt) throw new Error('Hutang yang dipilih sudah tidak tersedia.')
+    if (!debtMutationTarget || !onMutateLiveDebt) throw new Error('Hutang ini sudah tidak ada.')
     setDebtBusy(true)
     try {
       const result = await onMutateLiveDebt(debtMutationTarget.debt, debtMutationTarget.action, draft)
       setDebtMutationTarget(null)
-      if (result.readbackFailed) notify('Perubahan hutang tersimpan, tetapi data belum dapat diperbarui. Muat ulang sebelum melanjutkan.', 'warning')
-      else setNotice(debtMutationTarget.action === 'correction' ? 'Koreksi hutang tersimpan.' : 'Pembalikan hutang tersimpan.')
+      if (result.readbackFailed) notify('Perubahan hutang tersimpan, tapi tampilannya belum diperbarui. Muat ulang halaman dulu.', 'warning')
+      else setNotice(debtMutationTarget.action === 'correction' ? 'Hutang diperbarui.' : 'Catatan hutang dibatalkan.')
     } finally { setDebtBusy(false) }
   }
   const openDebtMutation = (debt: FinanceDebt, action: 'correction' | 'reversal') => {
-    if (!debt.version || !latestDebtEvent(debt)) { notify('Riwayat hutang belum lengkap. Muat ulang data sebelum mengubahnya.', 'error'); return }
+    if (!debt.version || !latestDebtEvent(debt)) { notify('Riwayat hutang belum lengkap. Muat ulang halaman dulu.', 'error'); return }
     setDebtMutationTarget({ debt, action })
   }
   const confirmDeleteTransaction = (row: FinanceTransaction) => {
@@ -579,40 +579,40 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
     const hasReceipt = Boolean(row.project_id && localTransactionHasReceipt(row.project_id, row.id))
     setDeleteConfirmation({
       title: 'Hapus transaksi?',
-      description: hasReceipt ? 'Transaksi ini sudah digunakan pada kuitansi.' : 'Periksa transaksi yang akan dihapus.',
+      description: hasReceipt ? 'Transaksi ini sudah dipakai di kuitansi.' : 'Pastikan ini transaksi yang mau dihapus.',
       details: [
         { label: 'Keterangan', value: row.notes },
         { label: 'Jumlah', value: IDR.format(row.amount) },
         { label: 'Tanggal', value: dateLabel(row.date) },
         { label: 'Aktivitas', value: project?.name ?? 'Operasional Kantor' },
       ],
-      consequence: hasReceipt ? 'Batalkan kuitansi terkait sebelum menghapus transaksi.' : 'Penghapusan akan memperbarui ringkasan dan laporan keuangan.',
+      consequence: hasReceipt ? 'Batalkan kuitansinya dulu, baru transaksi bisa dihapus.' : 'Saldo dan laporan ikut berubah.',
       confirmLabel: 'Hapus transaksi',
       disabled: hasReceipt,
       onConfirm: () => safe(() => finance.removeTransaction(row.id), 'Transaksi dihapus.'),
     })
   }
   const confirmDeleteDebt = (debt: FinanceDebt) => setDeleteConfirmation({
-    title: 'Hapus hutang?', description: 'Periksa catatan hutang yang akan dihapus.',
+    title: 'Hapus hutang?', description: 'Pastikan ini hutang yang mau dihapus.',
     details: [
       { label: 'Keterangan', value: debt.notes },
       { label: 'Peminjam', value: debt.borrower },
-      { label: 'Pemberi dana', value: debt.lender },
-      { label: 'Saldo terbuka', value: IDR.format(debt.amount - debt.repaid) },
+      { label: 'Pemberi pinjaman', value: debt.lender },
+      { label: 'Sisa hutang', value: IDR.format(debt.amount - debt.repaid) },
     ],
-    consequence: 'Saldo hutang internal akan diperbarui.', confirmLabel: 'Hapus hutang',
+    consequence: 'Sisa hutang ikut berubah.', confirmLabel: 'Hapus hutang',
     onConfirm: () => safe(() => finance.removeDebt(debt.id), 'Hutang internal dihapus.'),
   })
   const confirmDeleteLocalProject = (project: FinanceProject, returnToList = false) => {
     const transactionCount = finance.workspace.transactions.filter((row) => row.project_id === project.id).length
     const debtCount = finance.workspace.debts.filter((row) => row.project_id === project.id).length
     let hasDocuments = false
-    try { hasDocuments = localProjectHasDocuments(project.id) } catch (error) { notify(error instanceof Error ? error.message : 'Dokumen tidak dapat diperiksa.', 'error'); return }
+    try { hasDocuments = localProjectHasDocuments(project.id) } catch (error) { notify(error instanceof Error ? error.message : 'Dokumen Project belum bisa dicek.', 'error'); return }
     const blocked = transactionCount > 0 || debtCount > 0 || hasDocuments
     setDeleteConfirmation({
-      title: 'Hapus Project?', description: blocked ? 'Project ini belum dapat dihapus.' : 'Project ini akan dihapus dari workspace.',
-      details: [{ label: 'Project', value: project.name }, { label: 'Klien', value: project.client || '—' }, { label: 'Transaksi', value: `${transactionCount} transaksi` }, ...(debtCount ? [{ label: 'Pinjaman', value: `${debtCount} pinjaman` }] : []), ...(hasDocuments ? [{ label: 'Dokumen', value: 'Ada dokumen terkait' }] : [])],
-      consequence: blocked ? 'Project dengan transaksi, pinjaman, atau dokumen terkait tidak dapat dihapus agar riwayatnya tetap tersedia.' : 'Tindakan ini menghapus Project dari daftar.',
+      title: 'Hapus Project?', description: blocked ? 'Project ini belum bisa dihapus.' : 'Project ini akan dihapus.',
+      details: [{ label: 'Project', value: project.name }, { label: 'Klien', value: project.client || '—' }, { label: 'Transaksi', value: `${transactionCount} transaksi` }, ...(debtCount ? [{ label: 'Pinjaman', value: `${debtCount} pinjaman` }] : []), ...(hasDocuments ? [{ label: 'Dokumen', value: 'Punya dokumen' }] : [])],
+      consequence: blocked ? 'Project yang punya transaksi, pinjaman, atau dokumen tidak bisa dihapus.' : 'Project hilang dari daftar.',
       confirmLabel: 'Hapus Project', disabled: blocked,
       onConfirm: () => safe(() => { finance.removeProject(project.id); if (returnToList) backToProjects() }, `Project ${project.name} dihapus.`),
     })
@@ -628,14 +628,14 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
       await onRefreshSnapshot()
       return true
     } catch {
-      notify('Project tersimpan, tetapi ringkasan Dashboard belum dapat diperbarui. Muat ulang sebelum mengambil keputusan.', 'warning', { persistent: true, source: 'project-snapshot-readback' })
+      notify('Project tersimpan, tapi angka di Dashboard belum diperbarui. Muat ulang halaman.', 'warning', { persistent: true, source: 'project-snapshot-readback' })
       return false
     }
   }
 
   /** The Agent can change projects too, so both the snapshot and the registry reload. */
   const refreshAfterAgent = () => {
-    void onRefreshSnapshot?.().catch(() => notify('Data tersimpan, tetapi angka di Dashboard belum diperbarui. Muat ulang halaman.', 'warning', { source: 'agent-readback' }))
+    void onRefreshSnapshot?.().catch(() => notify('Data tersimpan, tapi angka di Dashboard belum diperbarui. Muat ulang halaman.', 'warning', { source: 'agent-readback' }))
     if (projectApi) void loadProductionProjects(true)
   }
 
@@ -646,7 +646,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
       const creating = projectModal === 'create'
       const signature = JSON.stringify({ creating, projectId: creating ? null : projectModal!.id, version: creating ? null : projectModal!.lock_version, draft })
       if (pendingProjectSave.current && pendingProjectSave.current.signature !== signature) {
-        throw new Error('Hasil penyimpanan sebelumnya belum pasti. Ulangi data yang sama atau muat ulang Project sebelum mengubah isian.')
+        throw new Error('Simpanan sebelumnya belum pasti masuk. Simpan lagi tanpa mengubah isian, atau muat ulang halaman.')
       }
       const command = pendingProjectSave.current?.command ?? (creating
         ? projectApi.createProject(draft)
@@ -667,10 +667,10 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
         : [current, ...projects])
       setProjectModal(null)
       if (creating) openProjectDetail(current.id)
-      setNotice(creating ? 'Project aktif dibuat. Lanjutkan dengan mencatat transaksi Project.' : 'Project diperbarui.')
+      setNotice(creating ? 'Project dibuat. Sekarang bisa mulai catat transaksi.' : 'Project diperbarui.')
     } catch (error) {
       if (!pendingProjectSave.current?.savedId && !(error instanceof Error && 'uncertain' in error && error.uncertain)) pendingProjectSave.current = null
-      throw error instanceof Error ? error : new Error('Project belum dapat disimpan.')
+      throw error instanceof Error ? error : new Error('Project belum bisa disimpan.')
     } finally { setProjectBusy(false) }
   }
   const changeProductionProjectStatusById = async (projectId: string, status: ProductionProjectStatus) => {
@@ -688,7 +688,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
       setProductionProjects((projects) => projects.map((item) => item.id === current.id ? current : item))
       setNotice('Status Project diperbarui.')
     } catch (error) {
-      notify(error instanceof Error ? error.message : 'Status Project belum dapat diperbarui.', 'error')
+      notify(error instanceof Error ? error.message : 'Status Project belum bisa diperbarui.', 'error')
     } finally { setProjectBusy(false) }
   }
   const changeProductionProjectStatus = async (status: ProductionProjectStatus) => {
@@ -699,10 +699,10 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
     const project = productionProjects.find((item) => item.id === projectId)
     if (!project) return
     setDeleteConfirmation({
-      title: 'Hapus Project permanen?',
-      description: 'Project dan seluruh data turunannya akan dihapus permanen.',
+      title: 'Hapus Project selamanya?',
+      description: 'Project beserta semua isinya akan dihapus.',
       details: [{ label: 'Project', value: project.name }, { label: 'Klien', value: project.client_name || '—' }],
-      consequence: 'Transaksi, dokumen, bukti, quotation, dan audit Project ini ikut dihapus. Tindakan ini tidak dapat dibatalkan dari dashboard.',
+      consequence: 'Transaksi, dokumen, foto bukti, quotation, dan riwayatnya ikut terhapus dan tidak bisa dikembalikan.',
       confirmationWord: 'hapus', confirmLabel: 'Hapus permanen',
       onConfirm: async () => {
         setProjectBusy(true)
@@ -712,7 +712,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
           setProductionProjects((projects) => projects.filter((item) => item.id !== project.id))
           await loadProductionProjects(true)
           pushRoute('projects')
-          setNotice('Project dan seluruh data turunannya dihapus permanen.')
+          setNotice('Project dan semua isinya dihapus.')
         } catch (error) {
           try {
             const reconciled = await projectApi.listProjects()
@@ -722,14 +722,14 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
             setProjectCapabilities(reconciled.capabilities)
             if (!targetStillExists) {
               pushRoute('projects')
-              setNotice('Project dan seluruh data turunannya dihapus permanen.')
+              setNotice('Project dan semua isinya dihapus.')
               return
             }
           } catch {
             // Preserve the original command error when authoritative reconciliation is unavailable.
           }
           // Dialog tetap terbuka dan menampilkan alasannya agar dapat dicoba lagi.
-          throw error instanceof Error ? error : new Error('Project belum dapat dihapus.')
+          throw error instanceof Error ? error : new Error('Project belum bisa dihapus.')
         } finally { setProjectBusy(false) }
       },
     })
@@ -776,10 +776,10 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
             const contract = documents.find((item) => item.type === 'sales_order' && item.status === 'issued') ?? documents.find((item) => item.type === 'sales_order' && item.status === 'draft')
             if (contract) { contractReturnProject.current = productionFinance.id; setProjectDetailRoute({ projectId: productionFinance.id, tab: 'documents', document: contract.id }) }
             else setProjectDetailRoute({ projectId: productionFinance.id, tab: 'documents' })
-          }).catch(() => notify('Kontrak belum dapat dibuka. Coba lagi.', 'error')) }} />
+          }).catch(() => notify('Kontrak belum bisa dibuka. Coba lagi.', 'error')) }} />
       : productionIntegrity.pending
-        ? <section className="application-state" role="status"><div><h2>Memuat rincian kas</h2><p>Menunggu data keuangan terbaru dari server.</p></div></section>
-        : <section className="application-state application-state-error" role="alert"><div><h2>Rincian kas perlu diperiksa</h2><p>{productionIntegrity.message}</p><button type="button" className="secondary-button" onClick={() => setProjectDetailRoute({ projectId: productionFinance.id, tab: 'transactions' })}>Lihat transaksi</button>{onRefreshSnapshot && <button type="button" className="secondary-button" onClick={() => void onRefreshSnapshot().catch(() => undefined)}>Muat ulang data</button>}</div></section>
+        ? <section className="application-state" role="status"><div><h2>Memuat rincian kas</h2><p>Sebentar, data terbaru sedang diambil.</p></div></section>
+        : <section className="application-state application-state-error" role="alert"><div><h2>Ada angka yang belum cocok</h2><p>{productionIntegrity.message}</p><button type="button" className="secondary-button" onClick={() => setProjectDetailRoute({ projectId: productionFinance.id, tab: 'transactions' })}>Lihat transaksi</button>{onRefreshSnapshot && <button type="button" className="secondary-button" onClick={() => void onRefreshSnapshot().catch(() => undefined)}>Muat ulang data</button>}</div></section>
     : null
   const localTransactions = selectedProject
     ? <section className="recent-command"><ProjectTransactionTable
@@ -797,7 +797,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
     : null
 
   const content = active === 'projects' && projectDataLoading && !projectApiAvailable
-    ? <section className="application-state" role="status"><span className="application-state-mark" aria-hidden="true" /><div><p className="eyebrow">DATA Project</p><h2>Memuat data Project</h2><p>Mengambil registry Project terbaru dari server.</p></div></section>
+    ? <section className="application-state" role="status"><span className="application-state-mark" aria-hidden="true" /><div><p className="eyebrow">PROJECT</p><h2>Memuat data Project</h2><p>Sebentar, daftar terbaru sedang diambil.</p></div></section>
     : active === 'overview'
     ? <OverviewWorkspace onProject={openProjectDetail} workspace={finance.workspace} readOnly={readOnly} onOpenProjects={() => navigate('projects')} onAddProject={!readOnly ? () => setModal({ kind: 'project' }) : projectCapabilities.projectWrites ? () => setProjectModal('create') : undefined} onOpenOffice={() => navigate('office')} onOpenReviews={inboxReviewApi ? () => navigate('inbox-reviews') : undefined} />
     : active === 'cashflow' ? <CashflowWorkspacePage workspace={finance.workspace} onOpenProject={openProjectByName} />
@@ -845,9 +845,9 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
               destructiveActionLabel="Hapus permanen"
               iconActions
               busy={projectBusy}
-              headerAction={readOnly ? <div className="project-registry-refresh"><button type="button" className="secondary-button" onClick={() => void loadProductionProjects()} disabled={projectDataLoading} aria-label="Muat ulang Project"><RefreshCw size={16} /> {projectDataLoading ? 'Memuat Project…' : 'Muat ulang Project'}</button>{projectApiError && projectApiAvailable && <span role="alert">Pembaruan Project gagal: {projectApiError}. Registry terakhir tetap ditampilkan sebagai data lama, bukan sumber terbaru yang otoritatif.</span>}</div> : undefined}
+              headerAction={readOnly ? <div className="project-registry-refresh"><RefreshButton label="Muat ulang Project" loading={projectDataLoading} onClick={() => void loadProductionProjects()} />{projectApiError && projectApiAvailable && <span role="alert">Daftar belum diperbarui: {projectApiError} Yang tampil masih data sebelumnya.</span>}</div> : undefined}
             />
-            : active === 'projects' && readOnly ? <section className="application-state application-state-error" role="alert"><div><p className="eyebrow">DATA Project</p><h2>Data Project belum tersedia</h2><p>{projectApiError || 'Layanan Project belum siap. Data snapshot tidak dipakai sebagai pengganti.'}</p><button className="primary-button" onClick={() => void loadProductionProjects()}>Coba lagi</button></div></section>
+            : active === 'projects' && readOnly ? <section className="application-state application-state-error" role="alert"><div><p className="eyebrow">PROJECT</p><h2>Project belum bisa dibuka</h2><p>{projectApiError || 'Server belum siap. Coba lagi sebentar.'}</p><button className="primary-button" onClick={() => void loadProductionProjects()}>Coba lagi</button></div></section>
               : active === 'projects' && selectedProject && selectedLocalProjectRecord ? <ProjectDetailWorkspace
                   project={selectedLocalProjectRecord}
                   localReferralName={selectedProject.referral_name}
@@ -860,8 +860,8 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
                   overview={<ProjectCashSummary key={selectedProject.id} project={selectedProject} rows={finance.workspace.transactions.filter((row) => row.project_id === selectedProject.id)} api={localDocuments.documentApi} onReviewDocuments={() => setProjectDetailRoute({ projectId: selectedProject.id, tab: 'documents' })} onOpenContract={() => { void localDocuments.documentApi.listDocuments(selectedProject.id).then(({ documents }) => {
                     const contract = documents.find((item) => item.type === 'sales_order' && item.status === 'issued') ?? documents.find((item) => item.type === 'sales_order' && item.status === 'draft')
                     if (contract) { contractReturnProject.current = selectedProject.id; setProjectDetailRoute({ projectId: selectedProject.id, tab: 'documents', document: contract.id }) }
-                    else notify('Kontrak belum dapat dibuka. Coba lagi.', 'error')
-                  }).catch(() => notify('Kontrak belum dapat dibuka. Coba lagi.', 'error')) }} />}
+                    else notify('Kontrak belum bisa dibuka. Coba lagi.', 'error')
+                  }).catch(() => notify('Kontrak belum bisa dibuka. Coba lagi.', 'error')) }} />}
                   debts={<ProjectDebtPanel project={selectedProject} workspace={finance.workspace} />}
                   showProfitabilityInOverview={false}
                   presensi={<LocalProjectPresensiPanel project={selectedProject} />}
@@ -887,15 +887,15 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
                     onLinkPayment={async (invoice, row) => {
                       try {
                         const current = finance.workspace.transactions.find((item) => item.id === row.id && item.project_id === selectedProject.id && item.direction === 'income')
-                        if (!current || localPaymentAvailable(current) <= 0 || localPaymentAllocations(current).some((entry) => entry.invoice_id === invoice.invoice_id) || (localTransactionHasReceipt(selectedProject.id, row.id) && localPaymentAllocations(current).length === 0)) throw new Error('Pembayaran tidak lagi tersedia. Periksa transaksi lalu coba lagi.')
+                        if (!current || localPaymentAvailable(current) <= 0 || localPaymentAllocations(current).some((entry) => entry.invoice_id === invoice.invoice_id) || (localTransactionHasReceipt(selectedProject.id, row.id) && localPaymentAllocations(current).length === 0)) throw new Error('Pembayaran ini sudah tidak ada. Cek transaksinya lalu coba lagi.')
                         const summary = await localDocuments.documentApi.getPaymentSummary(selectedProject.id)
                         const latest = summary.invoices.find((item) => item.invoice_id === invoice.invoice_id)
-                        if (!latest || latest.outstanding <= 0 || summary.local_review_needed) throw new Error('Invoice tidak tersedia untuk pembayaran. Periksa invoice lalu coba lagi.')
+                        if (!latest || latest.outstanding <= 0 || summary.local_review_needed) throw new Error('Invoice ini tidak bisa dibayar. Cek invoicenya lalu coba lagi.')
                         finance.linkProjectPayment(current.id, invoice.invoice_id, Math.min(localPaymentAvailable(current), latest.outstanding))
                         notify('Pembayaran terhubung ke invoice.', 'success')
                         return true
                       } catch (error) {
-                        notify(error instanceof Error ? error.message : 'Pembayaran belum dapat dihubungkan.', 'error')
+                        notify(error instanceof Error ? error.message : 'Pembayaran belum bisa dihubungkan.', 'error')
                         return false
                       }
                     }}
@@ -935,8 +935,8 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
           </div>
         </header>
         <div className="content">
-          {readOnly && liveSnapshotError && <section className="document-state-alert live-data-warning" role="alert"><strong>Data keuangan tidak terverifikasi.</strong> Pembaruan gagal: {liveSnapshotError.message}. Angka yang tampil adalah pembacaan terakhir, bukan data terbaru.</section>}
-          {readOnly && !canCreateTransactions && !['inbox-reviews', 'presensi', 'agent'].includes(active) && <p className="form-error">{liveWriteStatus ?? 'Pencatatan transaksi belum tersedia.'}</p>}
+          {readOnly && liveSnapshotError && <section className="document-state-alert live-data-warning" role="alert"><strong>Angka keuangan belum cocok.</strong> Pembaruan gagal: {liveSnapshotError.message}. Angka yang tampil adalah pembacaan terakhir, bukan data terbaru.</section>}
+          {readOnly && !canCreateTransactions && !['inbox-reviews', 'presensi', 'agent'].includes(active) && <p className="form-error">{liveWriteStatus ?? 'Transaksi belum bisa dicatat saat ini.'}</p>}
           {!['overview', 'projects', 'reports', 'agent', 'inbox-reviews'].includes(active) && <header className="page-heading"><div><h1>{meta.title}</h1><p>{meta.copy}</p></div></header>}
           <div className={`workspace-route${routeMotionAlt ? ' is-motion-alt' : ''}`} data-page={route.page}>
             {content}
@@ -978,7 +978,7 @@ function LiveDashboardContent({ forceReadOnly }: { forceReadOnly: boolean }) {
   const inboxReviewApi = useMemo(() => createInboxReviewApi(), [])
   const [initialProjectLoad, setInitialProjectLoad] = useState<Promise<ProjectListResult> | null>(null)
   const [writeSession, setWriteSession] = useState<TransactionWriteSession>()
-  const [writeStatus, setWriteStatus] = useState('Memeriksa kemampuan pencatatan transaksi…')
+  const [writeStatus, setWriteStatus] = useState('Menyiapkan pencatatan…')
   const pendingTransaction = useRef(new PendingWriteGuard('transaction-create'))
   const pendingMutation = useRef(new PendingWriteGuard('transaction-mutation'))
   const pendingDebt = useRef(new PendingWriteGuard('debt'))
@@ -992,33 +992,33 @@ function LiveDashboardContent({ forceReadOnly }: { forceReadOnly: boolean }) {
   }, [projectApi])
 
   useEffect(() => {
-    if (forceReadOnly) { setWriteStatus('Mode lokal hanya baca.'); return }
+    if (forceReadOnly) { setWriteStatus('Mode lokal, hanya bisa dilihat.'); return }
     const controller = new AbortController()
     loadTransactionWriteSession().then((session) => {
       if (controller.signal.aborted) return
       setWriteSession(session)
       setWriteStatus(session.canonicalWritesEnabled
         ? ''
-        : 'Pencatatan transaksi belum tersedia sampai konfigurasi produksi diaktifkan.')
+        : 'Transaksi belum bisa dicatat saat ini.')
     }).catch((error: unknown) => {
       if (controller.signal.aborted) return
       setWriteSession(undefined)
-      setWriteStatus(error instanceof Error ? error.message : 'Pencatatan transaksi belum tersedia.')
+      setWriteStatus(error instanceof Error ? error.message : 'Transaksi belum bisa dicatat saat ini.')
     })
     return () => controller.abort()
   }, [forceReadOnly])
 
   const createLiveTransaction = async (input: TransactionFormInput) => {
-    if (!writeSession?.canonicalWritesEnabled) throw new Error(writeStatus || 'Pencatatan transaksi belum tersedia.')
-    if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new Error('Jumlah harus berupa rupiah bulat lebih dari nol.')
-    if (!input.wallet || !input.company || !input.category) throw new Error('Pilihan transaksi belum lengkap.')
+    if (!writeSession?.canonicalWritesEnabled) throw new Error(writeStatus || 'Transaksi belum bisa dicatat saat ini.')
+    if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw new Error('Isi jumlah lebih dari nol, tanpa koma.')
+    if (!input.wallet || !input.company || !input.category) throw new Error('Masih ada pilihan yang belum diisi.')
     const description = input.notes
     if (!description || description !== description.trim() || description !== description.split(/\s+/).join(' ')) {
-      throw new Error('Keterangan wajib diisi tanpa spasi berlebih di awal, akhir, atau tengah.')
+      throw new Error('Isi keterangan, tanpa spasi ganda atau spasi di awal dan akhir.')
     }
-    if (/^[=+\-@]/.test(description)) throw new Error('Keterangan tidak boleh diawali =, +, -, atau @.')
+    if (/^[=+\-@]/.test(description)) throw new Error('Keterangan tidak boleh diawali tanda =, +, -, atau @.')
     const projectId = input.scope === 'project' ? input.project_id?.trim() : null
-    if (input.scope === 'project' && !projectId) throw new Error('Project ini belum tersedia untuk pencatatan.')
+    if (input.scope === 'project' && !projectId) throw new Error('Project ini belum bisa dicatat transaksinya.')
     const payload: TransactionWritePayload = {
       date: input.date,
       scope: input.scope,
@@ -1042,7 +1042,7 @@ function LiveDashboardContent({ forceReadOnly }: { forceReadOnly: boolean }) {
 
   const mutateLiveTransaction = async (row: FinanceTransaction, action: 'correction' | 'reversal', draft: TransactionMutationDraft) => {
     if (!writeSession?.canonicalWritesEnabled || !row.canonical_transaction_id || !row.transaction_version) {
-      throw new Error('Lifecycle transaksi belum tersedia.')
+      throw new Error('Transaksi ini belum bisa diubah.')
     }
     const input = {
       action,
@@ -1064,7 +1064,7 @@ function LiveDashboardContent({ forceReadOnly }: { forceReadOnly: boolean }) {
   }
 
   const createLiveDebt = async (input: CanonicalDebtCreateInput) => {
-    if (!writeSession?.debtWritesEnabled) throw new Error('Pencatatan hutang belum tersedia.')
+    if (!writeSession?.debtWritesEnabled) throw new Error('Hutang belum bisa dicatat saat ini.')
     const lender = canonicalDebtIdentity(input.lender)
     const borrower = canonicalDebtIdentity(input.borrower)
     const payload = {
@@ -1088,7 +1088,7 @@ function LiveDashboardContent({ forceReadOnly }: { forceReadOnly: boolean }) {
   }
 
   const repayLiveDebt = async (debt: FinanceDebt, amount: number, occurredOn: string, description: string) => {
-    if (!writeSession?.debtWritesEnabled || !debt.version) throw new Error('Pembayaran hutang belum tersedia.')
+    if (!writeSession?.debtWritesEnabled || !debt.version) throw new Error('Pembayaran hutang belum bisa dicatat saat ini.')
     const payload = {
       debtId: debt.id,
       expectedVersion: debt.version,
@@ -1106,9 +1106,9 @@ function LiveDashboardContent({ forceReadOnly }: { forceReadOnly: boolean }) {
   }
 
   const mutateLiveDebt = async (debt: FinanceDebt, action: 'correction' | 'reversal', draft: DebtMutationDraft) => {
-    if (!writeSession?.debtWritesEnabled || !debt.version) throw new Error('Lifecycle hutang belum tersedia.')
+    if (!writeSession?.debtWritesEnabled || !debt.version) throw new Error('Hutang ini belum bisa diubah.')
     const target = latestDebtEvent(debt)
-    if (!target) throw new Error('Kejadian hutang yang dapat diubah tidak ditemukan.')
+    if (!target) throw new Error('Tidak ada catatan hutang yang bisa diubah.')
     const payload = { debtId: debt.id, eventId: target.id, expectedVersion: debt.version, occurredAt: `${draft.occurredOn}T12:00:00+07:00`, reason: draft.reason, ...(action === 'correction' ? { amount: draft.amount } : {}) }
     await pendingDebt.current.submit(
       canonicalSignature({ action, payload }),
@@ -1121,7 +1121,7 @@ function LiveDashboardContent({ forceReadOnly }: { forceReadOnly: boolean }) {
     catch { return { readbackFailed: true } }
   }
 
-  if (state.status === 'loading') return <main className="application-state" role="status"><span className="application-state-mark" aria-hidden="true" /><div><p className="eyebrow">RUANG FINANSIAL</p><h1>Memuat data keuangan</h1><p>Menyiapkan posisi kas, Project, dan laporan terbaru.</p></div></main>
-  if (state.status === 'error') return <main className="application-state application-state-error" role="alert"><div><p className="eyebrow">DATA PRODUKSI</p><h1>Data belum tersedia</h1><p>Periksa koneksi, lalu coba lagi.</p><button className="primary-button" onClick={() => void state.reload()}>Coba lagi</button></div></main>
+  if (state.status === 'loading') return <main className="application-state" role="status"><span className="application-state-mark" aria-hidden="true" /><div><p className="eyebrow">KEUANGAN</p><h1>Memuat data keuangan</h1><p>Menyiapkan saldo, Project, dan laporan.</p></div></main>
+  if (state.status === 'error') return <main className="application-state application-state-error" role="alert"><div><p className="eyebrow">KEUANGAN</p><h1>Data belum bisa dibuka</h1><p>Periksa koneksi, lalu coba lagi.</p><button className="primary-button" onClick={() => void state.reload()}>Coba lagi</button></div></main>
   return workspace ? <DemoAppContent suppliedWorkspace={workspace} liveSnapshot={state.data} liveSnapshotError={state.error} onRefreshSnapshot={async () => { await state.reload({ afterActive: true }) }} liveWriteSession={writeSession} liveWriteStatus={writeStatus} onCreateLiveTransaction={createLiveTransaction} onMutateLiveTransaction={mutateLiveTransaction} onCreateLiveDebt={createLiveDebt} onRepayLiveDebt={repayLiveDebt} onMutateLiveDebt={mutateLiveDebt} projectApi={projectApi} initialProjectLoad={initialProjectLoad} inboxReviewApi={inboxReviewApi} forceReadOnly={forceReadOnly} topBanner={<PendingWriteNotice />} /> : null
 }

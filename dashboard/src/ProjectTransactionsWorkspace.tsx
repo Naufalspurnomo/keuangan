@@ -60,11 +60,11 @@ export default function ProjectTransactionsWorkspace({ workspace, project: sourc
         {(!readOnly || (canCreateTransactions && project.write_mapping)) && tab === 'transactions' && <button type="button" className="primary-button" onClick={() => onAdd(project)}><Plus size={16} /> Tambah transaksi</button>}
       </div>}
     </header>
-    {readOnly && canCreateTransactions && !project.write_mapping && <p className="form-error" role="status">Pencatatan belum tersedia untuk Project ini.</p>}
+    {readOnly && canCreateTransactions && !project.write_mapping && <p className="form-error" role="status">Project ini belum bisa dicatat transaksinya.</p>}
     <section className="project-status-control" aria-label="Status Project">
-      <div><small>STATUS Project</small><span className={`status-chip ${project.status}`}>{projectStatusLabel(project.status)}</span><p>{project.status === 'active' ? 'Project sedang berjalan dan transaksi dapat dicatat.' : project.status === 'completed' ? 'Project telah selesai. Transaksi susulan tetap dapat dicatat secara realtime.' : 'Project dibatalkan. Aktifkan kembali sebelum mencatat transaksi.'}</p></div>
+      <div><small>STATUS Project</small><span className={`status-chip ${project.status}`}>{projectStatusLabel(project.status)}</span><p>{project.status === 'active' ? 'Project sedang berjalan.' : project.status === 'completed' ? 'Project sudah selesai. Transaksi susulan masih bisa dicatat.' : 'Project dibatalkan. Aktifkan lagi untuk mencatat transaksi.'}</p></div>
       {!readOnly && project.status === 'active' && <button type="button" className="primary-button" onClick={() => onComplete(project)}><CheckCircle2 size={16} /> Selesaikan Project</button>}
-      {!readOnly && (project.status === 'completed' || project.status === 'cancelled') && <button type="button" className="secondary-button" onClick={() => onReactivate(project)}><RotateCcw size={16} /> Aktifkan kembali</button>}
+      {!readOnly && (project.status === 'completed' || project.status === 'cancelled') && <button type="button" className="secondary-button" onClick={() => onReactivate(project)}><RotateCcw size={16} /> Aktifkan lagi</button>}
     </section>
     <div className="project-detail-tabs" role="tablist" aria-label={`Data ${project.name}`}>
       <button id="project-transactions-tab" type="button" role="tab" aria-label="Transaksi" aria-selected={tab === 'transactions'} aria-controls="project-transactions-panel" tabIndex={tab === 'transactions' ? 0 : -1} onKeyDown={handleTabKey} onClick={() => setTab('transactions')}>Transaksi <span>{projectRows.length}</span></button>
@@ -85,7 +85,7 @@ export default function ProjectTransactionsWorkspace({ workspace, project: sourc
         </section>
         {rows.length
           ? <TransactionRows projectContext showWallet={false} rows={rows} projects={workspace.projects} onEdit={readOnly ? undefined : onEdit} onDelete={readOnly ? undefined : onDelete} />
-          : <div className="project-detail-empty"><strong>Belum ada transaksi untuk {project.name}</strong><span>Tambahkan transaksi pertama untuk memulai ledger Project ini.</span></div>}
+          : <div className="project-detail-empty"><strong>Belum ada transaksi untuk {project.name}</strong><span>Catat transaksi pertama Project ini.</span></div>}
       </div>}
     {presensiQrOpen && presensiProjectId && <ProjectPresensiQrDialog projectName={project.name} projectId={presensiProjectId} onClose={() => setPresensiQrOpen(false)} />}
   </section>

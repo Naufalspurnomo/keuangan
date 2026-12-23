@@ -108,15 +108,15 @@ export default function BusinessSectionReport({ transactions, wallets }: { trans
       <div>
         <p className="eyebrow">UNIT USAHA</p>
         <h2>Arus kas per unit</h2>
-        <p>Lihat arus kas perusahaan atau dompet.</p>
+        <p>Lihat per perusahaan atau per dompet.</p>
       </div>
-      <div className="business-mode-switch" role="group" aria-label="Dasar laporan">
+      <div className="business-mode-switch" role="group" aria-label="Lihat berdasarkan">
         <button type="button" className={mode === 'company' ? 'is-active' : ''} onClick={() => setModeAndSelection('company')}><Building2 size={15} />Perusahaan</button>
         <button type="button" aria-label="Lihat berdasarkan dompet" className={mode === 'wallet' ? 'is-active' : ''} onClick={() => setModeAndSelection('wallet')}><WalletCards size={15} />Dompet</button>
       </div>
     </header>
 
-    <nav className="unit-navigator" aria-label="Pilih unit laporan">
+    <nav className="unit-navigator" aria-label="Pilih unit">
       <UnitGroup portfolio="Hollawall" mode={mode} active={selected.Hollawall} onSelect={choose} />
       <UnitGroup portfolio="Texturin" mode={mode} active={selected.Texturin} onSelect={choose} />
     </nav>
@@ -143,7 +143,7 @@ export default function BusinessSectionReport({ transactions, wallets }: { trans
 
         <div className="business-monthly-chart">{filtered.length > 0
           ? <Suspense fallback={<div className="chart-skeleton" />}><FinancialChart kind="monthly" transactions={filtered} /></Suspense>
-          : <div className="business-chart-empty"><strong>Belum ada grafik</strong><span>Grafik muncul setelah unit ini memiliki transaksi.</span></div>}
+          : <div className="business-chart-empty"><strong>Belum ada grafik</strong><span>Grafik muncul setelah ada transaksi.</span></div>}
         </div>
       </article>
 
@@ -155,7 +155,7 @@ export default function BusinessSectionReport({ transactions, wallets }: { trans
             <div><strong>{row.project || row.notes || 'Transaksi'}</strong><small>{row.notes || row.wallet} · {new Date(row.transaction_date).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })}</small></div>
             <b className={row.transaction_type === 'Pemasukan' ? 'positive' : 'negative'}>{row.transaction_type === 'Pemasukan' ? '+' : '−'}{compact.format(row.amount)}</b>
           </div>)}
-          {filtered.length === 0 && <div className="business-empty"><strong>Belum ada transaksi</strong><p>Unit ini belum memiliki aktivitas tercatat.</p></div>}
+          {filtered.length === 0 && <div className="business-empty"><strong>Belum ada transaksi</strong><p>Belum ada transaksi di unit ini.</p></div>}
         </div>
       </aside>
     </div>

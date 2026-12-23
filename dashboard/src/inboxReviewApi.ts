@@ -96,14 +96,14 @@ function record(value: unknown): Record<string, unknown> | null {
 function sameOriginPath(endpoint: string) {
   const target = new URL(endpoint, window.location.origin)
   if (target.origin !== window.location.origin) {
-    throw new InboxReviewApiError('Endpoint peninjauan harus same-origin.', { code: 'cross_origin_endpoint' })
+    throw new InboxReviewApiError('Alamat server tidak sesuai. Muat ulang halaman.', { code: 'cross_origin_endpoint' })
   }
   return target.pathname + target.search
 }
 
 function eventKey(value: string) {
   if (!EVENT_KEY.test(value)) {
-    throw new InboxReviewApiError('Identitas pesan tidak valid.', { code: 'invalid_event_key' })
+    throw new InboxReviewApiError('Pesan ini tidak dikenali. Muat ulang daftar.', { code: 'invalid_event_key' })
   }
   return value
 }
@@ -117,7 +117,7 @@ function keyFactory() {
 
 async function responseObject(response: Response, write = false) {
   if (!response.headers.get('content-type')?.toLocaleLowerCase('en-US').includes('application/json')) {
-    throw new InboxReviewApiError('Respons peninjauan bukan JSON.', {
+    throw new InboxReviewApiError('Jawaban server tidak terbaca. Coba lagi.', {
       code: 'invalid_response', status: response.status, uncertain: write && response.ok,
     })
   }
@@ -127,7 +127,7 @@ async function responseObject(response: Response, write = false) {
     return body
   } catch (error) {
     if (error instanceof InboxReviewApiError) throw error
-    throw new InboxReviewApiError('Respons peninjauan tidak valid.', {
+    throw new InboxReviewApiError('Jawaban server tidak terbaca. Coba lagi.', {
       code: 'invalid_response', status: response.status, uncertain: write && response.ok,
     })
   }
@@ -140,8 +140,8 @@ function apiError(body: Record<string, unknown>, response: Response, write: bool
   const message = typeof error?.message === 'string' && error.message
     ? error.message
     : uncertain
-      ? 'Hasil keputusan belum dapat dipastikan.'
-      : 'Permintaan peninjauan ditolak.'
+      ? 'Belum pasti tersimpan.'
+      : 'Permintaan ditolak server.'
   return new InboxReviewApiError(message, { code, status: response.status, uncertain })
 }
 
@@ -152,15 +152,15 @@ async function requestObject(request: typeof fetch, url: string, init: RequestIn
   } catch {
     throw new InboxReviewApiError(
       write
-        ? 'Koneksi terputus setelah keputusan dikirim. Hasil keputusan belum dapat dipastikan.'
-        : 'Data peninjauan belum dapat dimuat.',
+        ? 'Koneksi terputus, jadi belum pasti tersimpan. Muat ulang daftar untuk mengecek.'
+        : 'Pesan belum bisa dimuat. Coba lagi.',
       { code: write ? 'review_outcome_unknown' : 'review_service_unavailable', uncertain: write },
     )
   }
   const body = await responseObject(response, write)
   if (!response.ok) throw apiError(body, response, write)
   if (body.api_version !== 'dashboard.v1' || !record(body.data)) {
-    throw new InboxReviewApiError('Kontrak respons peninjauan tidak cocok.', {
+    throw new InboxReviewApiError('Jawaban server tidak terbaca. Coba lagi.', {
       code: 'invalid_response', status: response.status, uncertain: write,
     })
   }
@@ -168,7 +168,7 @@ async function requestObject(request: typeof fetch, url: string, init: RequestIn
 }
 
 function requiredText(source: Record<string, unknown>, field: string) {
-  if (typeof source[field] !== 'string') throw new InboxReviewApiError('Data peninjauan tidak lengkap.', { code: 'invalid_response' })
+  if (typeof source[field] !== 'string') throw new InboxReviewApiError('Data pesan tidak lengkap. Coba lagi.', { code: 'invalid_response' })
   return source[field] as string
 }
 
@@ -180,7 +180,7 @@ function reviewItem(value: unknown): InboxReviewItem {
       || typeof source.finance_signal !== 'boolean'
       || !Number.isSafeInteger(source.payload_score)
       || !Number.isSafeInteger(source.attempts)) {
-    throw new InboxReviewApiError('Data peninjauan tidak lengkap.', { code: 'invalid_response' })
+    throw new InboxReviewApiError('Data pesan tidak lengkap. Coba lagi.', { code: 'invalid_response' })
   }
   return {
     eventKey: source.event_key,
@@ -203,7 +203,7 @@ function result(value: Record<string, unknown>): InboxReviewResult {
       || typeof value.message_id !== 'string'
       || typeof value.action !== 'string' || !ACTIONS.has(value.action as InboxReviewAction)
       || typeof value.status !== 'string') {
-    throw new InboxReviewApiError('Bukti keputusan dari server tidak lengkap.', {
+    throw new InboxReviewApiError('Jawaban server tidak lengkap. Muat ulang daftar.', {
       code: 'invalid_response', uncertain: true,
     })
   }
@@ -227,17 +227,17 @@ export function createInboxReviewApi(options: ApiOptions = {}): InboxReviewApi {
     async list(page = { offset: 0, limit: 25 }) {
       if (!Number.isSafeInteger(page.offset) || page.offset < 0
           || !Number.isSafeInteger(page.limit) || page.limit < 1 || page.limit > 50) {
-        throw new InboxReviewApiError('Halaman peninjauan tidak valid.', { code: 'invalid_pagination' })
+        throw new InboxReviewApiError('Halaman ini tidak ada. Muat ulang daftar.', { code: 'invalid_pagination' })
       }
       const data = await read(`${endpoint}?action=list&offset=${page.offset}&limit=${page.limit}`)
       if (!Array.isArray(data.items) || typeof data.writes_enabled !== 'boolean' || !Array.isArray(data.allowed_actions)
           || !Number.isSafeInteger(data.total) || !Number.isSafeInteger(data.offset)
           || !Number.isSafeInteger(data.limit) || typeof data.has_more !== 'boolean') {
-        throw new InboxReviewApiError('Daftar peninjauan tidak lengkap.', { code: 'invalid_response' })
+        throw new InboxReviewApiError('Daftar pesan tidak lengkap. Coba lagi.', { code: 'invalid_response' })
       }
       const allowedActions = data.allowed_actions.map((action) => {
         if (typeof action !== 'string' || !ACTIONS.has(action as InboxReviewAction)) {
-          throw new InboxReviewApiError('Daftar tindakan tidak valid.', { code: 'invalid_response' })
+          throw new InboxReviewApiError('Pilihan tindakan tidak terbaca. Muat ulang daftar.', { code: 'invalid_response' })
         }
         return action as InboxReviewAction
       })
@@ -257,7 +257,7 @@ export function createInboxReviewApi(options: ApiOptions = {}): InboxReviewApi {
       if (typeof data.body_text !== 'string'
           || !(typeof data.quoted_message_id === 'string' || data.quoted_message_id === null)
           || typeof data.media_available !== 'boolean') {
-        throw new InboxReviewApiError('Detail peninjauan tidak lengkap.', { code: 'invalid_response' })
+        throw new InboxReviewApiError('Isi pesan tidak lengkap. Coba lagi.', { code: 'invalid_response' })
       }
       return {
         ...item,
@@ -270,10 +270,10 @@ export function createInboxReviewApi(options: ApiOptions = {}): InboxReviewApi {
       const key = eventKey(input.eventKey)
       const reason = input.reason.trim()
       if (!ACTIONS.has(input.action)) throw new InboxReviewApiError('Tindakan tidak didukung.', { code: 'invalid_review_action' })
-      if (!reason || reason.length > 1000) throw new InboxReviewApiError('Alasan harus berisi 1 sampai 1000 karakter.', { code: 'invalid_review_reason' })
+      if (!reason || reason.length > 1000) throw new InboxReviewApiError('Isi catatan, maksimal 1000 karakter.', { code: 'invalid_review_reason' })
       if (!REVIEW_STATUS.test(input.expectedStatus)) throw new InboxReviewApiError('Status pesan tidak valid.', { code: 'invalid_expected_status' })
       const idempotencyKey = makeKey()
-      if (!/^\S{16,128}$/.test(idempotencyKey)) throw new InboxReviewApiError('Identitas perintah tidak valid.', { code: 'invalid_idempotency_key' })
+      if (!/^\S{16,128}$/.test(idempotencyKey)) throw new InboxReviewApiError('Permintaan tidak dikenali. Muat ulang halaman.', { code: 'invalid_idempotency_key' })
       const payload = Object.freeze({ action: input.action, reason, expected_status: input.expectedStatus })
       const serialized = JSON.stringify(payload)
       return Object.freeze({
@@ -281,7 +281,7 @@ export function createInboxReviewApi(options: ApiOptions = {}): InboxReviewApi {
         payload,
         async submit(session: { csrfToken: string }) {
           if (typeof session.csrfToken !== 'string' || session.csrfToken.length < 16) {
-            throw new InboxReviewApiError('Sesi keputusan tidak valid.', { code: 'invalid_write_session' })
+            throw new InboxReviewApiError('Sesi sudah habis. Muat ulang halaman.', { code: 'invalid_write_session' })
           }
           const data = await requestObject(request, `${endpoint}?event_key=${key}`, {
             method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
@@ -302,22 +302,22 @@ export function createInboxReviewApi(options: ApiOptions = {}): InboxReviewApi {
 
 export function reviewErrorMessage(error: unknown) {
   if (!(error instanceof InboxReviewApiError) && !(error && typeof error === 'object' && 'code' in error)) {
-    return 'Keputusan belum dapat diproses.'
+    return 'Belum bisa disimpan. Coba lagi.'
   }
   const value = error as { code: string; uncertain?: boolean }
   if (value.uncertain || value.code === 'review_outcome_unknown') {
-    return 'Hasil keputusan belum dapat dipastikan. Jangan kirim keputusan baru; periksa daftar kembali.'
+    return 'Belum pasti tersimpan. Muat ulang daftar dulu sebelum mencoba lagi.'
   }
   if (value.code === 'review_conflict' || value.code === 'ledger_transaction_exists' || value.code === 'ledger_transaction_not_found') {
     return value.code === 'review_conflict'
-      ? 'Pesan sudah berubah atau ditinjau di tempat lain. Muat daftar kembali sebelum memutuskan.'
-      : 'Keputusan tidak cocok dengan bukti buku besar terbaru.'
+      ? 'Pesan ini sudah berubah atau dicek orang lain. Muat ulang daftar dulu.'
+      : 'Tidak cocok dengan catatan transaksi terbaru. Cek lagi transaksinya.'
   }
-  if (value.code === 'ledger_proof_incomplete') return 'Pemeriksaan buku besar belum lengkap. Tidak ada perubahan yang dilakukan.'
-  if (value.code === 'ledger_unavailable') return 'Buku besar sedang tidak tersedia. Tidak ada perubahan yang dilakukan.'
+  if (value.code === 'ledger_proof_incomplete') return 'Catatan transaksi belum selesai dicek. Tidak ada yang diubah.'
+  if (value.code === 'ledger_unavailable') return 'Catatan transaksi sedang tidak bisa dibuka. Tidak ada yang diubah.'
   if (value.code === 'invalid_review_reason' || value.code === 'invalid_review_action' || value.code === 'invalid_expected_status') {
-    return 'Alasan atau keputusan tidak valid. Periksa isian lalu buat keputusan baru.'
+    return 'Catatan belum sesuai. Periksa lalu coba lagi.'
   }
-  if (value.code === 'review_writes_disabled') return 'Perubahan peninjauan sedang dinonaktifkan.'
-  return error instanceof Error && error.message ? error.message : 'Keputusan belum dapat diproses.'
+  if (value.code === 'review_writes_disabled') return 'Pesan sedang tidak bisa diubah.'
+  return error instanceof Error && error.message ? error.message : 'Belum bisa disimpan. Coba lagi.'
 }

@@ -166,7 +166,7 @@ const uid = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.ran
 
 function requiredText(value: string, label: string) {
   const clean = value.trim()
-  if (!clean) throw new FinanceValidationError(`${label} wajib diisi.`)
+  if (!clean) throw new FinanceValidationError(`${label} harus diisi.`)
   return clean
 }
 
@@ -178,14 +178,14 @@ function isRealIsoDate(value: string) {
 }
 
 function validDate(value: string, label: string) {
-  if (!value) throw new FinanceValidationError(`${label} wajib diisi.`)
+  if (!value) throw new FinanceValidationError(`${label} harus diisi.`)
   if (!isRealIsoDate(value)) throw new FinanceValidationError(`${label} tidak valid.`)
   return value
 }
 
 function validAmount(value: number, label: string, nullable = false) {
   if (nullable && value === null) return null
-  if (!Number.isSafeInteger(value) || value < 0) throw new FinanceValidationError(`${label} harus berupa rupiah bulat positif.`)
+  if (!Number.isSafeInteger(value) || value < 0) throw new FinanceValidationError(`${label} harus lebih dari nol, tanpa koma.`)
   return value
 }
 
@@ -194,7 +194,7 @@ export function sumMoney(values: Iterable<number>, label = 'rupiah') {
   for (const value of values) {
     if (!Number.isSafeInteger(value)) throw new FinanceValidationError(`${label} berisi nilai di luar batas aman.`)
     const next = total + value
-    if (!Number.isSafeInteger(next)) throw new FinanceValidationError(`Total ${label} melebihi batas aman.`)
+    if (!Number.isSafeInteger(next)) throw new FinanceValidationError(`Total ${label} terlalu besar.`)
     total = next
   }
   return total
@@ -246,8 +246,8 @@ export function updateProject(workspace: FinanceWorkspace, id: string, input: Pr
 export function deleteProject(workspace: FinanceWorkspace, id: string): FinanceWorkspace {
   const project = workspace.projects.find((item) => item.id === id)
   if (!project) throw new FinanceValidationError('Project tidak ditemukan.')
-  if (workspace.transactions.some((transaction) => transaction.project_id === id)) throw new FinanceValidationError('Project masih memiliki transaksi. Hapus atau pindahkan transaksinya lebih dulu.')
-  if (workspace.debts.some((debt) => debt.project_id === id)) throw new FinanceValidationError('Project masih memiliki pinjaman terkait.')
+  if (workspace.transactions.some((transaction) => transaction.project_id === id)) throw new FinanceValidationError('Project masih punya transaksi. Hapus atau pindahkan dulu.')
+  if (workspace.debts.some((debt) => debt.project_id === id)) throw new FinanceValidationError('Project masih punya pinjaman.')
   return commit(workspace, { projects: workspace.projects.filter((item) => item.id !== id) }, audit('delete', 'project', id, `Menghapus Project ${project.name}`))
 }
 
@@ -261,21 +261,21 @@ export function validateTransactionInput(input: TransactionInput, workspace: Fin
   const purchased_by = input.purchased_by?.trim() || undefined
   if (input.scope === 'project') {
     const project = workspace.projects.find((item) => item.id === input.project_id)
-    if (!project) throw new FinanceValidationError('Project wajib dipilih.')
+    if (!project) throw new FinanceValidationError('Project harus dipilih.')
     const status = visibleProjectStatus(project.status)
-    if (status === 'cancelled') throw new FinanceValidationError('Project Dibatalkan tidak dapat memiliki transaksi baru.')
+    if (status === 'cancelled') throw new FinanceValidationError('Project yang dibatalkan tidak bisa dicatat transaksinya.')
     if (date < project.started_on) throw new FinanceValidationError('Tanggal transaksi tidak boleh sebelum Project dimulai.')
     if (input.contract_payment && input.direction !== 'income') throw new FinanceValidationError('Pembayaran klien harus berupa pemasukan.')
     if (input.contract_payment) {
       const allocations = localPaymentAllocations({ amount, contract_payment: input.contract_payment })
-      if (allocations.some((entry) => !entry.invoice_id || !Number.isSafeInteger(entry.amount) || entry.amount <= 0) || new Set(allocations.map((entry) => entry.invoice_id)).size !== allocations.length || allocations.reduce((sum, entry) => sum + entry.amount, 0) > amount) throw new FinanceValidationError('Alokasi invoice tidak boleh melebihi jumlah pembayaran.')
+      if (allocations.some((entry) => !entry.invoice_id || !Number.isSafeInteger(entry.amount) || entry.amount <= 0) || new Set(allocations.map((entry) => entry.invoice_id)).size !== allocations.length || allocations.reduce((sum, entry) => sum + entry.amount, 0) > amount) throw new FinanceValidationError('Jumlah untuk invoice melebihi pembayarannya.')
     }
     return { ...input, date, amount, admin_fee, notes, purchased_by: input.direction === 'expense' && input.category?.trim().toLocaleLowerCase('id-ID') === 'bahan' ? purchased_by : undefined, wallet: project.wallet, company: project.company, project_id: project.id, office_category: null }
   }
   if (input.scope !== 'office') throw new FinanceValidationError('Aktivitas transaksi tidak valid.')
   if (input.contract_payment) throw new FinanceValidationError('Pembayaran klien harus terhubung ke Project.')
-  if (!input.wallet || !WALLETS.includes(input.wallet)) throw new FinanceValidationError('Dompet wajib dipilih.')
-  if (!input.office_category || !OFFICE_CATEGORIES.includes(input.office_category)) throw new FinanceValidationError('Kategori biaya kantor wajib dipilih.')
+  if (!input.wallet || !WALLETS.includes(input.wallet)) throw new FinanceValidationError('Dompet harus dipilih.')
+  if (!input.office_category || !OFFICE_CATEGORIES.includes(input.office_category)) throw new FinanceValidationError('Kategori biaya kantor harus dipilih.')
   if (input.direction !== 'expense') throw new FinanceValidationError('Operasional Kantor hanya mencatat pengeluaran.')
   return { ...input, date, amount, admin_fee, notes, wallet: input.wallet, company: null, project_id: null, office_category: input.office_category }
 }
@@ -317,7 +317,7 @@ export function linkLocalProjectPayment(workspace: FinanceWorkspace, id: string,
     const allocations = localPaymentAllocations(current)
     const amount = allocationAmount ?? localPaymentAvailable(current)
     if (allocations.some((item) => item.invoice_id === invoiceId)) throw new FinanceValidationError('Pembayaran sudah terhubung ke invoice ini.')
-    if (!Number.isSafeInteger(amount) || amount <= 0 || amount > localPaymentAvailable(current)) throw new FinanceValidationError('Alokasi melebihi sisa pembayaran yang tersedia.')
+    if (!Number.isSafeInteger(amount) || amount <= 0 || amount > localPaymentAvailable(current)) throw new FinanceValidationError('Jumlahnya melebihi sisa pembayaran.')
     payment = allocations.length ? { invoice_id: allocations[0].invoice_id, invoice_amount: allocations[0].amount, additional_allocations: [...allocations.slice(1), { invoice_id: invoiceId, amount }] } : { invoice_id: invoiceId, invoice_amount: amount }
   }
   const next = { ...current, contract_payment: payment, updated_at: nowIso() }
@@ -333,7 +333,7 @@ export function deleteTransaction(workspace: FinanceWorkspace, id: string): Fina
 export function validateDebtInput(input: DebtInput): DebtInput {
   const date = validDate(input.date, 'Tanggal hutang')
   if (!WALLETS.includes(input.borrower) || !WALLETS.includes(input.lender)) throw new FinanceValidationError('Dompet hutang tidak valid.')
-  if (input.borrower === input.lender) throw new FinanceValidationError('Dompet peminjam dan pemberi dana harus berbeda.')
+  if (input.borrower === input.lender) throw new FinanceValidationError('Dompet peminjam dan pemberi pinjaman tidak boleh sama.')
   const amount = validAmount(input.amount, 'Jumlah hutang') as number
   const repaid = validAmount(input.repaid, 'Jumlah terbayar') as number
   if (amount === 0) throw new FinanceValidationError('Jumlah hutang harus lebih dari nol.')
@@ -457,7 +457,7 @@ export function projectProfitAndLoss(project: FinanceProject, transactions: Fina
 export function transactionTotal(transaction: Pick<FinanceTransaction, 'amount' | 'admin_fee'>) {
   const amount = transaction.amount
   const adminFee = transaction.admin_fee ?? 0
-  if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(adminFee) || adminFee < 0) throw new FinanceValidationError('Nominal transaksi tidak aman.')
+  if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(adminFee) || adminFee < 0) throw new FinanceValidationError('Jumlah transaksi terlalu besar.')
   return sumMoney([amount, adminFee], 'total transaksi')
 }
 

@@ -35,7 +35,7 @@ describe('project candle data', () => {
   it('reports unmarked projects and exposes complete row context', () => {
     const unmarked = { ...project('Tanpa Marker', 'Hollawall'), health: 'unmarked' as const, lifecycle_status: 'unmarked' as const, age_days: null }
     render(<ProjectHealthBoard projects={[unmarked]} asOf="2026-10-21" onOpen={vi.fn()} />)
-    expect(screen.getAllByText('Belum ditandai').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Tanpa tanggal').length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: /Buka transaksi Project Tanpa Marker, Hollawall, 0 transaksi/ })).toBeTruthy()
   })
 })

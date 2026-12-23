@@ -52,11 +52,11 @@ export function OverviewWorkspace({ workspace, onProject, onOpenProjects, onAddP
     </nav>
     <div id="overview-monthly" tabIndex={-1}>
       {through ? <CashDesk consolidated={consolidated} workspace={workspace} through={through} onProject={onProject} onOffice={onOpenOffice} />
-        : <section aria-label="Tren kas 12 bulan"><h2>Pergerakan kas</h2><p className="workbench-empty">Belum ada transaksi untuk dianalisis.</p></section>}
+        : <section aria-label="Tren kas 12 bulan"><h2>Uang masuk dan keluar</h2><p className="workbench-empty">Belum ada transaksi.</p></section>}
     </div>
     <div className="overview-workbench" id="overview-position" tabIndex={-1}>
       <section className="workbench-position" aria-label="Posisi keuangan">
-        <h2>Kas konsolidasi · seluruh periode</h2>
+        <h2>Total kas · semua waktu</h2>
         <strong className={consolidated < 0 ? 'negative' : undefined}>{IDR.format(consolidated)}</strong>
         <dl>
           <div><dt>Pemasukan</dt><dd className="positive">{IDR.format(totals.income)}</dd></div>
@@ -85,7 +85,7 @@ export function OverviewWorkspace({ workspace, onProject, onOpenProjects, onAddP
                 </div>
                 <div>
                   <strong>{IDR.format(item.balance)}</strong>
-                  <small>{expenseShare === null ? 'Belum ada pemasukan' : `${expenseShare}% pemasukan digunakan`}</small>
+                  <small>{expenseShare === null ? 'Belum ada pemasukan' : `${expenseShare}% pemasukan sudah terpakai`}</small>
                 </div>
               </article>
             })}
@@ -96,7 +96,7 @@ export function OverviewWorkspace({ workspace, onProject, onOpenProjects, onAddP
           <div><span>Project aktif</span><strong>{active}</strong></div>
           <div><span>Project selesai</span><strong>{completed}</strong></div>
           <div><span>Biaya kantor</span><strong>{IDR.format(totals.office)}</strong></div>
-          <div><span>Hutang internal terbuka</span><strong>{IDR.format(openDebt)}</strong></div>
+          <div><span>Hutang internal belum lunas</span><strong>{IDR.format(openDebt)}</strong></div>
           <footer>
             <button onClick={onOpenProjects} {...actionProps('dashboard.projects-view')}>Lihat Project <ArrowUpRight size={15} aria-hidden="true" /></button>
             <button onClick={onOpenOffice} {...actionProps('dashboard.office-view')}>Operasional kantor <ArrowUpRight size={15} aria-hidden="true" /></button>
@@ -119,16 +119,16 @@ export function OverviewWorkspace({ workspace, onProject, onOpenProjects, onAddP
               {row.direction === 'income' ? '+' : '−'}{IDR.format(row.amount)}
             </span>
           </li>
-        })}</ol> : <p className="workbench-empty">Belum ada transaksi tercatat.</p>}
+        })}</ol> : <p className="workbench-empty">Belum ada transaksi.</p>}
       </section>
     </div>
     <div id="overview-units" tabIndex={-1}><BusinessSectionReport transactions={transactions} wallets={wallets} /></div>
     <section className="overview-chart-grid" aria-label="Analitik utama">
-      <article className="showcase-chart"><header><div><p className="eyebrow">LIKUIDITAS</p><h2>Sebaran saldo dompet</h2></div><span>{wallets.length} sumber dana</span></header><div><Suspense fallback={<div className="chart-skeleton" />}><FinancialChart kind="wallets" wallets={wallets} /></Suspense></div></article>
-      <article className="showcase-chart"><header><div><p className="eyebrow">PROJECT</p><h2>Kontribusi Project terbesar</h2></div><span>Arus bersih Project</span></header><div><Suspense fallback={<div className="chart-skeleton" />}><FinancialChart kind="projects" projects={projects} /></Suspense></div></article>
+      <article className="showcase-chart"><header><div><p className="eyebrow">SALDO</p><h2>Saldo per dompet</h2></div><span>{wallets.length} sumber dana</span></header><div><Suspense fallback={<div className="chart-skeleton" />}><FinancialChart kind="wallets" wallets={wallets} /></Suspense></div></article>
+      <article className="showcase-chart"><header><div><p className="eyebrow">PROJECT</p><h2>Project dengan selisih terbesar</h2></div><span>Arus bersih Project</span></header><div><Suspense fallback={<div className="chart-skeleton" />}><FinancialChart kind="projects" projects={projects} /></Suspense></div></article>
     </section>
     <div id="overview-timeline" tabIndex={-1}><ProjectReportTimeline transactions={transactions} projects={projects} asOf={through} dataThrough={through} onAddProject={onAddProject} /></div>
-    {!readOnly && <section id="overview-history" tabIndex={-1} className="audit-command"><header><div><p className="eyebrow">RIWAYAT PERUBAHAN</p><h2>Riwayat perubahan</h2></div><small>{workspace.audit.length} perubahan tercatat</small></header>{audit.length ? <ol>{audit.map((event) => <li key={event.id}><span className={`audit-action ${event.action}`}>{event.action === 'create' ? 'Tambah' : event.action === 'update' ? 'Ubah' : event.action === 'delete' ? 'Hapus' : 'Atur ulang'}</span><div><strong>{event.summary}</strong><small>{new Date(event.at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}</small></div></li>)}</ol> : <div className="audit-empty">Belum ada perubahan manual.</div>}</section>}
+    {!readOnly && <section id="overview-history" tabIndex={-1} className="audit-command"><header><div><p className="eyebrow">RIWAYAT PERUBAHAN</p><h2>Riwayat perubahan</h2></div><small>{workspace.audit.length}perubahan</small></header>{audit.length ? <ol>{audit.map((event) => <li key={event.id}><span className={`audit-action ${event.action}`}>{event.action === 'create' ? 'Tambah' : event.action === 'update' ? 'Ubah' : event.action === 'delete' ? 'Hapus' : 'Reset'}</span><div><strong>{event.summary}</strong><small>{new Date(event.at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}</small></div></li>)}</ol> : <div className="audit-empty">Belum ada perubahan.</div>}</section>}
   </div>
 }
 
@@ -172,7 +172,7 @@ export function TransactionRows({
   const map = new Map(projects.map((project) => [project.id, project]))
   const actions = !compact && Boolean(onEdit || onDelete || onCorrect || onReverse)
   return <div className="transaction-table-container">
-    <p className="transaction-scroll-hint">Geser tabel untuk melihat seluruh kolom <span aria-hidden="true">→</span></p>
+    <p className="transaction-scroll-hint">Geser tabel untuk melihat kolom lain <span aria-hidden="true">→</span></p>
     <div className={`workspace-table-wrap transaction-records${projectContext ? ' is-project-context' : ''}${renderEvidence ? ' has-evidence' : ''}`} role="region" aria-label="Tabel transaksi" tabIndex={0}>
     <table className="workspace-table">
       <colgroup><col className="transaction-col-date" /><col className="transaction-col-description" />{!projectContext && <col className="transaction-col-activity" />}<col className="transaction-col-category" />{showWallet && <col className="transaction-col-wallet" />}<col className="transaction-col-direction" /><col className="transaction-col-amount" />{renderEvidence && <col className="transaction-col-evidence" />}{actions && <col className="transaction-col-actions" />}</colgroup>
@@ -189,7 +189,7 @@ export function TransactionRows({
           <td data-label="Pemasukan" className={`number income-column ${income ? 'positive' : ''}`}>{income ? <span>{IDR.format(row.amount)}</span> : <span className="transaction-amount-empty">—</span>}</td>
           <td data-label="Pengeluaran" className={`number expense-column ${income ? '' : 'negative'}`}>{income ? <span className="transaction-amount-empty">—</span> : <><span>{IDR.format(row.amount)}</span>{(row.admin_fee ?? 0) > 0 && <small>Biaya Admin {IDR.format(row.admin_fee ?? 0)}</small>}</>}</td>
           {renderEvidence && <td data-label="Bukti">{renderEvidence(row)}</td>}
-          {actions && <td data-label="Aksi"><div className="row-actions">{onEdit && <button aria-label={`Ubah transaksi ${row.notes}`} onClick={() => onEdit(row)}><Pencil size={15} /></button>}{onDelete && <button className="danger" aria-label={`Hapus transaksi ${row.notes}`} onClick={() => onDelete(row)}><Trash2 size={15} /></button>}{onCorrect && row.canonical_transaction_id && row.transaction_version && <button disabled={lifecycleBusyId === row.id} aria-label={`Koreksi transaksi ${row.notes}`} onClick={() => onCorrect(row)} {...actionProps(row.scope === 'project' ? 'projects.transaction-correct' : 'office.transaction-correct')}><Pencil size={15} /></button>}{onReverse && row.canonical_transaction_id && row.transaction_version && <button disabled={lifecycleBusyId === row.id} className="danger" aria-label={`Hapus transaksi ${row.notes}`} onClick={() => onReverse(row)} {...actionProps(row.scope === 'project' ? 'projects.transaction-reverse' : 'office.transaction-reverse')}><Trash2 size={15} /></button>}</div></td>}
+          {actions && <td data-label="Aksi"><div className="row-actions">{onEdit && <button aria-label={`Ubah transaksi ${row.notes}`} onClick={() => onEdit(row)}><Pencil size={15} /></button>}{onDelete && <button className="danger" aria-label={`Hapus transaksi ${row.notes}`} onClick={() => onDelete(row)}><Trash2 size={15} /></button>}{onCorrect && row.canonical_transaction_id && row.transaction_version && <button disabled={lifecycleBusyId === row.id} aria-label={`Ubah transaksi ${row.notes}`} onClick={() => onCorrect(row)} {...actionProps(row.scope === 'project' ? 'projects.transaction-correct' : 'office.transaction-correct')}><Pencil size={15} /></button>}{onReverse && row.canonical_transaction_id && row.transaction_version && <button disabled={lifecycleBusyId === row.id} className="danger" aria-label={`Hapus transaksi ${row.notes}`} onClick={() => onReverse(row)} {...actionProps(row.scope === 'project' ? 'projects.transaction-reverse' : 'office.transaction-reverse')}><Trash2 size={15} /></button>}</div></td>}
         </tr>
       })}</tbody>
     </table>
@@ -202,13 +202,13 @@ export function OfficeWorkspace({ workspace, onAdd, onEdit, onDelete, onCorrect,
   const rows = workspace.transactions.filter((row) => row.scope === 'office').sort((a, b) => b.date.localeCompare(a.date))
   const total = sumMoney(rows.map(transactionTotal), 'biaya kantor')
   const byWallet = walletBalances({ ...workspace, transactions: rows })
-  return <section className="finance-page-stack"><section className="office-summary"><article><CircleDollarSign /><span><small>Total biaya kantor</small><strong>{IDR.format(total)}</strong></span></article>{byWallet.map((item) => <article key={item.wallet}><WalletCards /><span><small>{item.wallet}</small><strong>{IDR.format(item.expense)}</strong></span></article>)}</section>{rows.length ? <TransactionRows rows={rows} projects={workspace.projects} onEdit={readOnly ? undefined : onEdit} onDelete={readOnly ? undefined : onDelete} onCorrect={onCorrect} onReverse={onReverse} lifecycleBusyId={lifecycleBusyId} /> : <div className="ops-empty"><strong>Belum ada biaya kantor tercatat.</strong>{(!readOnly || canCreateTransactions) && <button className="primary-button" onClick={onAdd}><Plus size={16} /> Catat biaya</button>}</div>}</section>
+  return <section className="finance-page-stack"><section className="office-summary"><article><CircleDollarSign /><span><small>Total biaya kantor</small><strong>{IDR.format(total)}</strong></span></article>{byWallet.map((item) => <article key={item.wallet}><WalletCards /><span><small>{item.wallet}</small><strong>{IDR.format(item.expense)}</strong></span></article>)}</section>{rows.length ? <TransactionRows rows={rows} projects={workspace.projects} onEdit={readOnly ? undefined : onEdit} onDelete={readOnly ? undefined : onDelete} onCorrect={onCorrect} onReverse={onReverse} lifecycleBusyId={lifecycleBusyId} /> : <div className="ops-empty"><strong>Belum ada biaya kantor.</strong>{(!readOnly || canCreateTransactions) && <button className="primary-button" onClick={onAdd}><Plus size={16} /> Catat biaya</button>}</div>}</section>
 }
 
 export function DebtWorkspace({ workspace, onAdd, onEdit, onDelete, onRepay, onCorrect, onReverse, canCreate = true }: { workspace: FinanceWorkspace; onAdd: () => void; onEdit?: (row: FinanceDebt) => void; onDelete?: (row: FinanceDebt) => void; onRepay?: (row: FinanceDebt) => void; onCorrect?: (row: FinanceDebt) => void; onReverse?: (row: FinanceDebt) => void; canCreate?: boolean }) {
   const open = sumMoney(workspace.debts.map((debt) => debt.amount - debt.repaid), 'saldo hutang')
   const actions = Boolean(onRepay || onCorrect || onReverse || onEdit || onDelete)
-  return <section className="finance-page-stack">{workspace.debts.length > 0 && canCreate && <header className="command-head"><button className="primary-button" onClick={onAdd}><Plus size={16} /> Tambah hutang</button></header>}<section className="debt-total"><BarChart3 /><span><small>Saldo hutang terbuka</small><strong>{IDR.format(open)}</strong></span></section>{workspace.debts.length ? <div className="workspace-table-wrap debt-records"><table className="workspace-table"><thead><tr><th>Tanggal</th><th>Peminjam</th><th>Pemberi dana</th><th>Project</th><th>Jatuh tempo</th><th>Keterangan</th><th>Terbayar</th><th>Terbuka</th>{actions && <th>Aksi</th>}</tr></thead><tbody>{workspace.debts.map((debt) => { const outstanding = debt.amount - debt.repaid; const project = workspace.projects.find((item) => item.id === debt.project_id); return <tr key={debt.id}><td data-label="Tanggal">{dateLabel(debt.date)}</td><td data-label="Peminjam">{debt.borrower}</td><td data-label="Pemberi dana">{debt.lender}</td><td data-label="Project">{project?.name ?? '—'}</td><td data-label="Jatuh tempo">{debt.due_at ? dateLabel(debt.due_at) : '—'}</td><td data-label="Keterangan">{debt.notes}</td><td data-label="Terbayar">{IDR.format(debt.repaid)}</td><td data-label="Terbuka"><strong>{IDR.format(outstanding)}</strong></td>{actions && <td data-label="Aksi"><div className="row-actions">{onRepay && outstanding > 0 && <button aria-label={`Bayar hutang ${debt.notes}`} onClick={() => onRepay(debt)}>Bayar</button>}{onCorrect && <button aria-label={`Koreksi hutang ${debt.notes}`} onClick={() => onCorrect(debt)}>Koreksi</button>}{onReverse && <button className="danger" aria-label={`Balik kejadian hutang ${debt.notes}`} onClick={() => onReverse(debt)}>Reversal</button>}{onEdit && <button aria-label={`Ubah hutang ${debt.notes}`} onClick={() => onEdit(debt)}><Pencil size={15} /></button>}{onDelete && <button className="danger" aria-label={`Hapus hutang ${debt.notes}`} onClick={() => onDelete(debt)}><Trash2 size={15} /></button>}</div></td>}</tr>})}</tbody></table></div> : <div className="ops-empty"><strong>Belum ada hutang tercatat.</strong>{canCreate && <button className="primary-button" onClick={onAdd}><Plus size={16} /> Tambah hutang</button>}</div>}</section>
+  return <section className="finance-page-stack">{workspace.debts.length > 0 && canCreate && <header className="command-head"><button className="primary-button" onClick={onAdd}><Plus size={16} /> Tambah hutang</button></header>}<section className="debt-total"><BarChart3 /><span><small>Sisa hutang</small><strong>{IDR.format(open)}</strong></span></section>{workspace.debts.length ? <div className="workspace-table-wrap debt-records"><table className="workspace-table"><thead><tr><th>Tanggal</th><th>Peminjam</th><th>Pemberi pinjaman</th><th>Project</th><th>Jatuh tempo</th><th>Keterangan</th><th>Terbayar</th><th>Terbuka</th>{actions && <th>Aksi</th>}</tr></thead><tbody>{workspace.debts.map((debt) => { const outstanding = debt.amount - debt.repaid; const project = workspace.projects.find((item) => item.id === debt.project_id); return <tr key={debt.id}><td data-label="Tanggal">{dateLabel(debt.date)}</td><td data-label="Peminjam">{debt.borrower}</td><td data-label="Pemberi pinjaman">{debt.lender}</td><td data-label="Project">{project?.name ?? '—'}</td><td data-label="Jatuh tempo">{debt.due_at ? dateLabel(debt.due_at) : '—'}</td><td data-label="Keterangan">{debt.notes}</td><td data-label="Terbayar">{IDR.format(debt.repaid)}</td><td data-label="Terbuka"><strong>{IDR.format(outstanding)}</strong></td>{actions && <td data-label="Aksi"><div className="row-actions">{onRepay && outstanding > 0 && <button aria-label={`Bayar hutang ${debt.notes}`} onClick={() => onRepay(debt)}>Bayar</button>}{onCorrect && <button aria-label={`Ubah hutang ${debt.notes}`} onClick={() => onCorrect(debt)}>Ubah</button>}{onReverse && <button className="danger" aria-label={`Batalkan catatan hutang ${debt.notes}`} onClick={() => onReverse(debt)}>Reversal</button>}{onEdit && <button aria-label={`Ubah hutang ${debt.notes}`} onClick={() => onEdit(debt)}><Pencil size={15} /></button>}{onDelete && <button className="danger" aria-label={`Hapus hutang ${debt.notes}`} onClick={() => onDelete(debt)}><Trash2 size={15} /></button>}</div></td>}</tr>})}</tbody></table></div> : <div className="ops-empty"><strong>Belum ada hutang.</strong>{canCreate && <button className="primary-button" onClick={onAdd}><Plus size={16} /> Tambah hutang</button>}</div>}</section>
 }
 
 export function downloadCsv(workspace: FinanceWorkspace) {
@@ -224,7 +224,7 @@ export function ExportButton({ workspace }: { workspace: FinanceWorkspace }) {
   const notify = useNotification()
   const exportCsv = () => {
     try { downloadCsv(workspace); notify('CSV diunduh.', 'success') }
-    catch { notify('CSV belum dapat dibuat. Coba lagi.', 'error') }
+    catch { notify('CSV belum bisa dibuat. Coba lagi.', 'error') }
   }
   return <button className="secondary-button export-button" aria-label="Ekspor CSV" onClick={exportCsv} {...actionProps('reports.export-csv')}><Download size={16} /><span>Ekspor CSV</span></button>
 }

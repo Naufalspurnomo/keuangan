@@ -63,12 +63,12 @@ describe('Perlu Ditinjau workspace', () => {
     const { container } = render(<InboxReviewWorkspace api={reviewApi} csrfToken="owner-csrf-token" />)
 
     expect(await screen.findByRole('heading', { name: 'Perlu Ditinjau' })).toBeTruthy()
-    expect(screen.getByText('message-1')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /Tinjau message-1/i }))
+    expect(screen.getByText('Foto')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^Buka /i }))
 
     expect(await screen.findByText('<img src=x onerror=alert(1)> Transfer Rp100.000')).toBeTruthy()
     expect(container.querySelector('img')).toBeNull()
-    expect(screen.getByText(/Perubahan dinonaktifkan/i)).toBeTruthy()
+    expect(screen.getByText(/hanya bisa dilihat/i)).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Abaikan|Sudah diproses|Coba lagi/i })).toBeNull()
   })
 
@@ -76,18 +76,18 @@ describe('Perlu Ditinjau workspace', () => {
     const submit = vi.fn().mockResolvedValue({ eventKey: EVENT_KEY, messageId: 'message-1', action: 'ignore', status: 'ignored' })
     const reviewApi = api(page(), submit)
     render(<NotificationProvider><InboxReviewWorkspace api={reviewApi} csrfToken="owner-csrf-token" /></NotificationProvider>)
-    fireEvent.click(await screen.findByRole('button', { name: /Tinjau message-1/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Buka /i }))
 
-    const ignore = await screen.findByRole('button', { name: 'Abaikan permanen' })
+    const ignore = await screen.findByRole('button', { name: 'Abaikan' })
     expect(ignore).toBeDisabled()
-    fireEvent.change(screen.getByLabelText('Alasan keputusan'), { target: { value: 'Bukan transaksi' } })
+    fireEvent.change(screen.getByLabelText('Catatan'), { target: { value: 'Bukan transaksi' } })
     expect(ignore).not.toBeDisabled()
     fireEvent.click(ignore)
 
-    const dialog = screen.getByRole('dialog', { name: 'Konfirmasi keputusan' })
-    expect(within(dialog).getByText(/tidak dapat dibatalkan/i)).toBeTruthy()
+    const dialog = screen.getByRole('dialog', { name: 'Abaikan pesan ini?' })
+    expect(within(dialog).getByText(/tidak bisa dikembalikan/i)).toBeTruthy()
     expect(submit).not.toHaveBeenCalled()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Ya, abaikan permanen' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ya, abaikan' }))
 
     await waitFor(() => expect(submit).toHaveBeenCalledWith({ csrfToken: 'owner-csrf-token' }))
     expect(reviewApi.command).toHaveBeenCalledWith({
@@ -96,7 +96,7 @@ describe('Perlu Ditinjau workspace', () => {
       reason: 'Bukan transaksi',
       expectedStatus: 'needs_review_notified',
     })
-    expect(await screen.findByRole('status')).toHaveTextContent('Keputusan tersimpan.')
+    expect(await screen.findByRole('status')).toHaveTextContent('Pesan selesai dicek.')
     expect(screen.queryByRole('button', { name: /Coba lagi/i })).toBeNull()
   })
 
@@ -105,12 +105,12 @@ describe('Perlu Ditinjau workspace', () => {
     const submit = vi.fn().mockRejectedValue(error)
     const reviewApi = api(page([item], { allowedActions: ['ignore'] }), submit)
     render(<InboxReviewWorkspace api={reviewApi} csrfToken="owner-csrf-token" />)
-    fireEvent.click(await screen.findByRole('button', { name: /Tinjau message-1/i }))
-    fireEvent.change(await screen.findByLabelText('Alasan keputusan'), { target: { value: 'Bukan transaksi' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Abaikan permanen' }))
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Ya, abaikan permanen' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Buka /i }))
+    fireEvent.change(await screen.findByLabelText('Catatan'), { target: { value: 'Bukan transaksi' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Abaikan' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Ya, abaikan' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/belum dapat dipastikan/i)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/belum pasti/i)
     expect(reviewApi.command).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('button', { name: /Coba lagi/i })).toBeNull()
   })
@@ -121,10 +121,10 @@ describe('Perlu Ditinjau workspace', () => {
     }))
     const reviewApi = api(page([item], { allowedActions: ['confirm_processed'] }), submit)
     render(<InboxReviewWorkspace api={reviewApi} csrfToken="owner-csrf-token" />)
-    fireEvent.click(await screen.findByRole('button', { name: /Tinjau message-1/i }))
-    fireEvent.change(await screen.findByLabelText('Alasan keputusan'), { target: { value: 'Sudah masuk ledger' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Tandai sudah diproses' }))
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Ya, tandai sudah diproses' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Buka /i }))
+    fireEvent.change(await screen.findByLabelText('Catatan'), { target: { value: 'Sudah masuk ledger' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Sudah tercatat' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Ya, sudah tercatat' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/sudah berubah/i)
   })
 
@@ -140,8 +140,7 @@ describe('Perlu Ditinjau workspace', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Halaman berikutnya' }))
 
-    expect(await screen.findByText('message-26')).toBeTruthy()
-    expect(screen.getByText('26–26 dari 76')).toBeTruthy()
+    expect(await screen.findByText('26–26 dari 76')).toBeTruthy()
     expect(reviewApi.list).toHaveBeenLastCalledWith({ offset: 25, limit: 25 })
     fireEvent.click(screen.getByRole('button', { name: 'Halaman sebelumnya' }))
     expect(reviewApi.list).toHaveBeenLastCalledWith({ offset: 0, limit: 25 })

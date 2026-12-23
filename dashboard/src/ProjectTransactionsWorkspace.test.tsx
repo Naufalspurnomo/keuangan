@@ -76,7 +76,7 @@ describe('ProjectTransactionsWorkspace', () => {
     expect(within(screen.getByRole('region', { name: 'Status Project' })).getByText('Aktif')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Selesaikan Project' }))
     expect(onComplete).toHaveBeenCalledWith(project)
-    expect(screen.queryByRole('button', { name: 'Aktifkan kembali' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Aktifkan lagi' })).toBeNull()
   })
 
   it('lets a completed project be reactivated from its detail page', () => {
@@ -87,7 +87,7 @@ describe('ProjectTransactionsWorkspace', () => {
 
     expect(within(screen.getByRole('region', { name: 'Status Project' })).getByText('Selesai')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Tambah transaksi' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Aktifkan kembali' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Aktifkan lagi' }))
     expect(onReactivate).toHaveBeenCalledWith(project)
     expect(screen.queryByRole('button', { name: 'Selesaikan Project' })).toBeNull()
   })

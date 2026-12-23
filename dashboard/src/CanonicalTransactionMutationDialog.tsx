@@ -45,20 +45,20 @@ export default function CanonicalTransactionMutationDialog({ row, action, saving
     event.preventDefault()
     if (saving) return
     const cleanReason = reason.trim()
-    if (!cleanReason) { setError('Keterangan wajib diisi.'); return }
+    if (!cleanReason) { setError('Keterangan harus diisi.'); return }
     if (action === 'reversal') {
       try { setError(''); await onSubmit({ reason: cleanReason }) }
-      catch (problem) { setError(problem instanceof Error ? problem.message : 'Penghapusan belum dapat dipastikan.') }
+      catch (problem) { setError(problem instanceof Error ? problem.message : 'Belum pasti terhapus.') }
       return
     }
-    if (amount === null || !description.trim() || !category) { setError('Nominal, keterangan, dan kategori wajib diisi.'); return }
+    if (amount === null || !description.trim() || !category) { setError('Nominal, keterangan, dan kategori harus diisi.'); return }
 
     if (category === 'Tendon' && !/^[1-9]\d{0,2}$/.test(tendonSequence)) { setError('Isi nomor Tendon antara 1 dan 999.'); return }
     const resolvedCategory = category === 'Tendon' ? `Tendon ${tendonSequence}` : category
     const materialExpense = row.scope === 'project' && row.direction === 'expense' && resolvedCategory === 'Bahan'
     const buyerChanged = materialExpense && purchasedBy.trim() !== (row.purchased_by ?? '')
     if (amount === row.amount && adminFee === (row.admin_fee ?? 0) && date === row.date && description.trim() === row.notes && resolvedCategory === initialCategory && !buyerChanged) {
-      setError('Ubah setidaknya satu nilai sebelum menyimpan koreksi.')
+      setError('Belum ada yang diubah.')
       return
     }
     const occurredAt = date === row.date ? undefined : `${date}T00:00:00+07:00`
@@ -73,12 +73,12 @@ export default function CanonicalTransactionMutationDialog({ row, action, saving
         ...(resolvedCategory === initialCategory ? {} : { category: resolvedCategory }),
         ...(buyerChanged ? { purchasedBy: purchasedBy.trim() || null } : {}),
       })
-    } catch (problem) { setError(problem instanceof Error ? problem.message : 'Koreksi belum dapat dipastikan.') }
+    } catch (problem) { setError(problem instanceof Error ? problem.message : 'Belum pasti tersimpan.') }
   }
 
   return <Modal
-    title={action === 'correction' ? 'Koreksi transaksi' : 'Hapus transaksi'}
-      copy={action === 'correction' ? `Lingkup ${row.scope === 'project' ? 'Project' : 'Operasional kantor'} · ${row.notes}` : `Transaksi ${row.notes}`}
+    title={action === 'correction' ? 'Ubah transaksi' : 'Hapus transaksi'}
+      copy={action === 'correction' ? `${row.scope === 'project' ? 'Project' : 'Operasional kantor'} · ${row.notes}` : `Transaksi ${row.notes}`}
     onClose={onClose}
   >
     <form className="finance-form" onSubmit={submit} aria-busy={saving}>
@@ -92,9 +92,9 @@ export default function CanonicalTransactionMutationDialog({ row, action, saving
         <label className="wide"><span>Keterangan *</span><textarea required maxLength={200} rows={3} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
       </div></fieldset>}
       {action === 'correction' && evidenceEditor}
-      <label className="mutation-reason"><span>{action === 'correction' ? 'Alasan koreksi' : 'Keterangan penghapusan'} *</span><textarea required maxLength={300} rows={3} value={reason} disabled={saving} onChange={(event) => setReason(event.target.value)} /></label>
+      <label className="mutation-reason"><span>{action === 'correction' ? 'Alasan perubahan' : 'Alasan dihapus'} *</span><textarea required maxLength={300} rows={3} value={reason} disabled={saving} onChange={(event) => setReason(event.target.value)} /></label>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <footer><button type="button" className="secondary-button" onClick={onClose} disabled={saving}>Batal</button><button type="submit" className={action === 'correction' ? 'primary-button' : 'primary-button danger'} disabled={saving}>{saving ? action === 'correction' ? 'Menyimpan perubahan…' : 'Menghapus…' : action === 'correction' ? 'Simpan koreksi' : 'Hapus transaksi'}</button></footer>
+      <footer><button type="button" className="secondary-button" onClick={onClose} disabled={saving}>Batal</button><button type="submit" className={action === 'correction' ? 'primary-button' : 'primary-button danger'} disabled={saving}>{saving ? action === 'correction' ? 'Menyimpan perubahan…' : 'Menghapus…' : action === 'correction' ? 'Simpan' : 'Hapus transaksi'}</button></footer>
     </form>
   </Modal>
 }

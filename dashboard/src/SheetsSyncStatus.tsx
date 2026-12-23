@@ -23,9 +23,9 @@ export default function SheetsSyncStatus({ sync }: { sync?: SheetsSync | null })
     if (!status) return
     const before = previous.current
     if (status === 'failed' && before !== 'failed') {
-      notify('Sinkronisasi Spreadsheets gagal. Data di dashboard tetap aman dan akan dicoba lagi otomatis.', 'warning', { source: 'sheets-sync' })
+      notify('Spreadsheets gagal sinkron. Data dashboard aman, nanti dicoba lagi otomatis.', 'warning', { source: 'sheets-sync' })
     } else if (status === 'synced' && before === 'failed') {
-      notify('Spreadsheets kembali tersinkron.', 'success', { source: 'sheets-sync' })
+      notify('Spreadsheets sudah sinkron lagi.', 'success', { source: 'sheets-sync' })
     }
     // Status antara tidak menghapus ingatan bahwa sinkronisasi terakhir gagal.
     if (status !== 'pending' || before === undefined) previous.current = status
@@ -37,7 +37,7 @@ export default function SheetsSyncStatus({ sync }: { sync?: SheetsSync | null })
     synced: [CheckCircle2, 'Spreadsheets', time ? `Sinkron terakhir ${time} WIB` : 'Tersinkron'],
     pending: [RefreshCw, 'Spreadsheets', 'Menyinkronkan…'],
     failed: [AlertTriangle, 'Spreadsheets gagal sinkron', time ? `Terakhir berhasil ${time} WIB` : 'Belum pernah berhasil'],
-    disabled: [CircleSlash, 'Spreadsheets', 'Sinkronisasi tidak aktif'],
+    disabled: [CircleSlash, 'Spreadsheets', 'Sinkron tidak aktif'],
   }[sync.status] as [typeof CheckCircle2, string, string]
   return <div className={`sheets-sync is-${sync.status}`} role="group" aria-label={`${label}: ${detail}`} title={`${label} · ${detail}`}>
     <Icon size={16} aria-hidden="true" /><span><strong>{label}</strong><small>{detail}</small></span>

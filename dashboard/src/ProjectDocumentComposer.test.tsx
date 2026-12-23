@@ -104,7 +104,7 @@ describe('ProjectDocumentComposer', () => {
 
     expect(screen.getByLabelText('Total invoice')).toHaveTextContent('Periksa nilai item')
     expect(screen.queryByRole('article', { name: 'Pratinjau A5 Invoice' })).toBeNull()
-    expect(screen.getByRole('heading', { name: 'Pratinjau perlu diperbaiki' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Cek lagi isiannya' })).toBeTruthy()
   })
 
   it('edits line items and renders a semantic A5 preview with calculated totals', () => {
@@ -155,7 +155,7 @@ describe('ProjectDocumentComposer', () => {
     />)
 
     expect(screen.getByRole('heading', { name: 'Kuitansi belum bisa dibuat' })).toBeTruthy()
-    expect(screen.getByText(/Catat pemasukan Project terlebih dahulu/)).toBeTruthy()
+    expect(screen.getByText(/Catat pemasukannya dulu/)).toBeTruthy()
     expect(screen.queryByRole('article', { name: 'Pratinjau A5 Kuitansi' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Simpan draf' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Buka transaksi Project' })).toBeTruthy()
@@ -251,7 +251,7 @@ describe('ProjectDocumentComposer', () => {
     }
     render(<ProjectDocumentComposer project={project} document={receipt} writesEnabled onSave={vi.fn()} onClose={vi.fn()} />)
 
-    expect(screen.getByText(/Invoice tujuan dan transaksi dikunci/)).toBeTruthy()
+    expect(screen.getByText(/Pembayaran tidak bisa diganti/)).toBeTruthy()
     expect(screen.getByText(/Transfer DP/)).toBeTruthy()
     expect(screen.queryByRole('combobox', { name: 'Invoice tujuan' })).toBeNull()
     expect(screen.queryByRole('checkbox')).toBeNull()
@@ -294,12 +294,12 @@ describe('ProjectDocumentComposer', () => {
     const onSave = vi.fn()
     const { rerender } = render(<ProjectDocumentComposer project={project} document={draft} writesEnabled onSave={onSave} onClose={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Simpan draf' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Deskripsi item wajib diisi')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Deskripsi item harus diisi')
     expect(onSave).not.toHaveBeenCalled()
 
     rerender(<ProjectDocumentComposer project={project} document={draft} writesEnabled={false} onSave={onSave} onClose={vi.fn()} />)
     expect(screen.getByRole('button', { name: 'Simpan draf' })).toBeDisabled()
-    expect(screen.getByText('Penyimpanan dokumen belum diaktifkan.')).toBeTruthy()
+    expect(screen.getByText('Dokumen belum bisa disimpan saat ini.')).toBeTruthy()
   })
 
   it('supports 44px mobile Edit/Pratinjau controls and confirms dismissal of dirty work', () => {
@@ -312,7 +312,7 @@ describe('ProjectDocumentComposer', () => {
     expect(within(switcher).getByRole('tab', { name: 'Pratinjau' })).toHaveAttribute('aria-selected', 'true')
 
     fireEvent.change(screen.getByLabelText('Catatan'), { target: { value: 'Perubahan lokal' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Tutup penyusun dokumen' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Tutup editor dokumen' }))
     expect(screen.getByRole('alertdialog', { name: 'Buang perubahan?' })).toBeInTheDocument()
     expect(onClose).not.toHaveBeenCalled()
   })
@@ -329,7 +329,7 @@ describe('ProjectDocumentComposer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Simpan draf' }))
     await waitFor(() => expect(onSave).toHaveBeenCalled())
 
-    fireEvent.click(screen.getByRole('button', { name: 'Tutup penyusun dokumen' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Tutup editor dokumen' }))
     expect(screen.getByRole('alertdialog', { name: 'Buang perubahan?' })).toBeInTheDocument()
     expect(onClose).not.toHaveBeenCalled()
   })
