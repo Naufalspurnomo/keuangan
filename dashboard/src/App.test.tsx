@@ -117,6 +117,23 @@ describe('Hollawall finance workspace', () => {
     expect(screen.getByLabelText('Cari pegawai atau tujuan')).toHaveValue('Anton')
   })
 
+  it('restores report choices without keeping its large preview DOM mounted', () => {
+    renderApp()
+
+    nav('Laporan')
+    fireEvent.change(screen.getByLabelText('Jenis laporan'), { target: { value: 'wallet-position' } })
+    fireEvent.change(screen.getByLabelText('Perusahaan'), { target: { value: 'Holla' } })
+    fireEvent.click(screen.getByText('Filter tambahan'))
+    nav('Dashboard')
+
+    expect(document.querySelector('[data-page="reports"]')).toBeNull()
+
+    nav('Laporan')
+    expect(screen.getByLabelText('Jenis laporan')).toHaveValue('wallet-position')
+    expect(screen.getByLabelText('Perusahaan')).toHaveValue('Holla')
+    expect(screen.getByText('Filter tambahan').closest('details')).toHaveAttribute('open')
+  })
+
   it('keeps breadcrumbs and white page titles while removing yellow title labels', () => {
     renderApp()
 

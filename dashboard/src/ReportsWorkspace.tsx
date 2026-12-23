@@ -28,6 +28,35 @@ import {
 } from './financeView'
 import { useNotification } from './Notifications'
 
+const REPORT_VIEW_KEY = 'hollawall-report-view-v1'
+type StoredReportView = { filters?: Partial<ReportFilters>; reportType?: CanonicalReportType; extraOpen?: boolean }
+
+function storedReportView(workspace: FinanceWorkspace): { filters: ReportFilters; reportType: CanonicalReportType; extraOpen: boolean } {
+  const defaults = defaultReportFilters(workspace)
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(REPORT_VIEW_KEY) ?? '{}') as StoredReportView
+    const options = availableReportOptions(workspace)
+    const filters = stored.filters ?? {}
+    const choice = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T => typeof value === 'string' && allowed.includes(value as T) ? value as T : fallback
+    return {
+      filters: {
+        dateFrom: typeof filters.dateFrom === 'string' ? filters.dateFrom : defaults.dateFrom,
+        dateTo: typeof filters.dateTo === 'string' ? filters.dateTo : defaults.dateTo,
+        company: choice(filters.company, ['all', ...options.companies], defaults.company),
+        projectId: choice(filters.projectId, ['all', ...options.projects.map((item) => item.id)], defaults.projectId),
+        scope: choice(filters.scope, ['all', 'project', 'office'], defaults.scope),
+        wallet: choice(filters.wallet, ['all', ...options.wallets], defaults.wallet),
+        direction: choice(filters.direction, ['all', 'income', 'expense'], defaults.direction),
+        projectStatus: choice(filters.projectStatus, ['all', ...PROJECT_STATUSES], defaults.projectStatus),
+      },
+      reportType: choice(stored.reportType, CANONICAL_REPORT_TYPES.map((item) => item.value), 'cashflow'),
+      extraOpen: stored.extraOpen === true,
+    }
+  } catch {
+    return { filters: defaults, reportType: 'cashflow', extraOpen: false }
+  }
+}
+
 const dateTimeLabel = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) ? dateLabel(value) : new Intl.DateTimeFormat('id-ID', {
   day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta',
 }).format(new Date(value)).replace(/\.(?=\d{2}$)/, ':')
@@ -104,7 +133,7 @@ export async function exportReportPdf(dataset: CanonicalReportDataset) {
   return { bytes, datasetHash, artifactHash }
 }
 
-function Filters({ filters, setFilters, workspace }: { filters: ReportFilters; setFilters: (value: ReportFilters) => void; workspace: FinanceWorkspace }) {
+function Filters({ filters, setFilters, workspace, extraOpen, setExtraOpen }: { filters: ReportFilters; setFilters: (value: ReportFilters) => void; workspace: FinanceWorkspace; extraOpen: boolean; setExtraOpen: (value: boolean) => void }) {
   const options = availableReportOptions(workspace)
   const set = <K extends keyof ReportFilters>(key: K, value: ReportFilters[K]) => setFilters({ ...filters, [key]: value })
   return <section className="report-filter-panel">
@@ -115,7 +144,7 @@ function Filters({ filters, setFilters, workspace }: { filters: ReportFilters; s
       <label><span>Perusahaan</span><select value={filters.company} onChange={(event) => set('company', event.target.value as 'all' | CompanyId)}><option value="all">Semua perusahaan</option>{options.companies.map((item) => <option key={item}>{item}</option>)}</select></label>
       <label><span>Project</span><select value={filters.projectId} onChange={(event) => set('projectId', event.target.value)}><option value="all">Semua Project</option>{options.projects.map((item) => <option value={item.id} key={item.id}>{item.name} · {item.company}</option>)}</select></label>
     </div>
-    <details className="report-extra-filters"><summary>Filter tambahan</summary><div className="report-filter-grid">
+    <details className="report-extra-filters" open={extraOpen}><summary onClick={(event) => { event.preventDefault(); setExtraOpen(!extraOpen) }}>Filter tambahan</summary><div className="report-filter-grid">
       <label><span>Aktivitas</span><select value={filters.scope} onChange={(event) => set('scope', event.target.value as 'all' | TransactionScope)}><option value="all">Semua aktivitas</option><option value="project">Project</option><option value="office">Operasional kantor</option></select></label>
       <label><span>Dompet</span><select value={filters.wallet} onChange={(event) => set('wallet', event.target.value as 'all' | WalletId)}><option value="all">Semua dompet</option>{options.wallets.map((item) => <option key={item}>{item}</option>)}</select></label>
       <label><span>Jenis transaksi</span><select value={filters.direction} onChange={(event) => set('direction', event.target.value as 'all' | TransactionDirection)}><option value="all">Pemasukan & pengeluaran</option><option value="income">Pemasukan</option><option value="expense">Pengeluaran</option></select></label>
@@ -126,8 +155,10 @@ function Filters({ filters, setFilters, workspace }: { filters: ReportFilters; s
 
 export default function ReportsWorkspace({ workspace }: { workspace: FinanceWorkspace }) {
   const notify = useNotification()
-  const [filters, setFilters] = useState(() => defaultReportFilters(workspace))
-  const [reportType, setReportType] = useState<CanonicalReportType>('cashflow')
+  const initialView = useRef(storedReportView(workspace)).current
+  const [filters, setFilters] = useState(initialView.filters)
+  const [reportType, setReportType] = useState<CanonicalReportType>(initialView.reportType)
+  const [extraOpen, setExtraOpen] = useState(initialView.extraOpen)
   const [exporting, setExporting] = useState(false)
   const exportLock = useRef(false)
   const scopeVersion = useRef(0)
@@ -136,6 +167,9 @@ export default function ReportsWorkspace({ workspace }: { workspace: FinanceWork
   const model = useMemo(() => buildReportModel(workspace, filters), [filters, workspace])
   const dataset = useMemo(() => buildCanonicalReportDataset(workspace, model, reportType), [model, reportType, workspace])
   const invalidRange = Boolean(filters.dateFrom && filters.dateTo && filters.dateFrom > filters.dateTo)
+  useEffect(() => {
+    try { sessionStorage.setItem(REPORT_VIEW_KEY, JSON.stringify({ filters, reportType, extraOpen })) } catch { /* Keep the report view in memory when session storage is unavailable. */ }
+  }, [extraOpen, filters, reportType])
   useEffect(() => {
     let current = true
     setError('')
@@ -171,7 +205,7 @@ export default function ReportsWorkspace({ workspace }: { workspace: FinanceWork
   return <section className="finance-page-stack report-workspace">
     <header className="command-head"><div><h1>Laporan</h1><p>Pilih jenis dan periode, cek hasilnya, lalu unduh.</p></div></header>
     <label className="field"><span>Jenis laporan</span><select aria-label="Jenis laporan" value={reportType} onChange={(event) => setReportType(event.target.value as CanonicalReportType)}>{CANONICAL_REPORT_TYPES.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}</select></label>
-    <Filters filters={filters} setFilters={setFilters} workspace={workspace} />
+    <Filters filters={filters} setFilters={setFilters} workspace={workspace} extraOpen={extraOpen} setExtraOpen={setExtraOpen} />
     {error && <p className="form-error" role="alert">{error}</p>}
     <section className="report-preview" aria-label="Pratinjau laporan">
       <header><div><span><Eye size={16} /> PRATINJAU LAPORAN</span><h2>{dataset.title}</h2><p>{dataset.rows.length} data · Sampai {dataset.dataThrough ? dateTimeLabel(dataset.dataThrough) : 'belum ada transaksi'}</p></div><div className="report-export-actions"><button className="secondary-button" disabled={!canExport || exporting} onClick={exportCsv} {...actionProps('reports.export-csv')}><Download size={16} /> Ekspor CSV</button><button className="primary-button" disabled={!canExport || exporting} onClick={exportPdf} {...actionProps('reports.export-pdf')}><Download size={17} /> {exporting ? 'Membuat PDF…' : 'Ekspor PDF'}</button></div></header>
