@@ -5840,6 +5840,35 @@ class ProjectDocumentRepository:
             }
         )
 
+    @staticmethod
+    def _invoice_agreement(cursor: Any, project_id: str) -> dict[str, Any] | None:
+        """The ordered work an instalment belongs to, so its sheet can list it."""
+        cursor.execute(
+            """
+            SELECT orders.immutable_snapshot,
+                   quotation.valid_until
+                       - (quotation.issued_at AT TIME ZONE 'Asia/Jakarta')::date
+            FROM project_documents AS orders
+            LEFT JOIN project_quotation_handoffs AS quotation
+                   ON quotation.sales_order_id = orders.id AND quotation.status = 'accepted'
+            WHERE orders.project_id = %s
+              AND orders.document_type = 'sales_order' AND orders.status = 'issued'
+            ORDER BY orders.issued_at DESC
+            LIMIT 1
+            """,
+            (project_id,),
+        )
+        row = cursor.fetchone()
+        order = _safe_json_object(row[0]) if row else None
+        if not row or not order or not order.get("lines"):
+            return None
+        terms = order.get("document") or {}
+        return {
+            "lines": order["lines"], "totals": order.get("totals") or {},
+            "deposit_percent": terms.get("deposit_percent"),
+            "tax_percent": terms.get("tax_percent"), "valid_days": row[1],
+        }
+
     def issue_document(
         self,
         document_id: str,
@@ -5950,6 +5979,10 @@ class ProjectDocumentRepository:
                         document,
                         project_issuer_key=str(project["issuer_key"]),
                     )
+                    agreement = (
+                        self._invoice_agreement(cursor, str(document["project_id"]))
+                        if document["document_type"] == "invoice" else None
+                    )
                     if (
                         not str(document.get("template_key") or "").strip()
                         or str(document.get("template_version") or "") != "commercial-v3"
@@ -6000,6 +6033,8 @@ class ProjectDocumentRepository:
                         issue_date=date.fromisoformat(issue_date) if isinstance(issue_date, str) else issue_date,
                         instant=instant,
                     )
+                    if agreement:
+                        snapshot["agreement"] = agreement
                     snapshot_json, canonical_snapshot = _json(snapshot, label="snapshot")
                     snapshot_hash = hashlib.sha256(snapshot_json.encode("utf-8")).hexdigest()
                     rendered = self._renderer(canonical_snapshot)

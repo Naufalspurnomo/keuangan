@@ -4583,8 +4583,7 @@ def test_texturin_draft_quotation_renders_policy_validity_without_persisting_it(
     )
 
     assert quotation["valid_until"] is None
-    assert "Berlaku sampai" in content
-    assert "15 Januari 2027" in content
+    assert "Penawaran berlaku 2 minggu sejak diterbitkan" in content
     assert repository.list_project_quotations(created["project"]["id"])[0]["valid_until"] is None
 
 

@@ -5,7 +5,7 @@ import { useModalDialog } from './CanonicalDebtForms'
 import DeleteConfirmationDialog, { type DeleteConfirmation } from './DeleteConfirmationDialog'
 import ModalLayer from './ModalLayer'
 import ProjectDocumentComposer from './ProjectDocumentComposer'
-import ProjectDocumentPreview from './ProjectDocumentPreview'
+import ProjectDocumentPreview, { type PreviewAgreement } from './ProjectDocumentPreview'
 import QuotationDealDialog from './QuotationDealDialog'
 import QuotationEditor, { quotationSheet, quotationValues, type QuotationEditorMode } from './QuotationEditor'
 import { acceptedQuotation, dealValue, plannedInvoices, type PlannedInvoice } from './commercialFlow'
@@ -321,6 +321,11 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
   const agreed = dealValue(summary, quotations)
   const planned = plannedInvoices(agreed, documents, accepted?.installment_schedule ?? [])
   const residual = contract === null ? null : contract - documents.filter((item) => item.type === 'invoice' && item.status === 'issued').reduce((sum, item) => sum + item.totals.total, 0)
+  const agreement: PreviewAgreement | undefined = order?.status === 'issued' ? {
+    order,
+    depositPercent: Number(accepted?.accepted_snapshot?.deposit_percent ?? accepted?.deposit_percent) || undefined,
+    validDays: accepted?.valid_until && accepted.issued_at ? Math.round((Date.parse(accepted.valid_until) - Date.parse(new Date(accepted.issued_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }))) / 86_400_000) : undefined,
+  } : undefined
   const payments = new Map(summary?.invoices.map((item) => [item.invoice_id, item]))
   const dealIds = new Set([accepted?.sales_order_id, accepted?.dp_invoice_id])
   const createInvoice = (plan?: PlannedInvoice) => { invoicePlan.current = plan ?? null; go({ type: 'invoice' }) }
@@ -348,7 +353,7 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
     const record = 'status' in active ? active : null
     const invoiceNumber = documents.find((item) => item.id === active.applies_to_invoice_id)?.number ?? undefined
     if (!record || record.status === 'draft') return <section className="qi" aria-label={TYPE[active.type]}>
-      <ProjectDocumentComposer project={project} document={active} writesEnabled={writable} saving={busy} saveError={error} receiptOptions={receiptOptions} residual={residual} invoiceNumber={invoiceNumber}
+      <ProjectDocumentComposer project={project} document={active} writesEnabled={writable} saving={busy} saveError={error} receiptOptions={receiptOptions} residual={residual} invoiceNumber={invoiceNumber} agreement={agreement}
         onSave={(draft, issue) => void saveDocument(draft, issue)} onClose={list} onDiscard={record && !dealIds.has(record.id) && record.type !== 'sales_order' ? () => discard(record) : undefined}
         onRecordPayment={onRecordPayment ? () => { const invoice = summary?.invoices.find((item) => item.invoice_id === active.applies_to_invoice_id); list(); onRecordPayment(invoice) } : undefined} />
       {dialogs}
@@ -362,7 +367,7 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
         {payment && payment.outstanding > 0 && record.status === 'issued' && onRecordPayment && <button type="button" className="primary-button" onClick={() => onRecordPayment(payment)}>Catat bayar</button>}
       </Viewer>
       {alert}
-      <div className="qi-sheet"><ProjectDocumentPreview project={project} document={record} invoiceNumber={invoiceNumber} /></div>
+      <div className="qi-sheet"><ProjectDocumentPreview project={project} document={record} invoiceNumber={invoiceNumber} agreement={agreement} /></div>
       {dialogs}
     </section>
   }

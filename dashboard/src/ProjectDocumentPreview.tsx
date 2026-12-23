@@ -1,5 +1,7 @@
 import hojjaMaster from './assets/hojja-master.png'
+import hollawallWave from './assets/hollawall-footer-art.png'
 import hollawallMaster from './assets/hollawall-master.png'
+import hollawallSignoff from './assets/hollawall-signoff.png'
 import texturinBaliMaster from './assets/texturin-bali-master.png'
 import texturinSignoff from './assets/texturin-evanvun-signoff.png'
 import texturinSurabayaMaster from './assets/texturin-surabaya-master.png'
@@ -9,13 +11,14 @@ import { previewTotals, projectTemplateKey } from './commercialDocumentViewModel
 import {
   documentTypeLabel,
   type CalculatedDocumentLine,
+  type DocumentTotals,
   type ProjectDocumentDraft,
   type ProjectDocumentRecord,
   type ProjectRecord,
 } from './projectDocuments'
 
 const MONEY = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 })
-const DATE = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+const MONTH = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' })
 const MASTER: Record<TemplateKey, string> = {
   hollawall: hollawallMaster,
   hojja: hojjaMaster,
@@ -23,18 +26,17 @@ const MASTER: Record<TemplateKey, string> = {
   'texturin-surabaya': texturinSurabayaMaster,
   'texturin-bali': texturinBaliMaster,
 }
-const SIGNED_BY: Record<TemplateKey, string> = {
-  hollawall: 'Hollawall', hojja: 'HOJJA Arthouse', texturin: 'Texturin', 'texturin-surabaya': 'Texturin Surabaya', 'texturin-bali': 'Texturin Bali',
-}
 const WATERMARK: Record<string, string> = { draft: 'DRAF', void: 'BATAL', superseded: 'DIGANTI' }
 
 const money = (value: number) => `${value < 0 ? '-' : ''}Rp\u00a0${MONEY.format(Math.abs(value))}`
 const decimal = (value: string) => (/^\d+\.\d+$/.test(value) ? value.replace(/0+$/, '').replace(/\.$/, '') : value).replace('.', ',')
 
-function dateLabel(value: string | null) {
-  if (!value) return '—'
-  const parsed = new Date(`${value}T00:00:00Z`)
-  return Number.isNaN(parsed.getTime()) ? value : DATE.format(parsed)
+/** Each brand writes its dates its own way. */
+function dateLabel(value: string | null, template: TemplateKey) {
+  const [, year, month, day] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '') ?? []
+  if (!year) return value || '—'
+  if (template === 'hollawall') return `${MONTH.format(new Date(`${value}T00:00:00Z`))} ${Number(day)} ${year}`
+  return [day, month, year].join(template === 'hojja' ? '/' : '.')
 }
 
 function lineQuantity(line: CalculatedDocumentLine, template: TemplateKey) {
@@ -49,92 +51,170 @@ function payer(project: ProjectRecord) {
   return `${company} (${person})`
 }
 
+/** The ordered work an instalment invoice belongs to. */
+export interface PreviewAgreement {
+  order: ProjectDocumentRecord
+  depositPercent?: number
+  validDays?: number
+}
+
+function days(from: string, until: string | null) {
+  return until ? Math.round((Date.parse(`${until}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) : 0
+}
+
+const INSTALMENT = /^(DP|Uang muka|Termin \d+|Pelunasan|Sisa tagihan)\b/i
+
+/** An instalment lists the agreed work and asks for its share; a bill worded by hand stays as written. */
+function instalmentLabel(document: ProjectDocumentDraft | ProjectDocumentRecord, billed: DocumentTotals, agreed: DocumentTotals, deposit: number, name: string) {
+  const [line] = billed.lines
+  if (document.type !== 'invoice' || billed.lines.length !== 1 || Number(line.quantity) !== 1 || line.discount || billed.document_discount || billed.tax || !agreed.lines.length) return null
+  const label = INSTALMENT.exec(line.description.trim())?.[1]
+  if (!label) return null
+  if (!/^(DP|Uang muka)$/i.test(label)) return { label, percent: 0 }
+  return Math.round(agreed.total * deposit / 100) === billed.total ? { label: `${name} ${deposit}%`, percent: deposit } : { label: name, percent: 0 }
+}
+
 interface PreviewProps {
   project: ProjectRecord
   document: ProjectDocumentDraft | ProjectDocumentRecord
   title?: string
   invoiceNumber?: string
+  agreement?: PreviewAgreement
   /** For a quotation, which has its own statuses. */
   status?: ProjectDocumentRecord['status']
 }
 
 /** The same sheet the PDF prints. It grows with its content instead of scrolling inside the page. */
-export default function ProjectDocumentPreview({ project, document, title, invoiceNumber, status: shownStatus }: PreviewProps) {
+export default function ProjectDocumentPreview({ project, document, title, invoiceNumber, agreement, status: shownStatus }: PreviewProps) {
   const template = projectTemplateKey(project, document.template_key)
   const policy = commercialPolicy(template)
   const heading = title ?? documentTypeLabel(document.type)
-  const totals = previewTotals(document, template)
+  const billed = previewTotals(document, template)
   const status = shownStatus ?? ('status' in document ? document.status : 'draft')
   const receipt = document.type === 'receipt'
   const offer = document.type === 'sales_order'
-  const texturin = template.startsWith('texturin')
-  const agreed = Number(document.deposit_percent)
-  const deposit = Number.isFinite(agreed) && agreed > 0 && agreed < 100 ? agreed : policy.default_deposit_percent
-  const company = project.client_company.trim()
-  const person = project.client_name.trim()
-  // A payment instalment is one sum of money: quantity and price only repeat it.
-  const simple = document.type === 'invoice' && totals.lines.every((line) => Number(line.quantity) === 1 && !line.discount)
-  const area = totals.lines.length > 0 && totals.lines.every((line) => line.unit === 'm²' || line.unit === 'm2')
-  const terms = [
-    ...(offer ? policy.default_terms ?? [] : []).map((term) => term.replace(/signature fee sebesar \d+(?:[.,]\d+)?%/i, `signature fee sebesar ${deposit}%`)),
-    document.payment_terms.trim(),
-    document.notes.trim(),
-    offer && template === 'hollawall' ? 'Revisi di luar lingkup yang disepakati dapat dikenakan biaya tambahan.' : '',
-  ].filter(Boolean)
-  const facts: Array<[string, string]> = [
-    ['No.', ('number' in document && document.number) || 'Draf'],
-    ['Tanggal', dateLabel(document.issue_date)],
-  ]
-  if (document.type === 'invoice' && document.due_date) facts.push(['Jatuh tempo', dateLabel(document.due_date)])
-  if (offer && document.valid_until) facts.push(['Berlaku sampai', dateLabel(document.valid_until)])
-  const words = totals.total > 0 ? `${amountWords(totals.total)} rupiah` : ''
-  const paidOn = [...new Set(document.allocations.map((item) => item.transaction_date).filter(Boolean))] as string[]
+  const hollawall = template === 'hollawall'
+  const hojja = template === 'hojja'
+  const texturin = !hollawall && !hojja
+  const chosen = Number(agreement?.depositPercent ?? document.deposit_percent)
+  const deposit = Number.isFinite(chosen) && chosen > 0 && chosen < 100 ? chosen : policy.default_deposit_percent
+  const instalment = agreement ? instalmentLabel(document, billed, agreement.order.totals, deposit, policy.labels.deposit) : null
+  const totals = instalment ? agreement!.order.totals : billed
+  const taxPercent = instalment ? agreement!.order.tax_percent : document.tax_percent
 
-  return <div className="paper-frame"><article className="paper brand-document" data-template={template} data-page-size={policy.page_size} aria-label={`Pratinjau ${heading}`}>
+  // One sum of money: quantity and price only repeat it.
+  const simple = document.type === 'invoice' && totals.lines.every((line) => Number(line.quantity) === 1 && !line.discount && (!line.pricing_mode || line.pricing_mode === 'legacy_generic'))
+  const area = totals.lines.length > 0 && totals.lines.every((line) => line.unit === 'm²' || line.unit === 'm2')
+  const quantityLabel = area || hojja ? (offer ? policy.labels.quantity : policy.labels.invoice_quantity ?? policy.labels.quantity) : 'QTY'
+  const quantityHead = !simple && <th>{quantityLabel}</th>
+  const priceHead = !simple && !hojja && <th>{area || texturin ? policy.labels.unit_price : 'HARGA'}</th>
+
+  const number = ('number' in document && document.number) || 'Draf'
+  const issued = dateLabel(document.issue_date, template)
+  const due = document.type === 'invoice' && document.due_date ? dateLabel(document.due_date, template) : ''
+  const numberName = receipt ? 'RECEIPT NO:' : document.type === 'invoice' ? 'INVOICE NO:' : heading === 'Quotation' ? 'QUOTATION NO:' : 'ORDER NO:'
+  const facts = (hollawall ? [['Tanggal :', issued], ['Letter No. :', number], ['Jatuh tempo :', due]]
+    : hojja ? [['Date:', issued], ['Letter ID:', number], ['Due date:', due]]
+      : [[numberName, number], ['DATE:', issued], ['DUE DATE:', due]]).filter(([, value]) => value)
+
+  const totalName = hollawall ? 'TOTAL' : 'Total'
+  const rows: Array<[string, string, number]> = []
+  if (totals.document_discount > 0 || totals.tax > 0) rows.push(['', 'Subtotal', totals.subtotal])
+  if (totals.document_discount > 0) rows.push(['is-discount', 'Diskon', -totals.document_discount])
+  if (totals.tax > 0) rows.push(['', `Pajak ${decimal(taxPercent)}%`, totals.tax])
+  let bar: [string, number] = [totalName, totals.total]
+  if (instalment) {
+    if (!hojja || rows.length > 0 || totals.lines.length > 1) rows.push(['', totalName, totals.total])
+    if (hojja) rows.push(['is-italic', instalment.label, billed.total])
+    bar = [hojja ? `Total ${instalment.label.startsWith(policy.labels.deposit) ? 'DP' : instalment.label}` : instalment.label, billed.total]
+  } else if (offer && !texturin) {
+    const name = `${policy.labels.deposit} ${deposit}%`
+    const amount = Math.round(totals.total * deposit / 100)
+    if (hojja) rows.push(['is-italic', name, amount])
+    else { rows.push(['', totalName, totals.total]); bar = [name, amount] }
+  }
+
+  const given = offer ? days(document.issue_date, document.valid_until) : agreement?.validDays ?? 0
+  const validDays = given > 0 ? given : policy.default_validity_days
+  const fill = (term: string) => term.replace('{percent}', String(deposit)).replace('{days}', String(validDays))
+    .replace('{validity}', validDays % 7 ? `${validDays} hari` : `${validDays / 7} minggu`)
+  const offered = offer || (hollawall && Boolean(instalment?.percent))
+  const terms = [...(offered ? policy.terms.offer : []), ...policy.terms.always].map(fill)
+  const extra = [document.payment_terms.trim(), document.notes.trim()].filter(Boolean)
+  const words = billed.total > 0 ? `${amountWords(billed.total)} rupiah` : ''
+  const paidOn = [...new Set(document.allocations.map((item) => item.transaction_date).filter(Boolean))] as string[]
+  // The account itself comes from the company profile when the PDF is made.
+  const bank = texturin
+    ? <div className="paper-bank"><p><strong>BANK DETAILS</strong></p><p>Account Name: ••••••••</p><p>Account No.: ••••••••</p></div>
+    : <p className="paper-account">Account No. •••••••• {hojja ? 'an' : 'an.'} ••••••••</p>
+  const client = document.client_signatory.trim()
+  const prepared = document.prepared_by.trim()
+
+  return <div className="paper-frame"><article className="paper brand-document" data-template={template} data-kind={offer ? 'offer' : document.type} data-page-size={policy.page_size} aria-label={`Pratinjau ${heading}`}>
     <img className="commercial-template-master paper-art-top" src={MASTER[template]} alt="" draggable={false} />
-    {!texturin && <img className="paper-art-bottom" src={MASTER[template]} alt="" draggable={false} />}
+    {!texturin && <img className="paper-art-bottom" src={hollawall ? hollawallWave : MASTER[template]} alt="" draggable={false} />}
     {WATERMARK[status] && <span className="paper-watermark" aria-hidden="true">{WATERMARK[status]}</span>}
     <div className="paper-body">
-      <header className="paper-head">
-        <h2>{heading}</h2>
-        <dl>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-      </header>
+      <header className="paper-head"><h2>{heading}</h2></header>
+      <div className="paper-parties">
+        {receipt ? <span /> : <dl>
+          <div><dt>{texturin ? 'TO' : 'To'}</dt><dd>{payer(project) || '—'}</dd></div>
+          <div><dt>{texturin ? 'PROJECT' : 'Project'}</dt><dd>{project.name || '—'}</dd></div>
+        </dl>}
+        <dl className="paper-numbers">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+      </div>
       {receipt ? <>
-        <div className="paper-amount"><strong>{money(totals.total)}</strong>{words && <span>{words[0].toUpperCase() + words.slice(1)}</span>}</div>
+        <div className="paper-amount"><strong>{money(billed.total)}</strong>{words && <span>{words[0].toUpperCase() + words.slice(1)}</span>}</div>
         <dl className="paper-facts">
           <div><dt>Diterima dari</dt><dd>{payer(project) || 'Klien'}</dd></div>
           <div><dt>Untuk pembayaran</dt><dd>{invoiceNumber && <>Invoice {invoiceNumber}<br /></>}Project {project.name}</dd></div>
-          {paidOn.length > 0 && <div><dt>Tanggal bayar</dt><dd>{paidOn.map(dateLabel).join(', ')}</dd></div>}
+          {paidOn.length > 0 && <div><dt>Tanggal bayar</dt><dd>{paidOn.map((value) => dateLabel(value, template)).join(', ')}</dd></div>}
           {document.notes.trim() && <div><dt>Catatan</dt><dd>{document.notes.trim()}</dd></div>}
         </dl>
       </> : <>
-        <div className="paper-parties">
-          <div><span>Kepada</span><strong>{company || person}</strong>{company && person && company.toLowerCase() !== person.toLowerCase() && <p>{person}</p>}{project.client_address.trim() && <p>{project.client_address}</p>}{project.client_contact.trim() && <p>{project.client_contact}</p>}</div>
-          <div><span>Project</span><strong>{project.name}</strong></div>
+        <div className="paper-items">
+          <table>
+            <thead><tr>{!hojja && <th>{texturin ? 'NO.' : ''}</th>}<th>{policy.labels.description}</th>{hollawall ? <>{quantityHead}{priceHead}</> : <>{priceHead}{quantityHead}</>}<th>{policy.labels.line_total}</th></tr></thead>
+            <tbody>
+              {totals.lines.map((line, index) => {
+                const former = Boolean(line.original_price) && line.original_price !== line.unit_price ? line.original_price! : 0
+                const quantity = !simple && <td>{lineQuantity(line, template)}</td>
+                const price = !simple && !hojja && <td>{former > 0 && <del>{money(former)}</del>}{money(line.unit_price)}</td>
+                return <tr key={line.id}>
+                  {!hojja && <td>{index + 1}{hollawall && '.'}</td>}
+                  <td>{line.description || '…'}{line.width && line.height && ` (${decimal(String(line.width))} x ${decimal(String(line.height))} ${line.dimension_unit ?? 'm'})`}{line.discount > 0 && <small className="is-discount">Diskon {decimal(line.discount_percent)}%</small>}</td>
+                  {hollawall ? <>{quantity}{price}</> : <>{price}{quantity}</>}
+                  <td>{hojja && former > 0 && <del>{money(former * (Number(line.display_quantity || line.quantity) || 1))}</del>}{money(line.total)}</td>
+                </tr>
+              })}
+              {hojja && rows.map(([kind, label, value]) => <tr key={label} className={kind}><td colSpan={simple ? 1 : 2}>{label}</td><td>{money(value)}</td></tr>)}
+            </tbody>
+          </table>
+          {document.project_image_url && <img className="paper-image" src={document.project_image_url} alt={`Project ${project.name}`} />}
         </div>
-        <table>
-          <thead><tr><th>{template === 'hollawall' ? '' : 'No.'}</th><th>Deskripsi</th>{!simple && <><th>{area ? 'Luas' : 'Qty'}</th><th>{area ? 'Harga/m²' : 'Harga'}</th></>}<th>Jumlah</th></tr></thead>
-          <tbody>{totals.lines.map((line, index) => <tr key={line.id}>
-            <td>{index + 1}</td>
-            <td>{line.description || '…'}{line.width && line.height && <small>{decimal(String(line.width))} × {decimal(String(line.height))} {line.dimension_unit ?? 'm'}</small>}{line.discount > 0 && <small className="is-discount">Diskon {decimal(line.discount_percent)}%</small>}</td>
-            {!simple && <><td>{lineQuantity(line, template)}</td><td>{Boolean(line.original_price) && line.original_price !== line.unit_price && <del>{money(line.original_price!)}</del>}{money(line.unit_price)}</td></>}
-            <td>{money(line.total)}</td>
-          </tr>)}</tbody>
-        </table>
-        {document.project_image_url && <img className="paper-image" src={document.project_image_url} alt={`Project ${project.name}`} />}
         <dl className="paper-totals">
-          {(totals.document_discount > 0 || totals.tax > 0) && <div><dt>Subtotal</dt><dd>{money(totals.subtotal)}</dd></div>}
-          {totals.document_discount > 0 && <div className="is-discount"><dt>Diskon</dt><dd>{money(-totals.document_discount)}</dd></div>}
-          {totals.tax > 0 && <div><dt>Pajak {decimal(document.tax_percent)}%</dt><dd>{money(totals.tax)}</dd></div>}
-          <div className="is-total"><dt>Total</dt><dd>{money(totals.total)}</dd></div>
-          {offer && <div className="is-deposit"><dt>{policy.labels.deposit} {deposit}%</dt><dd>{money(Math.round(totals.total * deposit / 100))}</dd></div>}
+          {!hojja && rows.map(([kind, label, value]) => <div key={label} className={kind}><dt>{label}</dt><dd>{money(value)}</dd></div>)}
+          <div className="is-total"><dt>{bar[0]}{hojja && '\u00a0\u00a0 :'}</dt><dd>{money(bar[1])}</dd></div>
         </dl>
-        {terms.length > 0 && <div className="paper-terms">{terms.map((term, index) => <p key={index}>{term}</p>)}</div>}
+        {hollawall && <h3 className="paper-section">Payment Information</h3>}
+        {hojja && <h3 className="paper-section">Payment Information :</h3>}
+        {texturin && !offer && bank}
+        {(terms.length > 0 || extra.length > 0) && <div className="paper-terms">
+          {terms.map((term) => <p key={term}>{term}</p>)}
+          {!texturin && bank}
+          {extra.map((term, index) => <p key={`extra-${index}`} className="is-extra">{term}</p>)}
+        </div>}
       </>}
       <div className="paper-sign">
-        {!receipt && document.client_signatory.trim() && <div><span>Disetujui</span><strong>{document.client_signatory}</strong></div>}
-        <div>{texturin && !receipt ? <img src={texturinSignoff} alt="" /> : <span>{receipt ? 'Penerima' : 'Hormat kami'}</span>}{document.prepared_by.trim() && <strong>{document.prepared_by}</strong>}{document.prepared_by.trim() ? <span>{SIGNED_BY[template]}</span> : <strong>{SIGNED_BY[template]}</strong>}</div>
+        {texturin && offer && bank}
+        {!receipt && client && <div><span>Disetujui</span><strong>{client}</strong></div>}
+        {(!hojja || receipt || client || prepared) && <div className="paper-ours">
+          {hollawall ? <><span>Best regards and thankyou,</span><img src={hollawallSignoff} alt="Hollawall Mural Studio" /></>
+            : texturin ? <img src={texturinSignoff} alt="Thank you" /> : <><span>Hormat kami</span>{!prepared && <strong>HOJJA ArtHouse</strong>}</>}
+          {prepared && <strong>{prepared}</strong>}
+        </div>}
       </div>
     </div>
+    {hollawall && !receipt && <p className="paper-footnote">{policy.terms.footnote}</p>}
   </article></div>
 }
