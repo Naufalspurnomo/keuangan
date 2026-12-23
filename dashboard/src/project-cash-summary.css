@@ -109,6 +109,7 @@
 .project-ideal-header { display: flex; align-items: start; justify-content: space-between; gap: 12px; min-height: 37px; }
 .project-ideal-header h3 { margin: 0; font-size: 16px; }
 .project-ideal-header p, .project-ideal-hint { margin: 6px 0 0; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+.project-ideal-header .project-ideal-provisional { color: var(--warning); }
 .project-ideal-edit { min-height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--chart-primary); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; }
 .project-ideal-edit:focus-visible, .project-ideal-tabs button:focus-visible, .project-ideal-input input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .project-ideal-tabs { display: flex; gap: 16px; border-bottom: 1px solid var(--border); }

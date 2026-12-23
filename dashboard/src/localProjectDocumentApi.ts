@@ -1,5 +1,5 @@
 import { calculateInstallmentSchedule } from './ProjectQuotationPanel'
-import type { ExpenseClassification, ProjectDocumentApi, ProjectDocumentCommand, ProjectDocumentSession } from './projectDocumentApi'
+import type { ExpenseClassification, IdealBasis, ProjectDocumentApi, ProjectDocumentCommand, ProjectDocumentSession } from './projectDocumentApi'
 import type { ProjectQuotationApi } from './projectQuotationApi'
 import {
   calculateDocumentTotals,
@@ -208,6 +208,19 @@ function paymentSummary(projectId: string, workspace: Readonly<FinanceWorkspace>
   }
 }
 
+/** Same precedence as the server: issued Sales Order, accepted quotation, then the latest open quotation. */
+function localIdealBasis(projectId: string): IdealBasis | null {
+  const state = readState()
+  const order = state.documents.find((item) => item.project_id === projectId && item.type === 'sales_order' && item.status === 'issued' && item.totals.total > 0)
+  if (order) return { source: 'sales_order', amount: order.totals.total, version: null, number: order.number ?? null }
+  const quotations = state.quotations.filter((item) => item.project_id === projectId).sort((a, b) => b.version - a.version)
+  for (const status of ['accepted', 'sent', 'draft'] as const) {
+    const quotation = quotations.find((item) => item.status === status && item.amount > 0)
+    if (quotation) return { source: `quotation_${status}`, amount: quotation.amount, version: quotation.version, number: quotation.official_number ?? null }
+  }
+  return null
+}
+
 export function createLocalProjectDocumentApis(getWorkspace: () => Readonly<FinanceWorkspace>): {
   documentApi: ProjectDocumentApi
   quotationApi: ProjectQuotationApi
@@ -343,6 +356,8 @@ export function createLocalProjectDocumentApis(getWorkspace: () => Readonly<Fina
       return localProjectPdf(project, document)
     },
   } as unknown as ProjectDocumentApi
+
+  documentApi.getIdealTargets = async (projectId) => ({ project_id: projectId, targets: { A: {}, B: {}, C: {} }, lock_version: 0, basis: localIdealBasis(projectId) })
 
   const quotationApi: ProjectQuotationApi = {
     async list(projectId) { return readState().quotations.filter((item) => item.project_id === projectId) },

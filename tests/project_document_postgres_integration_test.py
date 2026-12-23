@@ -371,7 +371,7 @@ def test_project_ideal_targets_persist_with_idempotency_and_optimistic_lock(repo
     created = project(repository, key="ideal-targets-project-0001")
     project_id = created["project"]["id"]
     empty = repository.get_project_ideal_targets(project_id)
-    assert empty == {"project_id": project_id, "targets": {"A": {}, "B": {}, "C": {}}, "lock_version": 0}
+    assert empty == {"project_id": project_id, "targets": {"A": {}, "B": {}, "C": {}}, "lock_version": 0, "basis": None}
     targets = {"A": {"Bahan": "20"}, "B": {"Bahan": "35", "Gaji": ""}, "C": {"Bahan": "40"}}
     saved = repository.save_project_ideal_targets(project_id, targets, expected_version=0, idempotency_key="ideal-targets-save-0001", actor=ACTOR)
     assert saved["targets"] == targets
@@ -381,7 +381,7 @@ def test_project_ideal_targets_persist_with_idempotency_and_optimistic_lock(repo
         repository.save_project_ideal_targets(project_id, targets, expected_version=0, idempotency_key="ideal-targets-stale-0001", actor=ACTOR)
     updated = repository.save_project_ideal_targets(project_id, {**targets, "A": {"Bahan": "25.5"}}, expected_version=1, idempotency_key="ideal-targets-save-0002", actor=ACTOR)
     assert updated["lock_version"] == 2
-    assert repository.get_project_ideal_targets(project_id) == updated
+    assert repository.get_project_ideal_targets(project_id) == {**updated, "basis": None}
     events = repository.replay_audit(project_id=project_id)
     assert any(event["event_type"] == "project.ideal_targets_updated" for event in events)
     with pytest.raises(ValueError):
@@ -396,6 +396,34 @@ def test_project_ideal_targets_persist_with_idempotency_and_optimistic_lock(repo
     repository.delete_project(project_id, confirmation="hapus", idempotency_key="ideal-targets-delete-0001", actor=ACTOR)
     with psycopg.connect(repository._dsn) as connection:
         assert connection.execute("SELECT COUNT(*) FROM project_ideal_targets WHERE project_id = %s", (project_id,)).fetchone()[0] == 0
+
+
+def test_ideal_basis_prefers_the_issued_sales_order_and_ignores_rejected_quotations(repository):
+    created = project(repository, key="ideal-basis-project-0001")
+    project_id = created["project"]["id"]
+
+    def add_quotation(cursor, version, status, amount):
+        decided = FIXED_NOW if status == "rejected" else None
+        cursor.execute(
+            """INSERT INTO project_quotation_handoffs (id, project_id, version, canva_url, amount, status, deposit_percent, sent_at, decided_at, created_by, updated_by)
+               VALUES (%s, %s, %s, 'https://example.com/q', %s, %s, 50, %s, %s, %s::jsonb, %s::jsonb)""",
+            (str(uuid.uuid4()), project_id, version, amount, status, FIXED_NOW, decided, json.dumps(ACTOR), json.dumps(ACTOR)),
+        )
+
+    def basis():
+        return repository.get_project_ideal_targets(project_id)["basis"]
+
+    with repository._connect() as connection, connection.cursor() as cursor:
+        add_quotation(cursor, 1, "rejected", 80_000_000)
+    assert basis() is None
+    with repository._connect() as connection, connection.cursor() as cursor:
+        add_quotation(cursor, 2, "sent", 100_000_000)
+    assert basis() == {"source": "quotation_sent", "amount": 100_000_000, "version": 2, "number": None}
+    issued = issue_sales_order(repository, created, total=125_000_000, key="ideal-basis-order-0001")
+    assert basis() == {
+        "source": "sales_order", "amount": 125_000_000,
+        "version": None, "number": issued["official_number"],
+    }
 
 
 def test_project_schema_health_detects_missing_ideal_targets_column(dsn):
@@ -4227,6 +4255,7 @@ def test_structured_quotation_revision_and_deal_create_exact_dp_schedule(reposit
         edited["id"], status="sent", note="", expected_version=edited["lock_version"],
         idempotency_key="structured-quotation-sent-0001", actor=ACTOR,
     )
+    assert repository.get_project_ideal_targets(project_id)["basis"]["source"] == "quotation_sent"
     revision = repository.revise_project_quotation(
         sent["id"],
         changes={"subject": "Backdrop peluncuran — final"},
@@ -4240,6 +4269,9 @@ def test_structured_quotation_revision_and_deal_create_exact_dp_schedule(reposit
     assert revision["project_image_url"] == image
     assert repository.list_project_quotations(project_id)[1]["status"] == "revised"
 
+    # The superseded version no longer counts; its replacement does.
+    basis = repository.get_project_ideal_targets(project_id)["basis"]
+    assert (basis["source"], basis["version"], basis["amount"]) == ("quotation_draft", 2, 1_000_002)
     revision_sent = repository.transition_project_quotation(
         revision["id"], status="sent", note="", expected_version=revision["lock_version"],
         idempotency_key="structured-quotation-sent-0002", actor=ACTOR,
@@ -4265,6 +4297,8 @@ def test_structured_quotation_revision_and_deal_create_exact_dp_schedule(reposit
 
     assert deal["quotation"]["status"] == "accepted"
     assert deal["quotation"]["accepted_snapshot"]["amount"] == 1_000_002
+    basis = repository.get_project_ideal_targets(project_id)["basis"]
+    assert (basis["source"], basis["version"], basis["amount"]) == ("quotation_accepted", 2, 1_000_002)
     assert deal["quotation"]["accepted_snapshot"]["deposit_percent"] == "50"
     assert deal["sales_order"]["lines"][0]["description"] == "Backdrop utama final"
     assert deal["sales_order"]["template_key"] == "HOLLAWALL"

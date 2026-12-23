@@ -67,16 +67,35 @@ describe('Project ideal comparison', () => {
     expect(localStorage.getItem('hollawall-demo-ideal-project-ideal-test')).toContain('99')
     expect(screen.getByText(/hanya sementara/i)).toBeVisible()
   })
-  it('calculates the sample B using project income and the investor share', () => {
+  it('falls back to cash income, clearly marked, when there is no quotation', () => {
     render(<ProjectIdealSimulation {...data} />)
     const table = within(screen.getByRole('table'))
     expect(table.getByRole('row', { name: /Total pengeluaran/ })).toHaveTextContent('Rp 111.312.500')
-    expect(table.getByRole('row', { name: /Sisa kas/ })).toHaveTextContent('Rp 59.937.500')
+    expect(table.getByRole('row', { name: /^Sisa/ })).toHaveTextContent('Rp 59.937.500')
     expect(table.getByRole('row', { name: /Bagian investor/ })).toHaveTextContent('Rp 8.562.500')
     expect(table.getByRole('row', { name: /Laba bersih simulasi/ })).toHaveTextContent('Rp 51.375.000')
     expect(table.getByRole('row', { name: /Margin laba simulasi/ })).toHaveTextContent('30%')
     expect(screen.getByText(/Selisih dengan pengeluaran asli/)).toHaveTextContent('Rp 17.187.500')
     expect(screen.getByText(/Angka awal hanya contoh/)).toBeVisible()
+    expect(screen.getByText('Belum ada Quotation, sementara pakai kas masuk')).toBeVisible()
+    expect(table.getByRole('row', { name: /Kas masuk/ })).toHaveTextContent('Rp 171.250.000')
+  })
+
+  it.each([
+    [{ source: 'sales_order', version: null, number: 'SO-001' }, 'Dari Sales Order SO-001', 'Nilai kontrak'],
+    [{ source: 'quotation_accepted', version: 2, number: null }, 'Dari Quotation v2, sudah deal', 'Nilai kontrak'],
+    [{ source: 'quotation_sent', version: 3, number: null }, 'Dari Quotation v3, belum deal', 'Nilai Quotation'],
+    [{ source: 'quotation_draft', version: 1, number: null }, 'Dari Quotation v1, masih draf', 'Nilai Quotation'],
+  ] as const)('starts from the deal value rather than the cash received (%o)', async (source, note, label) => {
+    const api = { getIdealTargets: vi.fn(async () => ({ project_id: data.projectId, targets: { A: {}, B: {}, C: {} }, lock_version: 0, basis: { ...source, amount: 100_000_000 } })) } as unknown as ProjectDocumentApi
+    render(<ProjectIdealSimulation {...data} income={30_000_000} storageMode="shared" api={api} />)
+    expect(await screen.findByText(note)).toBeVisible()
+    const table = within(screen.getByRole('table'))
+    expect(table.getByRole('row', { name: new RegExp(label === 'Nilai kontrak' ? '^Nilai kontrak' : '^Nilai Quotation') })).toHaveTextContent('Rp 100.000.000')
+    expect(table.getByRole('row', { name: /Total pengeluaran/ })).toHaveTextContent('Rp 65.000.000')
+    expect(table.getByRole('row', { name: /^Sisa/ })).toHaveTextContent('Rp 35.000.000')
+    expect(table.getByRole('row', { name: /Bagian investor/ })).toHaveTextContent('Rp 5.000.000')
+    expect(table.getByRole('row', { name: /Laba bersih simulasi/ })).toHaveTextContent('Rp 30.000.000')
   })
 
   it('provides three example levels while keeping a previously saved target', () => {
@@ -135,6 +154,6 @@ describe('Project ideal comparison', () => {
     expect(within(screen.getByRole('table')).getByRole('row', { name: /Total pengeluaran/ })).toHaveTextContent('—')
     view.unmount()
     render(<ProjectIdealSimulation {...data} projectId="no-income" income={0} />)
-    expect(screen.getByText(/Nominal muncul setelah ada uang masuk/)).toBeVisible()
+    expect(screen.getByText(/Nominal muncul setelah ada Quotation/)).toBeVisible()
   })
 })

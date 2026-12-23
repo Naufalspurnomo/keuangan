@@ -2831,6 +2831,38 @@ class ProjectDocumentRepository:
                 result[level][category] = rate
         return result
 
+    @classmethod
+    def _ideal_basis(cls, cursor: Any, project_id: str) -> dict[str, Any] | None:
+        """Agreed deal value the simulation starts from; never cash received.
+
+        An issued Sales Order wins, then the accepted quotation, then the latest
+        quotation still open (sent before draft). Rejected and superseded
+        quotations never count.
+        """
+
+        cursor.execute(
+            """SELECT immutable_snapshot, official_number FROM project_documents
+               WHERE project_id = %s AND document_type = 'sales_order' AND status = 'issued'
+               ORDER BY issued_at DESC, id LIMIT 1""",
+            (project_id,),
+        )
+        order = cursor.fetchone()
+        if order:
+            total = cls._issued_snapshot_total(order[0], label="Sales Order")
+            if total > 0:
+                return {"source": "sales_order", "amount": total, "version": None, "number": str(order[1] or "") or None}
+        cursor.execute(
+            """SELECT status, amount, version, official_number FROM project_quotation_handoffs
+               WHERE project_id = %s AND status IN ('accepted', 'sent', 'draft')
+               ORDER BY CASE status WHEN 'accepted' THEN 0 WHEN 'sent' THEN 1 ELSE 2 END, version DESC LIMIT 1""",
+            (project_id,),
+        )
+        quotation = cursor.fetchone()
+        if not quotation:
+            return None
+        return {"source": f"quotation_{quotation[0]}", "amount": int(quotation[1]),
+                "version": int(quotation[2]), "number": str(quotation[3] or "") or None}
+
     def get_project_ideal_targets(self, project_id: str) -> dict[str, Any]:
         try:
             with self._connect() as connection, connection.cursor() as cursor:
@@ -2843,7 +2875,8 @@ class ProjectDocumentRepository:
                 if not row:
                     raise ProjectDocumentNotFound("project not found")
                 targets = self._validated_ideal_targets(_safe_json_object(row[0])) if row[0] is not None else {"A": {}, "B": {}, "C": {}}
-                return {"project_id": str(project_id), "targets": targets, "lock_version": int(row[1] or 0)}
+                return {"project_id": str(project_id), "targets": targets, "lock_version": int(row[1] or 0),
+                        "basis": self._ideal_basis(cursor, project_id)}
         except (ProjectDocumentError, ValueError):
             raise
         except Exception as exc:
