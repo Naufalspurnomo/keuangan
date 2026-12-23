@@ -1176,7 +1176,7 @@
   .content .report-preview .report-export-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .content .report-preview .workspace-table-wrap { max-height: 560px; overflow: auto; border-radius: 0; border: 0; }
   .content .workspace-table.preview-table { min-width: 100%; }
-  .content .workspace-table.preview-table :is(th,td) { padding: 11px 10px; white-space: normal; overflow-wrap: anywhere; }
+  .content .workspace-table.preview-table :is(th,td) { padding: 11px 10px; white-space: normal; overflow-wrap: break-word; }
   .content .workspace-table.preview-table th { position: sticky; top: 0; z-index: 1; }
   .content .workspace-table.preview-table :is(th,td):is(:first-child,:last-child) { white-space: nowrap; }
   .content .report-preview .preview-metrics { background: var(--surface-muted); }

@@ -110,7 +110,7 @@ export function CanonicalDebtCreateForm({ projects, saving, initialProjectId = n
       setError(reason instanceof Error ? reason.message : 'Hutang belum dapat disimpan.')
     } finally { submitting.current = false; setPending(false) }
   }
-  return <Modal title="Tambah hutang antar-dompet" busy={busy} onClose={close}><form onSubmit={submit} noValidate>
+  return <Modal title="Tambah hutang antar-dompet" busy={busy} onClose={close}><form className="finance-form" onSubmit={submit} noValidate>
     {error && <p className="form-error" role="alert">{error}</p>}
     <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0 }}>
     <div className="form-grid">
@@ -120,10 +120,10 @@ export function CanonicalDebtCreateForm({ projects, saving, initialProjectId = n
       <RupiahAmountInput label="Jumlah" value={principal} onChange={setPrincipal} />
       <label>Tanggal pencairan<input type="date" value={occurredOn} onChange={(event) => setOccurredOn(event.target.value)} /></label>
       <label>Jatuh tempo<input type="date" value={dueOn} onChange={(event) => setDueOn(event.target.value)} /></label>
+      <label className="wide">Keterangan<textarea value={description} onChange={(event) => setDescription(event.target.value)} /></label>
     </div>
-    <label>Keterangan<textarea value={description} onChange={(event) => setDescription(event.target.value)} /></label>
     </fieldset>
-    <div className="modal-actions"><button type="button" className="secondary-button" disabled={busy} onClick={close}>Batal</button><button type="submit" className="primary-button" disabled={busy}>{busy ? 'Menyimpan…' : 'Simpan hutang'}</button></div>
+    <footer><button type="button" className="secondary-button" disabled={busy} onClick={close}>Batal</button><button type="submit" className="primary-button" disabled={busy}>{busy ? 'Menyimpan…' : 'Simpan hutang'}</button></footer>
   </form></Modal>
 }
 
@@ -156,13 +156,14 @@ export function CanonicalDebtRepaymentForm({ debt, saving, onSave, onClose }: {
       setError(reason instanceof Error ? reason.message : 'Pembayaran belum dapat disimpan.')
     } finally { submitting.current = false; setPending(false) }
   }
-  return <Modal title="Catat pembayaran hutang" busy={busy} onClose={close}><form onSubmit={submit} noValidate>
+  return <Modal title="Catat pembayaran hutang" busy={busy} onClose={close}><form className="finance-form" onSubmit={submit} noValidate>
     {error && <p className="form-error" role="alert">{error}</p>}
-    <p>Saldo terbuka: <strong>{new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(outstanding)}</strong></p>
+    <p className="form-balance">Saldo terbuka: <strong>{new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(outstanding)}</strong></p>
     <fieldset disabled={busy} style={{ border: 0, margin: 0, padding: 0 }}>
-    <div className="form-grid"><RupiahAmountInput label="Jumlah pembayaran" value={amount} onChange={setAmount} /><label>Tanggal pembayaran<input type="date" value={occurredOn} onChange={(event) => setOccurredOn(event.target.value)} /></label></div>
-    <label>Keterangan<textarea value={description} onChange={(event) => setDescription(event.target.value)} /></label>
+    <div className="form-grid"><RupiahAmountInput label="Jumlah pembayaran" value={amount} onChange={setAmount} /><label>Tanggal pembayaran<input type="date" value={occurredOn} onChange={(event) => setOccurredOn(event.target.value)} /></label>
+      <label className="wide">Keterangan<textarea value={description} onChange={(event) => setDescription(event.target.value)} /></label>
+    </div>
     </fieldset>
-    <div className="modal-actions"><button type="button" className="secondary-button" disabled={busy} onClick={close}>Batal</button><button type="submit" className="primary-button" disabled={busy}>{busy ? 'Menyimpan…' : 'Simpan pembayaran'}</button></div>
+    <footer><button type="button" className="secondary-button" disabled={busy} onClick={close}>Batal</button><button type="submit" className="primary-button" disabled={busy}>{busy ? 'Menyimpan…' : 'Simpan pembayaran'}</button></footer>
   </form></Modal>
 }

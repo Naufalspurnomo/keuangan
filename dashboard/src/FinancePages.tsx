@@ -172,7 +172,7 @@ export function TransactionRows({
   const map = new Map(projects.map((project) => [project.id, project]))
   const actions = !compact && Boolean(onEdit || onDelete || onCorrect || onReverse)
   return <div className="transaction-table-container">
-    {projectContext && <p className="transaction-scroll-hint">Geser tabel untuk melihat seluruh kolom <span aria-hidden="true">→</span></p>}
+    <p className="transaction-scroll-hint">Geser tabel untuk melihat seluruh kolom <span aria-hidden="true">→</span></p>
     <div className={`workspace-table-wrap transaction-records${projectContext ? ' is-project-context' : ''}${renderEvidence ? ' has-evidence' : ''}`} role="region" aria-label="Tabel transaksi" tabIndex={0}>
     <table className="workspace-table">
       <colgroup><col className="transaction-col-date" /><col className="transaction-col-description" />{!projectContext && <col className="transaction-col-activity" />}<col className="transaction-col-category" />{showWallet && <col className="transaction-col-wallet" />}<col className="transaction-col-direction" /><col className="transaction-col-amount" />{renderEvidence && <col className="transaction-col-evidence" />}{actions && <col className="transaction-col-actions" />}</colgroup>

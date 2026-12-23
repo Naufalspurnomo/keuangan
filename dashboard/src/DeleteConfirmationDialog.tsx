@@ -43,7 +43,7 @@ export default function DeleteConfirmationDialog({ confirmation, onClose }: { co
       <p id={descriptionId} className="delete-dialog-description">{confirmation.description}</p>
       {confirmation.details && confirmation.details.length > 0 && <dl className="delete-dialog-details">{confirmation.details.map((item) => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl>}
       {confirmation.consequence && <p className="delete-dialog-consequence">{confirmation.consequence}</p>}
-      {confirmation.confirmationWord && <label className="delete-dialog-confirmation">Ketik <strong>{confirmation.confirmationWord}</strong> untuk melanjutkan<input value={value} onChange={(event) => setValue(event.target.value)} autoComplete="off" spellCheck={false} disabled={busy} /></label>}
+      {confirmation.confirmationWord && <label className="delete-dialog-confirmation"><span>Ketik <strong>{confirmation.confirmationWord}</strong> untuk melanjutkan</span><input value={value} onChange={(event) => setValue(event.target.value)} autoComplete="off" spellCheck={false} disabled={busy} /></label>}
       {error && <p className="delete-dialog-error" role="alert">{error}</p>}
       <div className="delete-dialog-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={busy} autoFocus>Batal</button><button type="button" className="danger-button" onClick={() => void confirm()} disabled={!canConfirm || busy}>{busy ? confirmation.busyLabel ?? 'Menghapus…' : confirmation.confirmLabel}</button></div>
     </section>

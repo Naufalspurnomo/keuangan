@@ -198,8 +198,8 @@ html[data-theme='light'] .project-detail-tabs > button[aria-selected='true'], ht
 /* One column model keeps headings and transaction values aligned. */
 .transaction-table-container { min-width: 0; container-type: inline-size; }
 .transaction-scroll-hint { display: none; margin: 0 0 10px; color: var(--text-secondary); font-size: 13px; }
-@media (min-width: 701px) { @container (max-width: 851px) { .transaction-scroll-hint { display: block; } } }
-.transaction-records .workspace-table { width: 100%; min-width: 980px; table-layout: fixed; }
+@media (min-width: 701px) { @container (max-width: 1099px) { .transaction-scroll-hint { display: block; } } }
+.transaction-records .workspace-table { width: 100%; min-width: 1100px; table-layout: fixed; }
 .transaction-records:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 /* Transaction context and direction: a compact task header and a clear choice. */
@@ -228,7 +228,7 @@ html[data-theme='light'] .project-detail-tabs > button[aria-selected='true'], ht
 }
 .transaction-records.is-project-context .workspace-table { min-width: 850px; }
 .transaction-col-date { width: 108px; }
-.transaction-col-activity { width: 170px; }
+.transaction-col-activity { width: 150px; }
 .transaction-col-category { width: 126px; }
 .transaction-col-wallet { width: 116px; }
 .transaction-col-direction { width: 142px; }
@@ -479,7 +479,7 @@ html[data-theme='dark'] .presensi-status.active { color: #a1e0c1; background: #2
 .finance-modal .finance-form > footer {
   position: sticky;
   z-index: 2;
-  bottom: -20px;
+  bottom: 0;
   margin-inline: -20px;
   margin-bottom: -20px;
   padding: 12px 20px 20px;
@@ -600,7 +600,6 @@ html[data-theme='dark'] .presensi-status.active { color: #a1e0c1; background: #2
   .finance-modal > header, .modal-card > header { padding: 18px 20px; }
   .finance-form, .modal-card > form { padding: 16px 20px 20px; }
   .project-record-form .document-field-grid, .finance-modal .form-grid { gap: 12px; }
-  .project-record-form .modal-actions, .finance-modal .finance-form > footer { bottom: -20px; }
   .project-overview-panel .project-profitability-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .project-overview-panel .project-profitability-metrics article { padding: 10px 8px 10px 0; border-left: 0; border-bottom: 1px solid var(--border-subtle); }
   .project-overview-panel .project-profitability-metrics article:nth-child(even) { padding-left: 12px; border-left: 1px solid var(--border-subtle); }

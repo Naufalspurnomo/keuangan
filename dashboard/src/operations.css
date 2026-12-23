@@ -170,7 +170,7 @@
   .app-shell .content .project-presensi-panel .presensi-filters > label { margin: 0; min-width: 0; width: auto; display: grid; gap: 5px; font-size: 12px; color: var(--text-secondary); }
   .app-shell .content .project-presensi-panel .presensi-filters label.command-search { display: flex; position: relative; flex: 1 1 240px; align-items: center; }
   .project-presensi-panel .presensi-filters .command-search svg { position: absolute; left: 12px; }
-  .project-presensi-panel .presensi-filters .command-search input { padding-left: 38px; width: 100%; }
+  .project-presensi-panel .presensi-filters .command-search input { padding-left: 0; width: 100%; }
   .content .project-presensi-panel .presensi-filters select { min-height: 44px; width: 100%; }
   .attendance-book { min-width: 0; font-size: 13px; }
   .book-switch { display: flex; gap: 0 21px; border-bottom: var(--rule); flex-wrap: wrap; }
@@ -278,7 +278,7 @@
   .content .project-presensi-panel .presensi-panel-actions { flex-direction: row; }
   .content .project-presensi-panel .presensi-panel-actions > span { font-size: 12px; text-align: left; }
   .content .project-presensi-panel .presensi-panel-actions button { font-size: 12px; padding-inline: 10px; }
-  .content .project-presensi-panel .presensi-filters .command-search input { padding-left: 40px; }
+  .content .project-presensi-panel .presensi-filters .command-search input { padding-left: 0; }
   .app-shell .content .project-presensi-panel .presensi-filters label.presensi-select-filter { grid-template-columns: minmax(0,1fr); }
   .cash-analysis .desk-entries strong,.cash-figures strong,.workbench-operations strong { overflow-wrap: anywhere; max-width: 100%; }
   @container log (max-width: 700px) {
@@ -321,4 +321,35 @@
   }
   .content .cashflow-workspace .ops-metric-strip:has(article:nth-child(4)) article + article { border-top: var(--rule); }
   .content .cashflow-workspace .ops-metric-strip article strong { margin: 0 0 0 auto; font-size: 14px; }
+}
+
+/* Form: isi kolom sejajar, tombol tindakan tidak menempel tepi layar. */
+.modal-card .finance-form .form-grid > .wide { grid-column: 1 / -1; }
+.modal-card .form-balance { margin: 0 0 16px; color: var(--text-secondary); font-size: 14px; }
+.modal-card .finance-form > footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+.project-record-form :is(input, select):not([type='checkbox'], [type='radio']) { padding-inline: 12px; }
+.primary-button.danger:not(:disabled) { border-color: var(--negative); background: var(--negative); color: #fff; }
+.primary-button.danger:hover:not(:disabled) { background: var(--negative-strong); }
+html[data-theme='dark'] .primary-button.danger:not(:disabled) { background: #b4433e; border-color: #b4433e; }
+
+/* Kartu transaksi di HP: satu nominal yang berlaku, tanpa kolom kosong. */
+@media (max-width: 700px) {
+  .content .transaction-records .workspace-table tbody tr,
+  .content .transaction-records.is-project-context .workspace-table tbody tr {
+    grid-template-areas: 'description amount' 'date category' 'activity wallet' 'evidence actions';
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px 16px;
+    padding: 16px;
+  }
+  .content .transaction-records .workspace-table tbody td { padding: 0; }
+  .content .transaction-records td:is([data-label='Pemasukan'], [data-label='Pengeluaran']) { grid-area: amount; min-width: 0; text-align: right; }
+  .content .transaction-records td:has(> .transaction-amount-empty) { display: none; }
+  .content .transaction-records td[data-label='Bukti'] { grid-area: evidence; align-self: center; }
+  .content .transaction-records td[data-label='Aksi'] { align-self: end; }
+  .content .transaction-records td:is([data-label='Kategori'], [data-label='Dompet']) { text-align: right; }
+}
+
+@media (max-width: 700px) {
+  .content .overview-command .quick-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; }
+  .content .overview-command .quick-actions button { width: 100%; min-width: 0; padding-inline: 10px; }
 }
