@@ -686,6 +686,35 @@ describe('production live source mode', () => {
     expect(request).toHaveBeenCalledWith('/admin/api/snapshot.php', expect.objectContaining({ credentials: 'same-origin' }))
   })
 
+  it('keeps Agent mounted and avoids a second state fetch after route return', async () => {
+    let agentStateReads = 0
+    const agentState = {
+      providers: [], ready: false, conversations: [], memories: [], active_run: null, writes_enabled: false,
+    }
+    const request = vi.fn(async (input?: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/admin/api/write-session.php') return writeSessionResponse(false, false)
+      if (url.startsWith('/admin/api/projects.php?action=list')) return productionProjectsResponse()
+      if (url === '/admin/api/agent.php?action=state') {
+        agentStateReads += 1
+        return new Response(JSON.stringify({ data: agentState }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return liveResponse()
+    })
+    vi.stubGlobal('fetch', request)
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Dashboard' })
+
+    fireEvent.click(navigation().getByRole('button', { name: 'Agent' }))
+    await screen.findByRole('heading', { name: 'Hubungkan model AI dulu' })
+    expect(agentStateReads).toBe(1)
+
+    fireEvent.click(navigation().getByRole('button', { name: 'Presensi' }))
+    fireEvent.click(navigation().getByRole('button', { name: 'Agent' }))
+    expect(screen.getByRole('heading', { name: 'Hubungkan model AI dulu' })).toBeTruthy()
+    expect(agentStateReads).toBe(1)
+  })
+
   it('is read-only, never seeds the demo workspace, and keeps theme behavior', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => liveResponse()))
 

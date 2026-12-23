@@ -106,6 +106,17 @@ describe('Hollawall finance workspace', () => {
     expect(within(menu).queryByRole('button', { name: /Perlu Ditinjau/ })).toBeNull()
   })
 
+  it('preserves fetched-route state after navigating away and back', () => {
+    renderApp()
+
+    nav('Presensi')
+    fireEvent.change(screen.getByLabelText('Cari pegawai atau tujuan'), { target: { value: 'Anton' } })
+    nav('Laporan')
+    nav('Presensi')
+
+    expect(screen.getByLabelText('Cari pegawai atau tujuan')).toHaveValue('Anton')
+  })
+
   it('keeps breadcrumbs and white page titles while removing yellow title labels', () => {
     renderApp()
 

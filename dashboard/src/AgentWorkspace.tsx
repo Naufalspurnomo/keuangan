@@ -189,16 +189,16 @@ function Composer({ draft, setDraft, working, disabled, placeholder, send, stop 
   </form>
 }
 
-export default function AgentWorkspace({ workspace, csrfToken, live, onDataChanged, api: suppliedApi }: { workspace: FinanceWorkspace; csrfToken: string; live: boolean; onDataChanged?: () => void; api?: AgentApi }) {
+export default function AgentWorkspace({ workspace, csrfToken, live, active = true, onDataChanged, api: suppliedApi }: { workspace: FinanceWorkspace; csrfToken: string; live: boolean; active?: boolean; onDataChanged?: () => void; api?: AgentApi }) {
   if (!live && !suppliedApi) return <section className="application-state"><div><h1>Agent</h1><p>Agent bekerja dengan data asli kantor, jadi hanya bisa dipakai di dashboard yang sudah login.</p></div></section>
-  return <LiveAgent workspace={workspace} csrfToken={csrfToken} onDataChanged={onDataChanged} suppliedApi={suppliedApi} />
+  return <LiveAgent workspace={workspace} csrfToken={csrfToken} active={active} onDataChanged={onDataChanged} suppliedApi={suppliedApi} />
 }
 
-function LiveAgent({ workspace, csrfToken, onDataChanged, suppliedApi }: { workspace: FinanceWorkspace; csrfToken: string; onDataChanged?: () => void; suppliedApi?: AgentApi }) {
+function LiveAgent({ workspace, csrfToken, active, onDataChanged, suppliedApi }: { workspace: FinanceWorkspace; csrfToken: string; active: boolean; onDataChanged?: () => void; suppliedApi?: AgentApi }) {
   const token = useRef(csrfToken)
   token.current = csrfToken
   const api = useMemo(() => suppliedApi ?? createAgentApi(() => token.current), [suppliedApi])
-  const session = useAgentSession(api, onDataChanged)
+  const session = useAgentSession(api, onDataChanged, active)
   const { state, runs, conversationId, sending, error } = session
   const [view, setView] = useState<'chat' | 'settings' | 'history'>('chat')
   const [draft, setDraft] = useState('')

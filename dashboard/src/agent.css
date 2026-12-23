@@ -1,5 +1,5 @@
 /* Agent: one reading column, a fixed composer, and quiet surfaces. The confirm card is the only raised element. */
-.content:has(> .workspace-route[data-page='agent']) { padding-bottom: 0; }
+.content:has(> .workspace-route[data-page='agent']:not([hidden])) { padding-bottom: 0; }
 .agent-workspace { --agent-column: 780px; --agent-height: calc(100dvh - var(--topbar-height, 64px) - 24px); display: flex; flex-direction: column; min-height: var(--agent-height); color: var(--text); }
 .agent-workspace:has(> .agent-body) { height: var(--agent-height); min-height: 420px; }
 .agent-workspace p { margin: 0; }

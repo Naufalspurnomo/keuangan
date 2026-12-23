@@ -18,7 +18,7 @@ function remembered() {
   try { return sessionStorage.getItem(CONVERSATION_KEY) } catch { return null }
 }
 
-export function useAgentSession(api: AgentApi, onDataChanged?: () => void) {
+export function useAgentSession(api: AgentApi, onDataChanged?: () => void, active = true) {
   const [state, setState] = useState<AgentState | null>(null)
   const [loadError, setLoadError] = useState('')
   const [conversationId, setConversationId] = useState<string | null>(null)
@@ -85,7 +85,7 @@ export function useAgentSession(api: AgentApi, onDataChanged?: () => void) {
   const last = runs.at(-1)
   const workingId = isWorking(last) ? last!.id : null
   useEffect(() => {
-    if (!workingId) return
+    if (!active || !workingId) return
     let cancelled = false
     let failures = 0
     let timer: number | undefined
@@ -107,7 +107,7 @@ export function useAgentSession(api: AgentApi, onDataChanged?: () => void) {
     }
     timer = window.setTimeout(() => void tick(), 350)
     return () => { cancelled = true; window.clearTimeout(timer); setReconnecting(false) }
-  }, [api, workingId, put, refresh])
+  }, [active, api, workingId, put, refresh])
 
   /** Resolves false when nothing was sent, so the composer can keep the text. */
   const send = useCallback(async (prompt: string) => {

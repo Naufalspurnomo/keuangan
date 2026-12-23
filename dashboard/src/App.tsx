@@ -100,6 +100,9 @@ type Modal =
   | null
 const MOBILE_NAVIGATION_QUERY = '(max-width: 900px)'
 const PAGES: Page[] = ['overview', 'cashflow', 'wallets', 'projects', 'presensi', 'office', 'debts', 'reports', 'agent', 'inbox-reviews']
+type StandardPage = Exclude<Page, 'projects'>
+type PreservedPage = Extract<Page, 'presensi' | 'agent' | 'inbox-reviews'>
+const PRESERVED_PAGES: PreservedPage[] = ['presensi', 'agent', 'inbox-reviews']
 
 function routeHash(page: Page, projectId?: string, detail?: Partial<ProjectDocumentRoute>) {
   if (page === 'projects' && projectId) return projectDocumentRoute({ projectId, tab: detail?.tab ?? 'transactions', document: detail?.document, type: detail?.type })
@@ -250,6 +253,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
   const initialRoute = useRef(currentRoute()).current
   const [route, setRoute] = useState<AppRoute>(initialRoute)
   const { page: active, projectId: projectFilter } = route
+  const [visitedPages, setVisitedPages] = useState<ReadonlySet<Page>>(() => new Set([initialRoute.page]))
   const [menuOpen, setMenuOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try { return localStorage.getItem('hollawall-sidebar-collapsed') === 'true' } catch { return false }
@@ -370,6 +374,14 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('hollawall-theme', theme) }, [theme])
   useEffect(() => { try { localStorage.setItem('hollawall-sidebar-collapsed', String(sidebarCollapsed)) } catch { /* Preference remains available for this session. */ } }, [sidebarCollapsed])
   useEffect(() => { document.title = `${meta.title} — Hollawall` }, [meta.title])
+  useEffect(() => {
+    setVisitedPages((current) => {
+      if (current.has(active)) return current
+      const next = new Set(current)
+      next.add(active)
+      return next
+    })
+  }, [active])
   useEffect(() => { setRouteMotionAlt((current) => !current) }, [routeMotionKey])
   useEffect(() => {
     const scrollRestoration = window.history.scrollRestoration
@@ -800,14 +812,32 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
       /></section>
     : null
 
-  const content = active === 'projects' && projectDataLoading && !projectApiAvailable
+  const standardPageContent = (page: StandardPage) => {
+    switch (page) {
+      case 'overview':
+        return <OverviewWorkspace onProject={openProjectDetail} workspace={finance.workspace} readOnly={readOnly} onOpenProjects={() => navigate('projects')} onAddProject={!readOnly ? () => setModal({ kind: 'project' }) : projectCapabilities.projectWrites ? () => setProjectModal('create') : undefined} onOpenOffice={() => navigate('office')} onOpenReviews={inboxReviewApi ? () => navigate('inbox-reviews') : undefined} />
+      case 'cashflow':
+        return <CashflowWorkspacePage workspace={finance.workspace} onOpenProject={openProjectByName} />
+      case 'wallets':
+        return <WalletWorkspacePage workspace={finance.workspace} onOpenProject={openProjectByName} />
+      case 'presensi':
+        return <PresensiWorkspace localProjects={readOnly ? undefined : finance.workspace.projects} csrfToken={liveWriteSession?.csrfToken ?? ''} />
+      case 'office':
+        return <OfficeWorkspace workspace={finance.workspace} onAdd={() => setModal({ kind: 'transaction', scope: 'office' })} onEdit={(value) => setModal({ kind: 'transaction', value })} onDelete={confirmDeleteTransaction} onCorrect={canMutateTransactions ? (row) => openTransactionMutation(row, 'correction') : undefined} onReverse={canMutateTransactions ? (row) => openTransactionMutation(row, 'reversal') : undefined} lifecycleBusyId={transactionLifecycleBusyId} readOnly={readOnly} canCreateTransactions={canCreateTransactions} />
+      case 'debts':
+        return <DebtWorkspace workspace={finance.workspace} onAdd={() => setModal({ kind: 'debt' })} onEdit={readOnly ? undefined : (value) => setModal({ kind: 'debt', value })} onDelete={readOnly ? undefined : confirmDeleteDebt} onRepay={readOnly && liveWriteSession?.debtWritesEnabled && onRepayLiveDebt ? (value) => setModal({ kind: 'debt', value }) : undefined} onCorrect={readOnly && liveWriteSession?.debtWritesEnabled && onMutateLiveDebt ? (debt) => openDebtMutation(debt, 'correction') : undefined} onReverse={readOnly && liveWriteSession?.debtWritesEnabled && onMutateLiveDebt ? (debt) => openDebtMutation(debt, 'reversal') : undefined} canCreate={!readOnly || Boolean(liveWriteSession?.debtWritesEnabled && onCreateLiveDebt)} />
+      case 'agent':
+        return <AgentWorkspace workspace={finance.workspace} csrfToken={liveWriteSession?.csrfToken ?? ''} live={readOnly && !forceReadOnly} active={active === 'agent'} onDataChanged={refreshAfterAgent} />
+      case 'inbox-reviews':
+        return inboxReviewApi ? <InboxReviewWorkspace api={inboxReviewApi} csrfToken={liveWriteSession?.csrfToken ?? ''} readOnly={forceReadOnly} /> : null
+      case 'reports':
+        return <ReportsWorkspace workspace={finance.workspace} />
+    }
+  }
+
+  const projectContent = projectDataLoading && !projectApiAvailable
     ? <section className="application-state" role="status"><span className="application-state-mark" aria-hidden="true" /><div><p className="eyebrow">PROJECT</p><h2>Memuat data Project</h2><p>Sebentar, daftar terbaru sedang diambil.</p></div></section>
-    : active === 'overview'
-    ? <OverviewWorkspace onProject={openProjectDetail} workspace={finance.workspace} readOnly={readOnly} onOpenProjects={() => navigate('projects')} onAddProject={!readOnly ? () => setModal({ kind: 'project' }) : projectCapabilities.projectWrites ? () => setProjectModal('create') : undefined} onOpenOffice={() => navigate('office')} onOpenReviews={inboxReviewApi ? () => navigate('inbox-reviews') : undefined} />
-    : active === 'cashflow' ? <CashflowWorkspacePage workspace={finance.workspace} onOpenProject={openProjectByName} />
-      : active === 'wallets' ? <WalletWorkspacePage workspace={finance.workspace} onOpenProject={openProjectByName} />
-        : active === 'presensi' ? <PresensiWorkspace localProjects={readOnly ? undefined : finance.workspace.projects} csrfToken={liveWriteSession?.csrfToken ?? ''} />
-        : active === 'projects' && productionProject && projectApi ? <ProjectDetailWorkspace
+    : productionProject && projectApi ? <ProjectDetailWorkspace
             project={productionProject}
             localReferralName={productionProject.referral_name}
             hideClientCompany
@@ -833,7 +863,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
             onDelete={deleteProductionProject}
             busy={projectBusy}
           />
-          : active === 'projects' && projectApiAvailable ? <ProjectCommandCenter
+          : projectApiAvailable ? <ProjectCommandCenter
               workspace={{ ...finance.workspace, projects: productionProjects.map(productionFinanceProject) }}
               onAdd={() => setProjectModal('create')}
               onEdit={(project) => {
@@ -851,8 +881,8 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
               busy={projectBusy}
               headerAction={readOnly ? <div className="project-registry-refresh"><RefreshButton label="Muat ulang Project" loading={projectDataLoading} onClick={() => void loadProductionProjects()} />{projectApiError && projectApiAvailable && <span role="alert">Daftar belum diperbarui: {projectApiError} Yang tampil masih data sebelumnya.</span>}</div> : undefined}
             />
-            : active === 'projects' && readOnly ? <section className="application-state application-state-error" role="alert"><div><p className="eyebrow">PROJECT</p><h2>Project belum bisa dibuka</h2><p>{projectApiError || 'Server belum siap. Coba lagi sebentar.'}</p><button className="primary-button" onClick={() => void loadProductionProjects()}>Coba lagi</button></div></section>
-              : active === 'projects' && selectedProject && selectedLocalProjectRecord ? <ProjectDetailWorkspace
+            : readOnly ? <section className="application-state application-state-error" role="alert"><div><p className="eyebrow">PROJECT</p><h2>Project belum bisa dibuka</h2><p>{projectApiError || 'Server belum siap. Coba lagi sebentar.'}</p><button className="primary-button" onClick={() => void loadProductionProjects()}>Coba lagi</button></div></section>
+              : selectedProject && selectedLocalProjectRecord ? <ProjectDetailWorkspace
                   project={selectedLocalProjectRecord}
                   localReferralName={selectedProject.referral_name}
                   hideClientCompany
@@ -898,12 +928,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
                   onStatusChange={changeLocalProjectStatus}
                   onDelete={() => confirmDeleteLocalProject(selectedProject, true)}
                 />
-                : active === 'projects' ? <ProjectCommandCenter workspace={finance.workspace} onAdd={() => setModal({ kind: 'project' })} onEdit={(value) => setModal({ kind: 'project', value })} onComplete={(value) => setModal({ kind: 'complete-project', value })} onQuickComplete={completeProjectNow} onDelete={(value) => confirmDeleteLocalProject(value)} onOpen={openProject} readOnly={false} canAdd={false} iconActions />
-            : active === 'office' ? <OfficeWorkspace workspace={finance.workspace} onAdd={() => setModal({ kind: 'transaction', scope: 'office' })} onEdit={(value) => setModal({ kind: 'transaction', value })} onDelete={confirmDeleteTransaction} onCorrect={canMutateTransactions ? (row) => openTransactionMutation(row, 'correction') : undefined} onReverse={canMutateTransactions ? (row) => openTransactionMutation(row, 'reversal') : undefined} lifecycleBusyId={transactionLifecycleBusyId} readOnly={readOnly} canCreateTransactions={canCreateTransactions} />
-              : active === 'debts' ? <DebtWorkspace workspace={finance.workspace} onAdd={() => setModal({ kind: 'debt' })} onEdit={readOnly ? undefined : (value) => setModal({ kind: 'debt', value })} onDelete={readOnly ? undefined : confirmDeleteDebt} onRepay={readOnly && liveWriteSession?.debtWritesEnabled && onRepayLiveDebt ? (value) => setModal({ kind: 'debt', value }) : undefined} onCorrect={readOnly && liveWriteSession?.debtWritesEnabled && onMutateLiveDebt ? (debt) => openDebtMutation(debt, 'correction') : undefined} onReverse={readOnly && liveWriteSession?.debtWritesEnabled && onMutateLiveDebt ? (debt) => openDebtMutation(debt, 'reversal') : undefined} canCreate={!readOnly || Boolean(liveWriteSession?.debtWritesEnabled && onCreateLiveDebt)} />
-                : active === 'agent' ? <AgentWorkspace workspace={finance.workspace} csrfToken={liveWriteSession?.csrfToken ?? ''} live={readOnly && !forceReadOnly} onDataChanged={refreshAfterAgent} />
-                : active === 'inbox-reviews' && inboxReviewApi ? <InboxReviewWorkspace api={inboxReviewApi} csrfToken={liveWriteSession?.csrfToken ?? ''} readOnly={forceReadOnly} />
-                  : <ReportsWorkspace workspace={finance.workspace} />
+                : <ProjectCommandCenter workspace={finance.workspace} onAdd={() => setModal({ kind: 'project' })} onEdit={(value) => setModal({ kind: 'project', value })} onComplete={(value) => setModal({ kind: 'complete-project', value })} onQuickComplete={completeProjectNow} onDelete={(value) => confirmDeleteLocalProject(value)} onOpen={openProject} readOnly={false} canAdd={false} iconActions />
 
   return (
     <div className={`app-shell finance-workspace-shell${readOnly ? ' is-readonly' : ''}${sidebarCollapsed && !mobile ? ' sidebar-is-collapsed' : ''}`}>
@@ -925,9 +950,21 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
           {readOnly && liveSnapshotError && <section className="document-state-alert live-data-warning" role="alert"><strong>Angka keuangan belum cocok.</strong> Pembaruan gagal: {liveSnapshotError.message}. Angka yang tampil adalah pembacaan terakhir, bukan data terbaru.</section>}
           {readOnly && !canCreateTransactions && !['inbox-reviews', 'presensi', 'agent'].includes(active) && <p className="form-error">{liveWriteStatus ?? 'Transaksi belum bisa dicatat saat ini.'}</p>}
           {!['overview', 'projects', 'reports', 'agent', 'inbox-reviews'].includes(active) && <header className="page-heading"><div><h1>{meta.title}</h1><p>{meta.copy}</p></div></header>}
-          <div className={`workspace-route${routeMotionAlt ? ' is-motion-alt' : ''}`} data-page={route.page}>
-            {content}
-          </div>
+          {active === 'projects' && <div className={`workspace-route${routeMotionAlt ? ' is-motion-alt' : ''}`} data-page="projects">
+            {projectContent}
+          </div>}
+          {active !== 'projects' && !PRESERVED_PAGES.includes(active as PreservedPage) && <div className={`workspace-route${routeMotionAlt ? ' is-motion-alt' : ''}`} data-page={active}>
+            {standardPageContent(active as StandardPage)}
+          </div>}
+          {PRESERVED_PAGES.map((page) => (visitedPages.has(page) || active === page) && <div
+            key={page}
+            className={`workspace-route${active === page && routeMotionAlt ? ' is-motion-alt' : ''}`}
+            data-page={page}
+            hidden={active !== page}
+            aria-hidden={active !== page || undefined}
+          >
+            {standardPageContent(page)}
+          </div>)}
         </div>
       </main>
       {!readOnly && modal?.kind === 'project' && <ProjectRecordForm localDemo project={modal.value ? localProjectRecord(modal.value) : undefined} clients={localProjectRecords} onSave={saveLocalProject} onClose={() => setModal(null)} />}
