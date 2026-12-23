@@ -24,6 +24,7 @@ class CommercialResponsiveTests(unittest.TestCase):
     def test_commercial_editors_across_breakpoints(self):
         EVIDENCE.mkdir(parents=True, exist_ok=True)
         measurements = []
+        project = harness.PROJECT_IDS['Surabaya Office']
         for width, height in ((320, 720), (390, 844), (844, 390), (768, 1024), (1024, 768), (1440, 1000)):
             with self.subTest(width=width, height=height):
                 context, page, errors = self.new_page(width, height)
@@ -36,39 +37,37 @@ class CommercialResponsiveTests(unittest.TestCase):
                     action = parse_qs(urlparse(route.request.url).query).get('action',[''])[0]
                     data = {'items':[]}
                     if action == 'payment_summary':
-                        data = {'project_id':harness.PROJECT_IDS['Surabaya Office'],'payment_status':'NOT_CONTRACTED','contract_amount':0,'invoiced_amount':0,'received_amount':0,'outstanding_amount':0,'invoices':[]}
+                        data = {'project_id':project,'payment_status':'PAID','contract_total':2500000000,'invoiced_total':0,'unbilled_total':2500000000,'paid_total':0,'contract_outstanding':2500000000,'overpaid_total':0,'unapplied_total':0,'invoices':[]}
                     route.fulfill(json={'api_version':'dashboard.v1','data':data,'meta':{'capabilities':{'project_document_writes_enabled':True}}})
                 context.route('**/admin/api/documents.php**', documents)
-                page.goto(self.base_url + '/admin/#projects?project=' + harness.PROJECT_IDS['Surabaya Office'] + '&tab=documents&document=new&type=invoice')
-                page.wait_for_load_state('networkidle')
-                page.get_by_role('button',name='Buat invoice',exact=True).click()
-                expect(page.get_by_role('heading',name='Buat invoice',exact=True)).to_be_visible()
-                page.get_by_label('Deskripsi item 1',exact=True).fill('Panel akustik penerimaan visual')
-                page.get_by_label('Luas tagihan item 1 (m²)',exact=True).fill('25')
-                page.get_by_label('PPM item 1', exact=True).fill('100000')
-                if width <= 1120:
-                    page.get_by_role('tab', name='Pratinjau').click()
-                preview = page.get_by_role('article', name='Pratinjau A4 Invoice Texturin Surabaya')
-                expect(preview).to_be_visible()
-                bounds = preview.evaluate('''el => {
-                    const page=el.getBoundingClientRect(), meta=el.querySelector('.live-meta-right').getBoundingClientRect(), left=el.querySelector('.live-meta-left').getBoundingClientRect();
-                    const lines=el.querySelector('.live-lines').getBoundingClientRect(), totals=el.querySelector('.live-totals').getBoundingClientRect();
-                    return {metaBottom: (meta.bottom-page.top)/page.height, leftBottom: (left.bottom-page.top)/page.height, linesBottom: lines.bottom, totalsTop: totals.top};
-                }''')
-                self.assertLess(bounds['metaBottom'], .235)
-                self.assertLess(bounds['leftBottom'], .235)
-                self.assertLessEqual(bounds['linesBottom'], bounds['totalsTop'] + 1)
-                page.screenshot(path=str(EVIDENCE / f'invoice-{width}x{height}.png'),full_page=True)
-                geometry = page.evaluate('''() => ({width:innerWidth, height:innerHeight, scroll:document.documentElement.scrollWidth, offenders:[...document.querySelectorAll('.document-workspace input,.document-workspace textarea,.document-workspace button')].filter(e=>{const r=e.getBoundingClientRect();return r.width && (r.right>innerWidth+1||r.left< -1)}).map(e=>({tag:e.tagName,label:e.getAttribute('aria-label'),right:e.getBoundingClientRect().right}))})''')
-                measurements.append(geometry)
-                self.assertEqual(geometry['offenders'], [], str(geometry))
-                self.assertLessEqual(geometry['scroll'],width+1,str(geometry))
-                page.get_by_role('button',name='Tutup',exact=True).click() if page.get_by_role('button',name='Tutup',exact=True).count() else page.goto(self.base_url + '/admin/#projects?project=' + harness.PROJECT_IDS['Surabaya Office'] + '&tab=documents')
-                page.get_by_role('button',name='Buat quotation',exact=True).click()
-                page.screenshot(path=str(EVIDENCE / f'quotation-{width}x{height}.png'),full_page=True)
-                self.assertLessEqual(page.evaluate('document.documentElement.scrollWidth'), width+1)
-                quotation_offenders = page.evaluate('''() => [...document.querySelectorAll('.quotation-editor input,.quotation-editor textarea,.quotation-editor select,.quotation-editor button')].filter(e=>{const r=e.getBoundingClientRect();return r.width && (r.right>innerWidth+1||r.left< -1)}).map(e=>({tag:e.tagName,label:e.getAttribute('aria-label'),right:e.getBoundingClientRect().right}))''')
-                self.assertEqual(quotation_offenders, [], str(quotation_offenders))
+                offenders = '''() => [...document.querySelectorAll('.qi input:not([type=file]),.qi textarea,.qi select,.qi button,.qi output,.qi strong,.qi dd')].filter(e=>{const r=e.getBoundingClientRect();return r.width && (r.right>innerWidth+1||r.left< -1)}).map(e=>({tag:e.tagName,label:e.getAttribute('aria-label'),right:e.getBoundingClientRect().right}))'''
+                for kind in ('invoice', 'quotation'):
+                    if kind == 'invoice':
+                        page.goto(self.base_url + f'/admin/#projects?project={project}&tab=documents')
+                        page.get_by_role('button',name='Buat invoice',exact=True).click()
+                        expect(page.get_by_role('heading',name='Invoice baru',exact=True)).to_be_visible()
+                        page.get_by_label('Nominal item 1',exact=True).fill('2500000000')
+                    else:
+                        page.goto(self.base_url + f'/admin/#projects?project={project}&tab=documents')
+                        page.get_by_role('button',name='Buat quotation',exact=True).click()
+                        page.get_by_label('Jumlah item 1',exact=True).fill('1250.75')
+                        page.get_by_label('Harga item 1',exact=True).fill('1850000')
+                    page.get_by_label('Deskripsi item 1',exact=True).fill('Panel akustik penerimaan visual')
+                    self.assertEqual(page.evaluate(offenders), [], f'{kind} {width}')
+                    page.screenshot(path=str(EVIDENCE / f'{kind}-{width}x{height}.png'),full_page=True)
+                    if width <= 1180:
+                        page.get_by_role('tab', name='Pratinjau', exact=True).click()
+                    sheet = page.get_by_role('article', name='Pratinjau ' + ('Invoice' if kind == 'invoice' else 'Quotation'))
+                    expect(sheet).to_be_visible()
+                    bounds = sheet.evaluate('''el => {
+                        const box = (name) => el.querySelector(name).getBoundingClientRect();
+                        return {head: box('.paper-head').bottom, parties: box('.paper-parties').top, lines: box('table').bottom, totals: box('.paper-totals').top, inside: el.scrollWidth <= el.clientWidth + 1};
+                    }''')
+                    self.assertLessEqual(bounds['head'], bounds['parties'])
+                    self.assertLessEqual(bounds['lines'], bounds['totals'] + 1)
+                    self.assertTrue(bounds['inside'])
+                    measurements.append({'kind': kind, 'width': width, 'scroll': page.evaluate('document.documentElement.scrollWidth')})
+                    self.assertLessEqual(measurements[-1]['scroll'], width + 1, kind)
                 self.assertEqual(errors, [], str(errors))
                 context.close()
         (EVIDENCE / 'geometry.json').write_text(json.dumps(measurements,indent=2))

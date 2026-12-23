@@ -4111,7 +4111,7 @@ def test_canva_quotation_cannot_bypass_structured_atomic_deal(repository):
             quotation["id"], expected_document_version=sales_order["lock_version"],
             idempotency_key="quotation-apply-early-0001", actor=ACTOR,
         )
-    with pytest.raises(ProjectDocumentConflict, match="structured lines and project image"):
+    with pytest.raises(ProjectDocumentConflict, match="requires structured lines"):
         repository.deal_project_quotation(
             quotation["id"], dp_percent=30, remaining_installments=1,
             expected_version=sent["lock_version"], expected_document_id=sales_order["id"],
@@ -4354,7 +4354,7 @@ def test_structured_quotation_rejects_brand_override_and_incomplete_deal(reposit
         legacy["id"], status="sent", note="", expected_version=legacy["lock_version"],
         idempotency_key="structured-quotation-legacy-sent-0001", actor=ACTOR,
     )
-    with pytest.raises(ProjectDocumentConflict, match="structured lines and project image"):
+    with pytest.raises(ProjectDocumentConflict, match="requires structured lines"):
         repository.deal_project_quotation(
             sent["id"], dp_percent=30, remaining_installments=1,
             expected_version=sent["lock_version"], expected_document_id=sales_order["id"],
@@ -4523,7 +4523,7 @@ def test_structured_quotation_renders_selected_version_with_production_renderer(
     assert len(pdf.pages) == 1
     assert float(pdf.pages[0].mediabox.width) == pytest.approx(419.53, abs=0.5)
     content = " ".join((pdf.pages[0].extract_text() or "").split())
-    assert "QUOTATION" in content
+    assert "Quotation" in content
     assert "Ibu Maya" in content
     assert "Lobby Cakrawala" in content
 
@@ -4583,7 +4583,7 @@ def test_texturin_draft_quotation_renders_policy_validity_without_persisting_it(
     )
 
     assert quotation["valid_until"] is None
-    assert "VALID UNTIL" in content
+    assert "Berlaku sampai" in content
     assert "15 Januari 2027" in content
     assert repository.list_project_quotations(created["project"]["id"])[0]["valid_until"] is None
 
@@ -4658,3 +4658,70 @@ def test_quotation_schema_rerun_repairs_malformed_named_objects(dsn):
     migrated = ensure_project_document_schema(dsn)
     assert migrated["ready"] is True
     assert project_document_schema_health(dsn)["ready"] is True
+
+
+def _deal_without_image(repository, *, key):
+    created = project(repository, key=f"{key}-project-0001", quotation_required=True)
+    quotation = repository.create_project_quotation(
+        created["project"]["id"],
+        values={
+            "lines": [{"description": "Mural lobby", "quantity": "1", "unit": "paket", "unit_price": 10_000_000}],
+            "deposit_percent": "40",
+        },
+        idempotency_key=f"{key}-create-0001", actor=ACTOR,
+    )
+    sent = repository.transition_project_quotation(
+        quotation["id"], status="sent", note="", expected_version=quotation["lock_version"],
+        idempotency_key=f"{key}-sent-0001", actor=ACTOR,
+    )
+    dealt = repository.deal_project_quotation(
+        sent["id"], dp_percent=40, remaining_installments=2,
+        expected_version=sent["lock_version"], expected_document_id=created["sales_order"]["id"],
+        expected_document_version=created["sales_order"]["lock_version"],
+        idempotency_key=f"{key}-deal-0001", actor=ACTOR,
+    )
+    return created["project"]["id"], dealt
+
+
+def test_quotation_without_image_reaches_deal_and_order_states_agreed_deposit(repository):
+    project_id, dealt = _deal_without_image(repository, key="imageless-deal")
+
+    order = repository.get_document(dealt["sales_order_id"])
+    issued = issue(repository, order, "imageless-deal-order-0001")
+
+    assert issued["immutable_snapshot"]["document"]["deposit_percent"] == "40"
+    summary = repository.get_project_payment_summary(project_id)
+    assert summary["contract_total"] == 10_000_000
+
+
+def test_draft_invoice_can_be_discarded_without_touching_deal_documents(repository):
+    project_id, dealt = _deal_without_image(repository, key="discard-draft")
+    issue(repository, repository.get_document(dealt["sales_order_id"]), "discard-draft-order-0001")
+    dp_invoice = repository.get_document(dealt["dp_invoice_id"])
+    with pytest.raises(ProjectDocumentConflict, match="Deal draft cannot be discarded"):
+        repository.void_document(
+            dp_invoice["id"], reason="Salah", expected_version=dp_invoice["lock_version"],
+            idempotency_key="discard-draft-void-deal-0001", actor=ACTOR,
+        )
+    draft = repository.create_invoice_draft(
+        project_id,
+        values={
+            "invoice_kind": "PROGRESS",
+            "lines": [{"description": "Termin 2", "quantity": "1", "unit": "termin", "unit_price": 3_000_000}],
+        },
+        idempotency_key="discard-draft-invoice-0001", actor=ACTOR,
+    )
+    arguments = {
+        "reason": "Salah", "expected_version": draft["lock_version"],
+        "idempotency_key": "discard-draft-void-0001", "actor": ACTOR,
+    }
+
+    discarded = repository.void_document(draft["id"], **arguments)
+
+    assert discarded["status"] == "void"
+    assert repository.void_document(draft["id"], **arguments) == discarded
+    remaining = {item["id"] for item in repository.list_documents(project_id)}
+    assert draft["id"] not in remaining
+    assert {dealt["sales_order_id"], dealt["dp_invoice_id"]} <= remaining
+    events = repository.replay_audit(project_id=project_id)
+    assert any(item["event_type"] == "document.discarded" for item in events)

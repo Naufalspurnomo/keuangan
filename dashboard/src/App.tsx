@@ -51,7 +51,6 @@ import ProjectRecordForm from './ProjectRecordForm'
 import ReportsWorkspace from './ReportsWorkspace'
 import InboxReviewWorkspace from './InboxReviewWorkspace'
 import type { CompanyId, FinanceDebt, FinanceProject, FinanceTransaction, FinanceWorkspace, ProjectInput, TransactionInput, TransactionFormInput, DebtInput, WalletId } from './financeWorkspace'
-import { localPaymentAllocations, localPaymentAvailable } from './financeWorkspace'
 import { snapshotFinanceWorkspace, type DashboardSnapshot } from './snapshot'
 import { projectSnapshotIntegrity } from './projectSnapshotIntegrity'
 import { useLiveSnapshot } from './liveSnapshotView'
@@ -89,6 +88,7 @@ import {
   type ProjectDraft,
   type ProjectRecord,
   type ProductionProjectStatus,
+  type InvoicePaymentSummary,
 } from './projectDocuments'
 
 type Page = 'overview' | 'cashflow' | 'wallets' | 'projects' | 'presensi' | 'office' | 'debts' | 'reports' | 'agent' | 'inbox-reviews'
@@ -275,6 +275,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
   const [debtMutationTarget, setDebtMutationTarget] = useState<{ debt: FinanceDebt; action: 'correction' | 'reversal' } | null>(null)
   const [deleteConfirmation, setDeleteConfirmation] = useState<DeleteConfirmation | null>(null)
   const notify = useNotification()
+  const dismissRecentPayment = useCallback(() => setRecentPayment(null), [])
   const setNotice = useCallback((message: string) => notify(message, 'success'), [notify])
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
   const mobile = useMobileNavigation()
@@ -493,10 +494,13 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
     const notice = status === 'completed' ? 'Project diselesaikan.' : status === 'active' ? 'Project aktif lagi.' : 'Project dibatalkan.'
     safe(() => finance.editProject(selectedProject.id, localStatusProjectInput(selectedProject, status, completedOn)), notice)
   }
+  const recordPayment = (projectId: string) => (invoice?: InvoicePaymentSummary) => setModal({ kind: 'transaction', projectId, paymentShortcut: { invoiceId: invoice?.invoice_id, invoiceNumber: invoice?.official_number, amount: invoice?.outstanding } })
   const saveTransaction = (input: TransactionFormInput) => {
     if (readOnly) {
       if (!canCreateTransactions || !onCreateLiveTransaction) throw new Error('Transaksi belum bisa dicatat saat ini.')
+      const shortcut = modal?.kind === 'transaction' ? modal.paymentShortcut : undefined
       return onCreateLiveTransaction(input).then((result) => {
+        if (shortcut && input.direction === 'income' && input.project_id) setRecentPayment({ projectId: input.project_id, transactionId: result.transactionId, invoiceId: shortcut.invoiceId, amount: input.amount })
         notify(result.authority === 'postgresql' ? 'Transaksi tersimpan.' : 'Transaksi tersimpan. Angka sedang diperbarui.', 'success')
         if (result.readback) {
           void result.readback.catch(() => notify('Transaksi sudah tersimpan, tapi angkanya belum diperbarui. Muat ulang halaman, jangan catat dua kali.', 'error', { persistent: true, source: 'transaction-readback' }))
@@ -773,7 +777,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
       ? <ProjectCashSummary key={productionFinance.id} project={productionFinance} rows={productionRows} api={projectApi} simulationStorage="shared" session={projectSession} onRefresh={onRefreshSnapshot}
           onReviewDocuments={() => setProjectDetailRoute({ projectId: productionFinance.id, tab: 'documents' })}
           onOpenContract={() => { void projectApi.listDocuments(productionFinance.id).then(({ documents }) => {
-            const contract = documents.find((item) => item.type === 'sales_order' && item.status === 'issued') ?? documents.find((item) => item.type === 'sales_order' && item.status === 'draft')
+            const contract = documents.find((item) => item.type === 'sales_order' && item.status === 'issued')
             if (contract) { contractReturnProject.current = productionFinance.id; setProjectDetailRoute({ projectId: productionFinance.id, tab: 'documents', document: contract.id }) }
             else setProjectDetailRoute({ projectId: productionFinance.id, tab: 'documents' })
           }).catch(() => notify('Kontrak belum bisa dibuka. Coba lagi.', 'error')) }} />
@@ -815,7 +819,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
             overview={productionOverview}
             debts={productionFinance ? <ProjectDebtPanel project={productionFinance} workspace={finance.workspace} /> : null}
             presensi={<ProjectPresensiPanel project={productionProject} />}
-            documents={<ProjectDocumentsWorkspace project={productionProject} api={projectApi} session={projectSession} route={{ projectId: productionProject.id, tab: route.tab ?? 'documents', document: route.document, type: route.type }} onRouteChange={setProjectDetailRoute} onCloseDocument={() => { const back = contractReturnProject.current === productionProject.id; contractReturnProject.current = null; setProjectDetailRoute({ projectId: productionProject.id, tab: back ? 'overview' : 'documents' }) }} onNotice={(message, kind = 'success') => notify(message, kind)} />}
+            documents={<ProjectDocumentsWorkspace project={productionProject} api={projectApi} session={projectSession} route={{ projectId: productionProject.id, tab: route.tab ?? 'documents', document: route.document, type: route.type }} onRouteChange={setProjectDetailRoute} onCloseDocument={() => { const back = contractReturnProject.current === productionProject.id; contractReturnProject.current = null; setProjectDetailRoute({ projectId: productionProject.id, tab: back ? 'overview' : 'documents' }) }} onNotice={(message, kind = 'success') => notify(message, kind)} onRecordPayment={(productionProject.status === 'active' || productionProject.status === 'completed') && canCreateTransactions ? recordPayment(productionProject.id) : undefined} recentPayment={recentPayment} onDismissRecentPayment={dismissRecentPayment} />}
             audit={productionFinance ? <ProjectAuditPanel project={productionFinance} workspace={finance.workspace} /> : null}
             capabilities={projectCapabilities}
             onEdit={setProjectModal}
@@ -858,9 +862,9 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
                   onBack={backToProjects}
                   transactions={localTransactions}
                   overview={<ProjectCashSummary key={selectedProject.id} project={selectedProject} rows={finance.workspace.transactions.filter((row) => row.project_id === selectedProject.id)} api={localDocuments.documentApi} onReviewDocuments={() => setProjectDetailRoute({ projectId: selectedProject.id, tab: 'documents' })} onOpenContract={() => { void localDocuments.documentApi.listDocuments(selectedProject.id).then(({ documents }) => {
-                    const contract = documents.find((item) => item.type === 'sales_order' && item.status === 'issued') ?? documents.find((item) => item.type === 'sales_order' && item.status === 'draft')
+                    const contract = documents.find((item) => item.type === 'sales_order' && item.status === 'issued')
                     if (contract) { contractReturnProject.current = selectedProject.id; setProjectDetailRoute({ projectId: selectedProject.id, tab: 'documents', document: contract.id }) }
-                    else notify('Kontrak belum bisa dibuka. Coba lagi.', 'error')
+                    else setProjectDetailRoute({ projectId: selectedProject.id, tab: 'documents' })
                   }).catch(() => notify('Kontrak belum bisa dibuka. Coba lagi.', 'error')) }} />}
                   debts={<ProjectDebtPanel project={selectedProject} workspace={finance.workspace} />}
                   showProfitabilityInOverview={false}
@@ -873,31 +877,14 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
                     route={{ projectId: selectedProject.id, tab: route.tab ?? 'documents', document: route.document, type: route.type }}
                     onRouteChange={setProjectDetailRoute}
                     onNotice={(message, kind = 'success') => notify(message, kind)}
-                    onRecordPayment={(selectedProject.status === 'active' || selectedProject.status === 'completed') ? (invoice) => setModal({ kind: 'transaction', projectId: selectedProject.id, paymentShortcut: { invoiceId: invoice?.invoice_id, invoiceNumber: invoice?.official_number, amount: invoice?.outstanding } }) : undefined}
+                    onRecordPayment={(selectedProject.status === 'active' || selectedProject.status === 'completed') ? recordPayment(selectedProject.id) : undefined}
                     recentPayment={recentPayment}
-                    onDismissRecentPayment={() => setRecentPayment(null)}
-                    quickIssueEnabled
+                    onDismissRecentPayment={dismissRecentPayment}
                     paymentRevision={finance.workspace.updated_at}
                     onCloseDocument={() => {
                       const returnToOverview = contractReturnProject.current === selectedProject.id
                       contractReturnProject.current = null
                       setProjectDetailRoute({ projectId: selectedProject.id, tab: returnToOverview ? 'overview' : 'documents' })
-                    }}
-                    paymentCandidates={finance.workspace.transactions.filter((row) => row.project_id === selectedProject.id && row.direction === 'income' && localPaymentAvailable(row) > 0 && (!localTransactionHasReceipt(selectedProject.id, row.id) || localPaymentAllocations(row).length > 0))}
-                    onLinkPayment={async (invoice, row) => {
-                      try {
-                        const current = finance.workspace.transactions.find((item) => item.id === row.id && item.project_id === selectedProject.id && item.direction === 'income')
-                        if (!current || localPaymentAvailable(current) <= 0 || localPaymentAllocations(current).some((entry) => entry.invoice_id === invoice.invoice_id) || (localTransactionHasReceipt(selectedProject.id, row.id) && localPaymentAllocations(current).length === 0)) throw new Error('Pembayaran ini sudah tidak ada. Cek transaksinya lalu coba lagi.')
-                        const summary = await localDocuments.documentApi.getPaymentSummary(selectedProject.id)
-                        const latest = summary.invoices.find((item) => item.invoice_id === invoice.invoice_id)
-                        if (!latest || latest.outstanding <= 0 || summary.local_review_needed) throw new Error('Invoice ini tidak bisa dibayar. Cek invoicenya lalu coba lagi.')
-                        finance.linkProjectPayment(current.id, invoice.invoice_id, Math.min(localPaymentAvailable(current), latest.outstanding))
-                        notify('Pembayaran terhubung ke invoice.', 'success')
-                        return true
-                      } catch (error) {
-                        notify(error instanceof Error ? error.message : 'Pembayaran belum bisa dihubungkan.', 'error')
-                        return false
-                      }
                     }}
                   />}
                   audit={<ProjectAuditPanel project={selectedProject} workspace={finance.workspace} />}

@@ -13,10 +13,12 @@ export function parseIDRAmount(value: string) {
   return Number.isSafeInteger(amount) ? amount : undefined
 }
 
-export default function RupiahAmountInput({ value, onChange, label, required = true, disabled = false }: {
+export default function RupiahAmountInput({ value, onChange, label, caption = label, required = true, disabled = false }: {
   value: number | null
   onChange: (value: number | null) => void
   label: string
+  /** Shorter visible text when the full label would only repeat what is already on screen. */
+  caption?: string
   required?: boolean
   disabled?: boolean
 }) {
@@ -45,7 +47,7 @@ export default function RupiahAmountInput({ value, onChange, label, required = t
     }
   }
 
-  return <label><span>{label}{required && ' *'}</span><input
+  return <label><span>{caption}{required && ' *'}</span><input
     ref={inputRef}
     aria-label={`${label}${required ? ' *' : ''}`}
     type="text"

@@ -71,8 +71,7 @@ function rational(value: unknown, field: string, maxFractionalDigits: number): R
   if (!/^\d+(?:\.\d+)?$/.test(text)) throw new ProjectDocumentValidationError(`${field} tidak valid.`)
   const [whole, fraction = ''] = text.split('.')
   if (fraction.length > maxFractionalDigits) {
-    const limit = maxFractionalDigits === 4 ? 'four' : 'eight'
-    throw new ProjectDocumentValidationError(`${field} supports at most ${limit} fractional digits.`)
+    throw new ProjectDocumentValidationError(`${field} maksimal ${maxFractionalDigits} angka di belakang koma.`)
   }
   const numerator = BigInt(`${whole}${fraction}`)
   if (numerator <= 0n) throw new ProjectDocumentValidationError(`${field} harus lebih dari nol.`)
@@ -100,7 +99,7 @@ function unitFactor(unit: DimensionUnit): Rational {
 }
 
 function area(width: unknown, height: unknown, unit: DimensionUnit): Rational {
-  return multiply(multiply(rational(width, 'width', 8), unitFactor(unit)), multiply(rational(height, 'height', 8), unitFactor(unit)))
+  return multiply(multiply(rational(width, 'Lebar', 8), unitFactor(unit)), multiply(rational(height, 'Tinggi', 8), unitFactor(unit)))
 }
 
 function decimalText(value: Rational, maxDigits = 8): string {
@@ -142,7 +141,7 @@ export function normalizeCommercialLine<T extends CommercialLineInput>(raw: T, p
   if (!description) throw new ProjectDocumentValidationError('Deskripsi item harus diisi.')
   const pricingMode = raw.pricing_mode ?? 'legacy_generic'
   if (pricingMode !== 'legacy_generic' && pricingMode !== policy.pricing_mode) {
-    throw new ProjectDocumentValidationError('pricing_mode conflicts with template policy.')
+    throw new ProjectDocumentValidationError('Cara hitung item tidak cocok dengan merek dokumen.')
   }
   const unitPrice = integerMoney(raw.unit_price, 'Harga')
   const normalized = {
@@ -150,24 +149,24 @@ export function normalizeCommercialLine<T extends CommercialLineInput>(raw: T, p
   } as NormalizedCommercialLine & T
   let rawArea: Rational | null = null
   if (raw.width || raw.height) {
-    if (!raw.width || !raw.height) throw new ProjectDocumentValidationError('width and height must be supplied together.')
+    if (!raw.width || !raw.height) throw new ProjectDocumentValidationError('Isi panjang dan lebar.')
     rawArea = area(raw.width, raw.height, raw.dimension_unit ?? 'm')
     normalized.raw_area_m2 = decimalText(rawArea)
   }
   let moneyQuantity: Rational
   if (pricingMode === 'area_rate' || pricingMode === 'ppm_area') {
-    if (!rawArea && !raw.billed_area_m2) throw new ProjectDocumentValidationError('area dimensions or billed_area_m2 are required.')
+    if (!rawArea && !raw.billed_area_m2) throw new ProjectDocumentValidationError('Luas harus diisi.')
     const rounding = raw.area_rounding ?? 'half_up'
     let billed: Rational
     if (rounding === 'manual_override') {
-      if (!raw.area_override_reason?.trim()) throw new ProjectDocumentValidationError('manual area override reason is required.')
-      billed = rational(raw.billed_area_m2, 'billed_area_m2', 4)
+      if (!raw.area_override_reason?.trim()) throw new ProjectDocumentValidationError('Alasan luas diubah harus diisi.')
+      billed = rational(raw.billed_area_m2, 'Luas', 4)
       normalized.area_override_reason = raw.area_override_reason.trim()
     } else if (raw.billed_area_m2) {
-      billed = rational(raw.billed_area_m2, 'billed_area_m2', 4)
+      billed = rational(raw.billed_area_m2, 'Luas', 4)
       if (rawArea) {
         const target = roundTo(rawArea, rounding === 'exact' ? 4 : 2, rounding === 'truncate' ? 'truncate' : 'half_up')
-        if (billed.numerator * target.scale !== target.numerator * billed.scale) throw new ProjectDocumentValidationError('billed_area_m2 disagrees with dimensions and rounding policy.')
+        if (billed.numerator * target.scale !== target.numerator * billed.scale) throw new ProjectDocumentValidationError('Luas tidak sesuai ukuran.')
       }
     } else {
       billed = roundTo(rawArea!, rounding === 'exact' ? 4 : 2, rounding === 'truncate' ? 'truncate' : 'half_up')
@@ -180,19 +179,19 @@ export function normalizeCommercialLine<T extends CommercialLineInput>(raw: T, p
   } else if (pricingMode === 'fixed_artwork') {
     const lineDiscount = Number(raw.line_discount_percent ?? raw.discount_percent ?? 0)
     if (!Number.isFinite(lineDiscount) || lineDiscount !== 0) {
-      throw new ProjectDocumentValidationError('An agreed artwork price cannot receive a second line discount.')
+      throw new ProjectDocumentValidationError('Item artwork tidak bisa didiskon lagi.')
     }
-    moneyQuantity = rational(raw.display_quantity ?? raw.quantity ?? '1', 'display_quantity', 4)
-    if (moneyQuantity.numerator % moneyQuantity.scale) throw new ProjectDocumentValidationError('display_quantity must be a whole artwork count.')
+    moneyQuantity = rational(raw.display_quantity ?? raw.quantity ?? '1', 'Jumlah', 4)
+    if (moneyQuantity.numerator % moneyQuantity.scale) throw new ProjectDocumentValidationError('Jumlah artwork tidak boleh pakai koma.')
     if (raw.original_price != null) {
-      normalized.original_price = integerMoney(raw.original_price, 'original_price')
-      if (normalized.original_price < unitPrice) throw new ProjectDocumentValidationError('original_price must not be below agreed price.')
+      normalized.original_price = integerMoney(raw.original_price, 'Harga awal')
+      if (normalized.original_price < unitPrice) throw new ProjectDocumentValidationError('Harga awal tidak boleh di bawah harga jual.')
     }
     normalized.display_quantity = decimalText(moneyQuantity, 4)
     normalized.quantity = normalized.display_quantity
     normalized.unit = 'artwork'
   } else {
-    moneyQuantity = rational(raw.quantity ?? '1', 'quantity', 4)
+    moneyQuantity = rational(raw.quantity ?? '1', 'Jumlah', 4)
     normalized.quantity = decimalText(moneyQuantity, 4)
     normalized.unit = raw.unit?.trim() || 'unit'
   }

@@ -600,7 +600,7 @@ SELECT
             SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
             WHERE n.nspname = 'public'
               AND p.proname = 'guard_project_quotation_transition'
-              AND MD5(p.prosrc) = '10a36a8120601ac440e33216cc690b64'
+              AND MD5(p.prosrc) = 'a2143052f62b998a61160d9c06a0d036'
         )
         AND EXISTS (
             SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -934,6 +934,8 @@ def ensure_project_document_schema(dsn: str | None = None) -> dict[str, bool]:
         "026_texturin_template_identity.sql",
         "027_project_event_hard_delete_gate.sql",
         "028_quotation_deposit_percent.sql",
+        # 028 recreates the trigger that still demands an image before a Deal.
+        "000_quotation_optional_image.sql",
         "029_texturin_payment_profiles.sql",
         "030_texturin_finance_safe_profile_backfill.sql",
         # The current readiness contract requires the additive 033/034 project
@@ -1778,8 +1780,6 @@ class ProjectDocumentRepository:
         tax_percent = supplied.get("tax_percent", "0")
 
         if lines is not None:
-            if not image:
-                raise ValueError("structured quotation requires project_image_url")
             calculation_lines = [
                 {
                     **line,
@@ -1962,7 +1962,7 @@ class ProjectDocumentRepository:
     ) -> tuple[dict[str, Any], bytes, str]:
         if self._renderer is None:
             raise ProjectDocumentUnavailable("document renderer is not configured")
-        if not quotation.get("lines") or not quotation.get("project_image_url"):
+        if not quotation.get("lines"):
             raise ProjectDocumentConflict("legacy Canva quotation has no structured PDF artifact")
         cursor.execute(
             "SELECT " + _SELECT_PROJECT + " FROM projects WHERE id = %s",  # nosec B608
@@ -2003,9 +2003,10 @@ class ProjectDocumentRepository:
             valid_until = issue_date + timedelta(days=validity_days)
         document = {
             "id": quotation["id"], "project_id": quotation["project_id"],
-            "issuer_key": project["issuer_key"], "document_type": "sales_order",
+            "issuer_key": project["issuer_key"], "document_type": "quotation",
             "status": quotation.get("status") or "draft",
-            "official_number": quotation.get("official_number") or f"QTN/{quotation['version']:03d}",
+            "official_number": quotation.get("official_number")
+                or (f"QTN/{quotation['version']:03d}" if quotation.get("sent_at") else None),
             "issue_date": issue_date, "valid_until": valid_until,
             "template_key": quotation.get("template_key"),
             "template_version": quotation.get("template_version"),
@@ -2323,10 +2324,8 @@ class ProjectDocumentRepository:
                         raise ProjectDocumentConflict("quotation version is stale")
                     if quotation["status"] != "sent":
                         raise ProjectDocumentConflict("quotation must be sent before Deal")
-                    if not quotation.get("lines") or not quotation.get("project_image_url"):
-                        raise ProjectDocumentConflict(
-                            "Deal requires structured lines and project image"
-                        )
+                    if not quotation.get("lines"):
+                        raise ProjectDocumentConflict("Deal requires structured lines")
                     rate = self._validate_deal_deposit(
                         quotation.get("deposit_percent"), supplied_rate,
                     )
@@ -2392,7 +2391,6 @@ class ProjectDocumentRepository:
                     dp_values = self._numeric_document_values(self._with_document_defaults("invoice", {
                         "invoice_kind": "DP", "project_image_url": quotation["project_image_url"],
                         "payment_terms": quotation["payment_terms"],
-                        "notes": f"DP {rate}% — {quotation.get('subject') or 'Quotation'}",
                         "document_discount_amount": 0, "document_discount_percent": "0", "tax_percent": "0",
                         "template_key": quotation["template_key"],
                         "template_version": quotation.get("template_version") or "commercial-v3",
@@ -5902,7 +5900,7 @@ class ProjectDocumentRepository:
                         )
                     if document["document_type"] == "invoice" and project["status"] not in {
                         "planned", "active"
-                    }:
+                    } and not (project["status"] == "completed" and document.get("invoice_kind") == "FINAL"):
                         raise ProjectDocumentConflict(
                             "invoices require a planned or active project"
                         )
@@ -5929,6 +5927,23 @@ class ProjectDocumentRepository:
                             raise ProjectDocumentConflict(
                                 "receipt total exceeds invoice outstanding amount"
                             )
+                        cursor.execute(
+                            "SELECT official_number FROM project_documents WHERE id = %s",
+                            (document["applies_to_invoice_id"],),
+                        )
+                        # Printed on the receipt so the payer sees which bill it settles.
+                        document["applied_invoice_number"] = str((cursor.fetchone() or ("",))[0] or "")
+                    if document["document_type"] == "sales_order":
+                        cursor.execute(
+                            "SELECT deposit_percent FROM project_quotation_handoffs "
+                            "WHERE project_id = %s AND status = 'accepted' "
+                            "ORDER BY version DESC LIMIT 1",
+                            (document["project_id"],),
+                        )
+                        agreed = cursor.fetchone()
+                        # The order states the deposit agreed at Deal, not a brand default.
+                        if agreed and agreed[0] is not None:
+                            document["deposit_percent"] = format(Decimal(str(agreed[0])).normalize(), "f")
                     self._validate_sales_order_commercial_state(cursor, document)
                     self._validate_invoice_commercial_state(
                         cursor,
@@ -6118,6 +6133,55 @@ class ProjectDocumentRepository:
                 f"Project document database unavailable: {type(exc).__name__}"
             ) from exc
 
+    def _discard_draft_document(
+        self,
+        cursor: Any,
+        document: Mapping[str, Any],
+        *,
+        reason: str,
+        actor_json: str,
+    ) -> None:
+        """Remove a never-issued draft, leaving one project-level audit event.
+
+        Drafts hold no official number or PDF, so nothing official is lost. The
+        project-scoped delete gate is opened only around this draft's own rows.
+        """
+        document_id = str(document["id"])
+        project_id = str(document["project_id"])
+        cursor.execute(
+            "SELECT 1 FROM project_quotation_handoffs "
+            "WHERE sales_order_id = %s OR dp_invoice_id = %s LIMIT 1",
+            (document_id, document_id),
+        )
+        if cursor.fetchone():
+            raise ProjectDocumentConflict("Deal draft cannot be discarded")
+        cursor.execute(
+            "SELECT set_config('hollawall.project_hard_delete_target', %s, true)",
+            (project_id,),
+        )
+        for statement in (
+            "DELETE FROM project_document_allocations WHERE document_id = %s",
+            "DELETE FROM project_document_lines WHERE document_id = %s",
+            "DELETE FROM project_document_events WHERE document_id = %s",
+            "DELETE FROM project_documents WHERE id = %s AND status = 'draft'",
+        ):
+            cursor.execute(statement, (document_id,))
+        if cursor.rowcount != 1:
+            raise ProjectDocumentConflict("draft document transition conflicted")
+        cursor.execute("SELECT set_config('hollawall.project_hard_delete_target', '', true)")
+        self._event(
+            cursor,
+            project_id=project_id,
+            event_type="document.discarded",
+            actor_json=actor_json,
+            data={
+                "document_id": document_id,
+                "document_type": document["document_type"],
+                "invoice_kind": document.get("invoice_kind"),
+                "reason": reason,
+            },
+        )
+
     def void_document(
         self,
         document_id: str,
@@ -6153,14 +6217,28 @@ class ProjectDocumentRepository:
                     if not project_row:
                         raise ProjectDocumentConflict("document project is missing")
                     current = self._load_document(cursor, document_id, for_update=True)
-                    if current["status"] != "issued":
+                    if current["status"] not in {"draft", "issued"}:
                         raise ProjectDocumentConflict(
-                            "only an issued document may be changed"
+                            "only a draft or issued document may be cancelled"
                         )
                     if int(current["lock_version"]) != int(expected_version):
                         raise ProjectDocumentConflict("optimistic lock version conflict")
                     if str(current["project_id"]) != str(project_row[0]):
                         raise ProjectDocumentConflict("document project changed")
+                    if current["status"] == "draft":
+                        self._discard_draft_document(
+                            cursor, current, reason=reason, actor_json=actor_json
+                        )
+                        return self._complete(
+                            cursor,
+                            key_hash,
+                            {
+                                **current,
+                                "status": "void",
+                                "void_reason": reason,
+                                "lock_version": int(current["lock_version"]) + 1,
+                            },
+                        )
                     if current["document_type"] == "sales_order":
                         issued_invoices = self._locked_issued_invoice_state(
                             cursor,
