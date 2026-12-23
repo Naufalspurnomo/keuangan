@@ -1003,20 +1003,25 @@
   @container projects (min-width: 620px) {
     .content .project-register :is(.project-register-headings,article) {
       display: grid;
-      grid-template-columns: minmax(0, 2fr) 88px minmax(0, 1.1fr) minmax(148px, 1.35fr) 160px;
+      grid-template-columns: minmax(0, 1fr) 88px 128px 168px 160px;
+      column-gap: 12px;
+      padding: 10px 18px;
     }
-    .content .project-register .project-register-main { grid-column: 1 / 5; grid-template-columns: subgrid; grid-template-rows: auto; padding-inline: 0; }
+    .content .project-register article { padding-block: 0; }
+    .content .project-register .project-register-main { grid-column: 1 / 5; grid-template-columns: subgrid; grid-template-rows: auto; padding-inline: 0; column-gap: 12px; }
+    .content .project-register-headings > :nth-child(3),
+    .content .project-register .project-register-main > span:nth-of-type(2) { text-align: right; }
     .content .project-register .project-register-main > span:nth-of-type(n) { grid-area: auto; padding: 12px 0; }
     .content .project-register .project-register-main > b.status-chip { grid-area: auto; position: static; margin: 0; justify-self: start; }
     .content .project-register .project-register-main > span:last-child strong { white-space: nowrap; }
     .content .project-register:not(:has(.row-actions)) :is(.project-register-headings,article) {
-      grid-template-columns: minmax(0, 2fr) 88px minmax(0, 1.1fr) minmax(148px, 1.35fr);
+      grid-template-columns: minmax(0, 1fr) 88px 128px 168px;
     }
     .content .project-register:not(:has(.row-actions)) .project-register-headings > :last-child { display: none; }
   }
   @container projects (min-width: 620px) and (max-width: 940px) {
     .content .project-register :is(.project-register-headings,article) {
-      grid-template-columns: minmax(0, 2fr) 88px minmax(0, 1.1fr) minmax(148px, 1.35fr);
+      grid-template-columns: minmax(0, 1fr) 88px 128px 168px;
       row-gap: 0;
     }
     .content .project-register-headings > :last-child { display: none; }
