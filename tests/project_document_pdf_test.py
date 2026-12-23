@@ -8,11 +8,11 @@ from typing import Any, cast
 import pytest
 from PIL import Image as PillowImage
 from pypdf import PdfReader
-from pypdf.generic import ContentStream
 from reportlab.pdfbase import pdfmetrics
 
 from services.project_document_pdf import (
     RENDERER_VERSION,
+    _amount_words,
     render_project_document_artifact,
     render_project_document_pdf,
 )
@@ -102,18 +102,6 @@ def image_dimensions(pdf: bytes) -> set[tuple[int, int]]:
     return dimensions
 
 
-def page_image_dimensions(page) -> set[tuple[int, int]]:
-    resources = cast(dict[str, Any], page["/Resources"])
-    if "/XObject" not in resources:
-        return set()
-    xobjects = cast(dict[str, Any], resources["/XObject"].get_object())
-    return {
-        (int(image["/Width"]), int(image["/Height"]))
-        for reference in xobjects.values()
-        if (image := reference.get_object()).get("/Subtype") == "/Image"
-    }
-
-
 def visible_text_runs(pdf: bytes) -> list[dict]:
     runs: list[dict] = []
 
@@ -147,529 +135,138 @@ def text(pdf: bytes) -> str:
     return "\n".join(page.extract_text() or "" for page in reader(pdf).pages)
 
 
-def page_rectangles(pdf: bytes) -> list[tuple[float, ...]]:
-    document = reader(pdf)
-    content = ContentStream(document.pages[0].get_contents(), document)
-    return [tuple(float(item) for item in args) for args, operation in content.operations if operation == b"re"]
+BRANDS = ("hollawall", "hojja", "texturin-surabaya", "texturin-bali")
+NBSP = "\u00a0"
 
 
-def test_hollawall_invoice_uses_reference_title_and_closing():
-    value = snapshot()
-    pdf = render_project_document_pdf(value)
-    runs = visible_text_runs(pdf)
-    assert any(run["text"] == "Invoice" and run["size"] >= 15 for run in runs)
-    assert any("Revisions beyond the agreed scope" in run["text"] for run in runs)
-    assert xobject_count(pdf) >= 2
-
-
-@pytest.mark.parametrize("brand", ["texturin-surabaya", "texturin-bali"])
-def test_texturin_total_has_reference_wide_shaded_band(brand):
-    value = snapshot()
-    value["project"]["company"] = brand
-    value["document"]["template_key"] = brand
-    pdf = render_project_document_pdf(value)
-    page = reader(pdf).pages[0]
-    width, height = float(page.mediabox.width), float(page.mediabox.height)
-    assert any(w > width * .85 and h >= height * .02 and height * .3 < y < height * .6
-               for x, y, w, h in page_rectangles(pdf))
-
-
-def test_hojja_dp_invoice_shows_the_actual_total_in_reference_band():
-    value = snapshot()
-    value["project"]["company"] = "HOJJA"
-    value["document"]["template_key"] = "HOJJA"
-    pdf = render_project_document_pdf(value)
-    runs = visible_text_runs(pdf)
-    assert any(run["text"] == "Total DP :" for run in runs)
-    assert any(run["text"] == "Rp 2.500.000" for run in runs)
-    page = reader(pdf).pages[0]
-    width, height = float(page.mediabox.width), float(page.mediabox.height)
-    assert any(width * .30 < w < width * .5 and h >= height * .02 and height * .35 < y < height * .65
-               for x, y, w, h in page_rectangles(pdf))
-
-
-def test_hojja_project_artwork_does_not_cross_the_summary_rule():
-    value = snapshot()
-    value["project"]["company"] = "HOJJA"
-    value["document"].update({"template_key": "HOJJA", "project_image_url": project_image_data_url()})
-    pdf = render_project_document_pdf(value)
-    doc = reader(pdf)
-    page = doc.pages[0]
-    xobjects = page["/Resources"]["/XObject"].get_object()
-    current_matrix = None
-    image_bounds = None
-    for args, operation in ContentStream(page.get_contents(), doc).operations:
-        if operation == b"cm":
-            current_matrix = [float(value) for value in args]
-        elif operation == b"Do":
-            obj = xobjects[args[0]].get_object()
-            if obj.get("/Width") == 4 and obj.get("/Height") == 3:
-                image_bounds = current_matrix
-                break
-    assert image_bounds is not None
-    rule_y = float(page.mediabox.height) * (1 - .455)
-    assert not image_bounds[5] < rule_y < image_bounds[5] + image_bounds[3]
-
-
-def test_texturin_bali_bank_details_are_below_the_total_band():
-    value = snapshot()
-    value["project"]["company"] = "TEXTURIN-Bali"
-    value["document"].update({"template_key": "TEXTURIN-BALI", "payment_terms": "", "notes": ""})
-    runs = visible_text_runs(render_project_document_pdf(value))
-    total = next(run for run in runs if run["text"] == "TOTAL")
-    bank = next(run for run in runs if run["text"] == "BANK DETAILS")
-    assert total["y"] - bank["y"] > 18
-
-
-def test_texturin_bali_project_artwork_does_not_cross_the_summary_rule():
-    value = snapshot()
-    value["project"]["company"] = "TEXTURIN-Bali"
-    value["document"].update({"template_key": "TEXTURIN-BALI", "payment_terms": "", "notes": "", "project_image_url": project_image_data_url()})
-    pdf = render_project_document_pdf(value)
-    doc = reader(pdf)
-    page = doc.pages[0]
-    xobjects = page["/Resources"]["/XObject"].get_object()
-    matrix = None
-    image_bounds = None
-    for args, operation in ContentStream(page.get_contents(), doc).operations:
-        if operation == b"cm":
-            matrix = [float(value) for value in args]
-        elif operation == b"Do":
-            obj = xobjects[args[0]].get_object()
-            if obj.get("/Width") == 4 and obj.get("/Height") == 3:
-                image_bounds = matrix
-                break
-    assert image_bounds is not None
-    rule_y = float(page.mediabox.height) * (1 - .456)
-    assert not image_bounds[5] < rule_y < image_bounds[5] + image_bounds[3]
-
-
-@pytest.mark.parametrize("brand", ["hollawall", "hojja", "texturin-surabaya", "texturin-bali"])
-@pytest.mark.parametrize("line_count", [1, 2, 3])
-def test_project_image_is_present_for_every_short_document(brand, line_count):
+def branded(brand: str, document_type: str = "invoice", *, line_count: int = 1, **document: Any) -> dict:
     value = snapshot(line_count=line_count)
     value["project"]["company"] = brand
-    value["document"].update({"template_key": brand, "project_image_url": project_image_data_url()})
-    pdf = render_project_document_pdf(value)
-    assert (4, 3) in image_dimensions(pdf)
+    value["document"].update({"template_key": brand, "document_type": document_type, **document})
+    if document_type != "invoice":
+        value["document"].update({"invoice_kind": None, "due_date": None})
+    return value
 
 
-def test_hollawall_multi_page_uses_the_same_reference_master_as_short_documents():
-    value = snapshot(line_count=4)
-    value["document"].update({"document_type": "sales_order", "invoice_kind": None})
-    pdf = render_project_document_pdf(value)
-    content = text(pdf)
-    assert (839, 1191) in image_dimensions(pdf)
-    assert "Quotation" in content
-    assert "Hollawall Mural Studio · Hollawall" not in content
-    assert all(line["description"] in " ".join(content.split()) for line in value["lines"])
+def flat(pdf: bytes) -> str:
+    return " ".join(text(pdf).replace(NBSP, " ").split())
 
 
-def test_hollawall_four_item_quotation_keeps_its_signoff_on_the_page():
-    value = snapshot(line_count=4)
-    value["document"].update({"document_type": "sales_order", "invoice_kind": None})
-    pdf = render_project_document_pdf(value)
-    assert len(reader(pdf).pages) == 1
-    assert "Best regards and thank you" in text(pdf)
-
-
-@pytest.mark.parametrize("brand", ["hojja", "texturin-surabaya", "texturin-bali"])
-def test_multi_item_documents_keep_the_reference_brand_header(brand):
-    value = snapshot(line_count=4)
-    value["project"]["company"] = brand
-    value["document"].update({"template_key": brand, "document_type": "sales_order", "invoice_kind": None})
-    pdf = render_project_document_pdf(value)
-    assert (1191, 1685) in image_dimensions(pdf)
-    assert "Quotation" in text(pdf)
-
-
-@pytest.mark.parametrize("line_count", [1, 4])
-def test_hojja_footer_uses_the_current_issuer_phone(line_count):
-    value = snapshot(line_count=line_count)
-    value["project"]["company"] = "HOJJA"
-    value["document"]["template_key"] = "HOJJA"
-    value["issuer"]["phone"] = "+62 812 7654 3210"
-    assert "+62 812 7654 3210" in text(render_project_document_pdf(value))
-
-
-def test_texturin_terms_use_the_reference_italic_font():
-    value = snapshot()
-    value["project"]["company"] = "TEXTURIN-Surabaya"
-    value["document"].update({"template_key": "TEXTURIN-SURABAYA", "document_type": "sales_order", "notes": "", "payment_terms": ""})
-    runs = visible_text_runs(render_project_document_pdf(value))
-    term = next(run for run in runs if "Pengecatan dilakukan" in run["text"])
-    assert "Italic" in term["font"]
-
-
-@pytest.mark.parametrize("brand", ["texturin-surabaya", "texturin-bali"])
-def test_texturin_multi_item_totals_keep_the_full_width_reference_band(brand):
-    value = snapshot(line_count=4)
-    value["project"]["company"] = brand
-    value["document"].update({"template_key": brand, "document_type": "sales_order", "invoice_kind": None})
-    pdf = render_project_document_pdf(value)
-    width = float(reader(pdf).pages[0].mediabox.width)
-    bands = [(w, h) for _, _, w, h in page_rectangles(pdf) if width * .80 <= w <= width * .95 and 10 < abs(h) < 35]
-    assert len(bands) >= 2  # Item header and full-width total band.
-    assert "Account Name:" in text(pdf)
-    assert "Account No.:" in text(pdf)
-
-
-def test_texturin_four_item_document_keeps_bank_and_signature_on_the_same_page():
-    value = snapshot(line_count=4)
-    value["project"]["company"] = "TEXTURIN-Surabaya"
-    value["document"].update({"template_key": "TEXTURIN-SURABAYA", "document_type": "sales_order", "invoice_kind": None})
-    pdf = render_project_document_pdf(value)
-    assert len(reader(pdf).pages) == 1
-    assert "BANK DETAILS" in text(pdf)
-    assert (283, 244) in page_image_dimensions(reader(pdf).pages[0])
-
-
-@pytest.mark.parametrize(("brand", "expected"), [
-    ("hollawall", (24, 184, 198)),
-    ("hojja", (118, 130, 118)),
-    ("texturin-surabaya", (227, 220, 212)),
-    ("texturin-bali", (227, 220, 212)),
+@pytest.mark.parametrize("brand", BRANDS)
+@pytest.mark.parametrize(("document_type", "title"), [
+    ("quotation", "Quotation"), ("sales_order", "Sales Order"), ("invoice", "Invoice"), ("receipt", "Kuitansi"),
 ])
-def test_summary_colors_match_the_reference_pdf(brand, expected):
-    value = snapshot()
-    value["project"]["company"] = brand
-    value["document"]["template_key"] = brand
-    pdf = render_project_document_pdf(value)
-    doc = reader(pdf)
-    colors = [tuple(float(channel) for channel in args) for args, op in ContentStream(doc.pages[0].get_contents(), doc).operations if op == b"rg" and len(args) == 3]
-    assert any(all(abs(actual - target / 255) < .001 for actual, target in zip(color, expected)) for color in colors)
-
-
-@pytest.mark.parametrize("brand", ["hollawall", "hojja", "texturin-surabaya", "texturin-bali"])
-def test_large_total_never_overlaps_its_label(brand):
-    value = snapshot()
-    value["project"]["company"] = brand
-    value["document"]["template_key"] = brand
-    value["totals"].update({"subtotal": 999_999_999_999_999, "total": 999_999_999_999_999})
-    runs = visible_text_runs(render_project_document_pdf(value))
-    labels = [run for run in runs if run["text"] in {"TOTAL", "Total DP :"}]
-    assert labels
-    label = labels[-1]
-    amount = next(run for run in runs if run["text"] == "Rp 999.999.999.999.999" and abs(run["y"] - label["y"]) < 1)
-    assert label["right"] + 3 < amount["x"]
-
-
-def test_hollawall_quotation_deposit_is_above_the_summary_rule():
-    value = snapshot()
-    value["document"].update({"document_type": "sales_order", "invoice_kind": None})
-    pdf = render_project_document_pdf(value)
-    doc = reader(pdf)
-    page = doc.pages[0]
-    label = next(run for run in visible_text_runs(pdf) if run["text"].startswith("Down Payment"))
-    right = float(page.mediabox.width) * .93
-    rules = [float(args[1]) for args, op in ContentStream(page.get_contents(), doc).operations
-             if op == b"l" and len(args) == 2 and abs(float(args[0]) - right) < 1]
-    assert any(6 < label["y"] - y < 25 for y in rules)
-
-
-@pytest.mark.parametrize(
-    ("company", "display_name", "document_type", "expected_title", "page_size", "identity"),
-    [
-        ("HOLLA", "Hollawall", "invoice", "INVOICE", (419.53, 595.28), "Hollawall Mural Studio"),
-        ("HOLLA", "Hollawall", "sales_order", "QUOTATION", (419.53, 595.28), "Hollawall Mural Studio"),
-        ("HOJJA", "HOJJA ArtHouse", "invoice", "INVOICE", (595.28, 841.89), "HOJJA ArtHouse"),
-        ("HOJJA", "HOJJA ArtHouse", "sales_order", "QUOTATION", (595.28, 841.89), "HOJJA ArtHouse"),
-        ("TEXTURIN-Bali", "Texturin Bali", "invoice", "INVOICE", (595.28, 841.89), "texturin Bali · decorative finishes"),
-        ("TEXTURIN-Surabaya", "Texturin Surabaya", "sales_order", "QUOTATION", (595.28, 841.89), "texturin Surabaya · decorative finishes"),
-    ],
-)
-def test_renderer_selects_brand_page_size_title_and_identity(
-    company,
-    display_name,
-    document_type,
-    expected_title,
-    page_size,
-    identity,
-):
-    value = snapshot()
-    value["project"]["company"] = company
-    value["issuer"]["display_name"] = display_name
-    value["document"]["document_type"] = document_type
-
-    pdf = render_project_document_pdf(value, logo_path=None)
-    document = reader(pdf)
-    content = " ".join(text(pdf).split())
-
-    assert float(document.pages[0].mediabox.width) == pytest.approx(page_size[0], abs=0.5)
-    assert float(document.pages[0].mediabox.height) == pytest.approx(page_size[1], abs=0.5)
-    assert expected_title in content
-    assert identity in content
-
-
-@pytest.mark.parametrize(
-    ("company", "display_name", "document_type", "invoice_kind", "expected_labels"),
-    [
-        ("HOJJA", "HOJJA ArtHouse", "invoice", "DP", ("DATE", "LETTER ID", "Total DP")),
-        ("TEXTURIN-Bali", "Texturin Bali", "sales_order", None, ("QUOTATION NO.", "QTY/LUAS", "BANK DETAILS")),
-        ("HOLLA", "Hollawall", "invoice", "DP", ("TANGGAL", "LETTER NO.", "TOTAL DP", "Best regards")),
-    ],
-)
-def test_renderer_preserves_reference_labels_and_brand_signoff(
-    company, display_name, document_type, invoice_kind, expected_labels,
-):
-    value = snapshot()
-    value["project"]["company"] = company
-    value["issuer"]["display_name"] = display_name
-    value["document"]["document_type"] = document_type
-    value["document"]["invoice_kind"] = invoice_kind
-    content = " ".join(text(render_project_document_pdf(value)).split())
-    for label in expected_labels:
-        assert label in content
-
-
-def test_quotation_pdf_uses_project_specific_deposit_percent():
-    value = snapshot()
-    value["document"].update({
-        "document_type": "sales_order",
-        "template_key": "HOLLAWALL",
-        "deposit_percent": "50",
-        "payment_terms": "DP 50% sebelum produksi.",
-    })
-
-    content = " ".join(text(render_project_document_pdf(value)).split())
-
-    assert "Down Payment 50%" in content
-    assert "Rp 1.250.000" in content
-    assert "Down Payment 30%" not in content
-
-
-def test_hojja_quotation_pdf_uses_project_specific_deposit_percent_consistently():
-    value = snapshot()
-    value["project"]["company"] = "HOJJA"
-    value["issuer"]["display_name"] = "HOJJA ArtHouse"
-    value["document"].update({
-        "document_type": "sales_order",
-        "template_key": "HOJJA",
-        "deposit_percent": "45",
-        "payment_terms": "DP 45% sebelum produksi.",
-    })
-
-    content = " ".join(text(render_project_document_pdf(value)).split())
-
-    assert "DP 45%" in content
-    assert "Rp 1.125.000" in content
-    assert "Rp 750.000" not in content
-
-
-def test_texturin_surabaya_and_bali_have_distinct_pdf_contracts():
-    surabaya = snapshot()
-    surabaya["project"].update({"company": "TEXTURIN-Surabaya", "wallet": "TX SBY(216)"})
-    surabaya["document"].update({"document_type": "sales_order", "template_key": "TEXTURIN-SURABAYA"})
-    surabaya_pdf = render_project_document_pdf(surabaya)
-    surabaya_text = " ".join(text(surabaya_pdf).split())
-
-    bali = deepcopy(surabaya)
-    bali["project"].update({"company": "TEXTURIN-Bali", "wallet": "TX BALI(087)"})
-    bali["document"].update({
-        "document_type": "sales_order", "template_key": "TEXTURIN-BALI",
-        "valid_until": "2026-11-17",
-    })
-    bali_pdf = render_project_document_pdf(bali)
-    bali_text = " ".join(text(bali_pdf).split())
-    bali_runs = visible_text_runs(bali_pdf)
-    bali_height = float(reader(bali_pdf).pages[0].mediabox.height)
-    bali_final_invoice = deepcopy(bali)
-    bali_final_invoice["document"].update({"document_type": "invoice", "invoice_kind": "FINAL"})
-    bali_final_invoice_text = " ".join(text(render_project_document_pdf(bali_final_invoice)).split())
-    bali_fallback = snapshot(line_count=4)
-    bali_fallback["project"].update({"company": "TEXTURIN-Bali", "wallet": "TX BALI(087)"})
-    bali_fallback["document"].update({"document_type": "sales_order", "template_key": "TEXTURIN-BALI"})
-    bali_fallback_text = " ".join(text(render_project_document_pdf(bali_fallback)).split())
-    bali_fallback_final = deepcopy(bali_fallback)
-    bali_fallback_final["document"].update({"document_type": "invoice", "invoice_kind": "FINAL"})
-    bali_fallback_final_text = " ".join(text(render_project_document_pdf(bali_fallback_final)).split())
-
-    assert surabaya_pdf != bali_pdf
-    assert "texturin Surabaya · decorative finishes" in surabaya_text
-    assert "SIGNATURE FEE (30%)" in surabaya_text
-    assert "Rp 750.000" in surabaya_text
-    assert "Pengecatan dilakukan pada bidang tembok/plafon yang siap dicat." in surabaya_text
-    assert "Hasil aplikasi ditargetkan 80% sesuai sampel karena proses handmade." in surabaya_text
-    assert "Persetujuan penawaran disertai pembayaran signature fee sebesar 30%" in surabaya_text
-    assert "Pembayaran melalui rekening resmi perusahaan." in surabaya_text
-    assert "texturin Bali · decorative finishes" in bali_text
-    assert "SIGNATURE FEE (30%)" in bali_text
-    assert "Rp 750.000" in bali_text
-    assert "SIGNATURE FEE" not in bali_final_invoice_text
-    assert "SIGNATURE FEE (30%)" in bali_fallback_text
-    assert "SIGNATURE FEE" not in bali_fallback_final_text
-    assert "BANK DETAILS" in bali_text
-    assert "THANK YOU" in bali_text
-    assert "Pengecatan dilakukan pada bidang tembok/plafon yang siap dicat." not in bali_text
-    assert "Pembayaran melalui rekening resmi perusahaan." in bali_text
-    bali_validity_y = next(run["y"] for run in bali_runs if run["text"] == "VALID UNTIL")
-    assert bali_validity_y == pytest.approx(bali_height * (1 - (.210 + .046)), abs=.1)
-
-
-def test_texturin_two_item_pdf_matches_the_readable_signed_paper_contract():
-    value = snapshot(line_count=2)
-    value["project"].update({
-        "name": "Gatau", "client_name": "GGWP", "client_company": "",
-        "company": "TEXTURIN-Surabaya", "wallet": "TX SBY(216)",
-    })
-    value["issuer"].update({
-        "issuer_key": "texturin-surabaya", "display_name": "Texturin Surabaya",
-        "bank_details": {"bank": "BCA", "account_number": "123", "account_name": "Evan Setyawan"},
-    })
-    value["document"].update({
-        "document_type": "sales_order", "template_key": "TEXTURIN-SURABAYA",
-        "official_number": "QTN/001", "issue_date": "2026-11-20",
-        "valid_until": "2026-11-27", "deposit_percent": "30",
-        "payment_terms": "", "notes": "",
-    })
-    value["lines"] = [
-        {
-            "description": "Tanah", "quantity": "300", "unit": "m²",
-            "unit_price": 10_000, "line_gross": 3_000_000,
-            "line_discount_percent": "0", "line_discount": 0,
-            "line_total": 3_000_000,
-        },
-        {
-            "description": "Air", "quantity": "200", "unit": "m²",
-            "unit_price": 40_000, "line_gross": 8_000_000,
-            "line_discount_percent": "0", "line_discount": 0,
-            "line_total": 8_000_000,
-        },
-    ]
-    value["totals"].update({
-        "subtotal": 11_000_000, "taxable_base": 11_000_000,
-        "tax": 0, "total": 11_000_000,
-    })
-
-    pdf = render_project_document_pdf(value)
-    content = " ".join(text(pdf).split())
-    runs = visible_text_runs(pdf)
+def test_every_brand_names_each_document_correctly_on_its_own_paper(brand, document_type, title):
+    pdf = render_project_document_pdf(branded(brand, document_type))
     page = reader(pdf).pages[0]
-    width = float(page.mediabox.width)
-    height = float(page.mediabox.height)
+    assert float(page.mediabox.width) == pytest.approx(419.53 if brand == "hollawall" else 595.28, abs=.5)
+    largest = max(visible_text_runs(pdf), key=lambda run: run["size"])
+    assert largest["text"] == title
+    assert len(reader(pdf).pages) == 1
 
-    assert "20 November 2026" in content
-    assert "VALID UNTIL" in content
-    assert "27 November 2026" in content
-    assert "Evanvun" in content
-    assert xobject_count(pdf) >= 2  # Canonical master plus canonical sign-off artwork.
-    for expected in ("Tanah", "Rp 3.000.000", "Air", "Rp 8.000.000", "Rp 11.000.000"):
+
+@pytest.mark.parametrize("brand", BRANDS)
+def test_quotation_shows_validity_and_deposit_rounded_half_up(brand):
+    value = branded(brand, "quotation", valid_until="2026-11-17", deposit_percent="50")
+    value["totals"].update({"subtotal": 3, "taxable_base": 3, "total": 3})
+    content = flat(render_project_document_pdf(value))
+    assert "Berlaku sampai 17 November 2026" in content
+    assert "50% Rp 2" in content
+
+
+@pytest.mark.parametrize("brand", BRANDS)
+def test_invoice_reconciles_discount_and_tax_without_asking_for_a_deposit(brand):
+    value = branded(brand, tax_percent="11")
+    value["totals"].update({"document_discount": 500_000, "taxable_base": 2_000_000, "tax": 220_000, "total": 2_220_000})
+    content = flat(render_project_document_pdf(value))
+    for expected in ("Jatuh tempo 10 November 2026", "Subtotal Rp 2.500.000", "Diskon -Rp 500.000", "Pajak 11% Rp 220.000", "Total Rp 2.220.000"):
         assert expected in content
-    dynamic = [run for run in runs if run["text"] in {
-        "GGWP", "Gatau", "QTN/001", "20 November 2026", "VALID UNTIL", "27 November 2026", "Tanah", "Air",
-        "Rp 10.000", "Rp 40.000", "300 m²", "200 m²",
-        "Rp 3.000.000", "Rp 8.000.000", "Rp 11.000.000",
-    }]
-    assert dynamic and min(run["size"] for run in dynamic) >= 9
-    assert all(0 <= run["x"] <= run["right"] <= width and 0 <= run["y"] <= height for run in dynamic)
-
-    by_text = {}
-    for run in runs:
-        by_text.setdefault(run["text"], []).append(run)
-    issue_date_y = by_text["20 November 2026"][0]["y"]
-    validity_y = by_text["VALID UNTIL"][0]["y"]
-    assert validity_y >= height * .775
-    assert issue_date_y - validity_y >= 14
-    ppm_right = max(run["right"] for key in ("Rp 10.000", "Rp 40.000") for run in by_text[key])
-    quantity_right = max(run["right"] for key in ("300 m²", "200 m²") for run in by_text[key])
-    item_total_right = max(run["right"] for key in ("Rp 3.000.000", "Rp 8.000.000") for run in by_text[key])
-    assert ppm_right < quantity_right < item_total_right
-    assert item_total_right == pytest.approx(width * .928, abs=2)
+    assert "%" not in content.replace("Pajak 11%", "")
 
 
-@pytest.mark.parametrize("brand", ["hollawall", "hojja", "texturin-surabaya", "texturin-bali"])
-def test_dp_invoice_does_not_calculate_a_second_deposit(brand):
-    value = snapshot()
-    value["project"]["company"] = brand
-    value["document"].update({"template_key": brand, "document_type": "invoice", "invoice_kind": "DP"})
-    value["lines"][0].update({"description": "Uang muka", "quantity": "1", "unit": "termin", "unit_price": 2_500_000})
-    runs = visible_text_runs(render_project_document_pdf(value))
-    rendered = " ".join(run["text"] for run in runs)
-    assert "Rp 2.500.000" in rendered
-    assert "Rp 750.000" not in rendered
-    assert "Rp 1.250.000" not in rendered
+def test_zero_discount_and_tax_are_not_printed():
+    content = flat(render_project_document_pdf(snapshot()))
+    assert "Diskon" not in content and "Pajak" not in content and "Subtotal" not in content
 
 
-@pytest.mark.parametrize("brand", ["texturin-surabaya", "texturin-bali"])
-def test_texturin_item_description_stays_in_its_column_and_project_image_is_visible(brand):
-    value = snapshot(line_count=2)
-    value["project"]["company"] = brand
-    value["document"].update({"template_key": brand, "document_type": "sales_order", "project_image_url": project_image_data_url()})
+@pytest.mark.parametrize("brand", BRANDS)
+def test_receipt_acknowledges_who_paid_how_much_and_for_which_invoice(brand):
+    value = branded(brand, "receipt", applied_invoice_number="INV/HW/2026/000009", client_signatory="Bapak Arif")
+    value["allocations"] = [{"amount": 2_500_000, "transaction_date": "2026-11-02"}]
+    content = flat(render_project_document_pdf(value))
+    for expected in (
+        "Rp 2.500.000", "Dua juta lima ratus ribu rupiah", "Diterima dari PT Cempaka Abadi (Bapak Arif)",
+        "Invoice INV/HW/2026/000009", "Project Lobby Cempaka", "2 November 2026", "Penerima",
+    ):
+        assert expected in content
+    # The company signs a receipt, and it asks for nothing.
+    assert content.rindex("Penerima") > content.rindex("Bapak Arif")
+    assert "1234567890" not in content and "Produksi wall branding" not in content
+
+
+@pytest.mark.parametrize(("amount", "words"), [
+    (1, "satu"), (11, "sebelas"), (19, "sembilan belas"), (100, "seratus"), (1_000, "seribu"),
+    (21_111, "dua puluh satu ribu seratus sebelas"), (1_000_000, "satu juta"),
+    (9_512_613_281, "sembilan miliar lima ratus dua belas juta enam ratus tiga belas ribu dua ratus delapan puluh satu"),
+])
+def test_amounts_are_spelled_in_indonesian(amount, words):
+    assert _amount_words(amount) == words
+
+
+@pytest.mark.parametrize("brand", BRANDS)
+def test_long_documents_keep_totals_with_the_last_item_and_large_amounts_on_one_line(brand):
+    value = branded(brand, "sales_order", line_count=30)
+    for line in value["lines"]:
+        line.update({"unit_price": 12_500_000_000, "line_gross": 31_250_000_000, "line_total": 31_250_000_000})
+    value["totals"].update({"subtotal": 937_500_000_000, "taxable_base": 937_500_000_000, "total": 937_500_000_000})
     pdf = render_project_document_pdf(value)
-    runs = visible_text_runs(pdf)
-    description = [run for run in runs if "Produksi wall branding" in run["text"]]
-    prices = [run for run in runs if run["text"] == "Rp 1.000.000"]
-    assert len(description) == len(prices) == 2
-    assert max(run["right"] for run in description) < min(run["x"] for run in prices)
-    assert (4, 3) in image_dimensions(pdf)
+    pages = [(page.extract_text() or "").replace(NBSP, " ") for page in reader(pdf).pages]
+    assert len(pages) > 1
+    assert sum(page.count("Rp 31.250.000.000") for page in pages) == 30
+    assert "nomor 30" in " ".join(pages[-1].split())
+    assert "Total" in pages[-1] and "1234567890" in pages[-1]
+    assert all("Deskripsi" in page for page in pages)
+    assert f"Halaman {len(pages)} / {len(pages)}" in pages[-1]
 
 
-def test_hollawall_due_date_is_above_the_table_header():
-    value = snapshot()
-    runs = visible_text_runs(render_project_document_pdf(value))
-    due = next(run for run in runs if run["text"] == "DUE DATE")
-    height = float(reader(render_project_document_pdf(value)).pages[0].mediabox.height)
-    assert due["y"] > height * (1 - .267)
+@pytest.mark.parametrize("brand", BRANDS)
+def test_long_terms_flow_over_pages_and_end_with_the_sign_off(brand):
+    pdf = render_project_document_pdf(branded(brand, payment_terms="Ketentuan pembayaran khusus. " * 300 + "AKHIR-KETENTUAN"))
+    pages = [page.extract_text() or "" for page in reader(pdf).pages]
+    assert len(pages) > 1
+    assert "AKHIR-KETENTUAN" in " ".join(pages)
+    assert "Pembayaran ke" in pages[-1]
 
 
-def test_texturin_bali_due_date_has_space_above_table_header():
-    value = snapshot(line_count=3)
-    value["project"]["company"] = "texturin-bali"
-    value["document"]["template_key"] = "texturin-bali"
-    pdf = render_project_document_pdf(value)
-    due = next(run for run in visible_text_runs(pdf) if run["text"] == "DUE DATE")
-    height = float(reader(pdf).pages[0].mediabox.height)
-    assert due["y"] >= height * (1 - .258)
+def test_texturin_terms_follow_the_agreed_signature_fee():
+    content = flat(render_project_document_pdf(branded("texturin-surabaya", "quotation", deposit_percent="45")))
+    assert "signature fee sebesar 45%" in content
+    assert "signature fee sebesar 30%" not in content
+    assert "Signature fee 45% Rp 1.125.000" in content
+    assert "signature fee" not in flat(render_project_document_pdf(branded("texturin-surabaya"))).lower()
 
 
-def test_hojja_number_does_not_overlap_its_label():
-    value = snapshot()
-    value["project"]["company"] = "HOJJA"
-    value["document"]["template_key"] = "HOJJA"
-    runs = visible_text_runs(render_project_document_pdf(value))
-    label = next(run for run in runs if run["text"] == "Letter ID")
-    number = next(run for run in runs if run["text"] == value["document"]["official_number"])
-    assert label["right"] + 3 < number["x"]
+def test_item_details_show_size_original_price_and_line_discount():
+    value = branded("hojja", "quotation")
+    value["lines"][0].update({"line_discount": 125_000, "line_discount_percent": "5.0000", "line_total": 2_375_000})
+    value["lines"][0]["commercial_meta"] = {"width": "2.20", "height": "1.4", "dimension_unit": "m", "original_price": 1_250_000, "display_quantity": "1"}
+    content = flat(render_project_document_pdf(value))
+    for expected in ("2,2 × 1,4 m", "Diskon 5%", "Rp 1.250.000"):
+        assert expected in content
 
 
-def test_hojja_project_image_is_visible_with_multiple_items():
-    value = snapshot(line_count=2)
-    value["project"]["company"] = "HOJJA"
-    value["document"].update({"template_key": "HOJJA", "project_image_url": project_image_data_url()})
-    assert (4, 3) in image_dimensions(render_project_document_pdf(value))
+@pytest.mark.parametrize("brand", BRANDS)
+@pytest.mark.parametrize("document_type", ["quotation", "invoice"])
+def test_project_image_fits_on_the_page_of_a_short_document(brand, document_type):
+    buffer = io.BytesIO()
+    PillowImage.new("RGB", (900, 520), (220, 30, 40)).save(buffer, format="JPEG")
+    image = "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+    pdf = render_project_document_pdf(branded(brand, document_type, project_image_url=image))
+    assert len(reader(pdf).pages) == 1
+    assert (900, 520) in image_dimensions(pdf)
 
 
-@pytest.mark.parametrize("brand", ["hollawall", "hojja", "texturin-surabaya", "texturin-bali"])
-def test_explicit_template_overrides_other_brand_names(brand):
-    value = snapshot()
-    value["project"]["company"] = "TEXTURIN-Surabaya" if brand != "texturin-surabaya" else "HOJJA"
-    value["document"]["template_key"] = brand
-    pdf = render_project_document_pdf(value)
-    expected_width = 419.53 if brand == "hollawall" else 595.28
-    assert float(reader(pdf).pages[0].mediabox.width) == pytest.approx(expected_width, abs=.5)
-    assert brand.replace("-", " ").split()[0] in " ".join(text(pdf).lower().split())
-
-
-@pytest.mark.parametrize("brand", ["hollawall", "hojja", "texturin-bali"])
-def test_long_payment_terms_are_paginated_without_losing_the_end(brand):
-    value = snapshot()
-    value["project"]["company"] = brand
-    value["document"].update({"template_key": brand, "payment_terms": "Ketentuan pembayaran khusus. " * 300 + "AKHIR-KETENTUAN"})
-    pdf = render_project_document_pdf(value)
-    assert len(reader(pdf).pages) > 1
-    assert "AKHIR-KETENTUAN" in text(pdf)
-
-
-@pytest.mark.parametrize("brand", ["hollawall", "hojja", "texturin-surabaya", "texturin-bali"])
-def test_multi_item_quotation_keeps_deposit_amount(brand):
-    value = snapshot(line_count=4)
-    value["project"]["company"] = brand
-    value["document"].update({"template_key": brand, "document_type": "sales_order", "deposit_percent": "50"})
-    content = " ".join(text(render_project_document_pdf(value)).split())
-    assert "Rp 5.000.000" in content
-
-
-@pytest.mark.parametrize("brand", ["hollawall", "hojja", "texturin-surabaya", "texturin-bali"])
+@pytest.mark.parametrize("brand", BRANDS)
 def test_long_customer_and_project_names_stay_within_the_page(brand):
     value = snapshot()
     value["project"].update({
@@ -684,114 +281,13 @@ def test_long_customer_and_project_names_stay_within_the_page(brand):
     assert all(0 <= run["x"] <= run["right"] <= width for run in runs)
 
 
-@pytest.mark.parametrize("brand", ["hollawall", "hojja", "texturin-bali"])
+@pytest.mark.parametrize("brand", BRANDS)
 def test_custom_notes_are_visible_in_the_pdf(brand):
     value = snapshot()
     value["project"]["company"] = brand
     value["document"].update({"template_key": brand, "notes": "Catatan khusus untuk pelanggan."})
     rendered = " ".join(run["text"] for run in visible_text_runs(render_project_document_pdf(value)))
     assert "Catatan khusus untuk pelanggan." in rendered
-
-
-@pytest.mark.parametrize("brand", ["hollawall", "hojja", "texturin-surabaya", "texturin-bali"])
-def test_quotation_deposit_rounds_half_up_like_the_invoice(brand):
-    value = snapshot()
-    value["project"]["company"] = brand
-    value["document"].update({"template_key": brand, "document_type": "sales_order", "deposit_percent": "50"})
-    value["totals"].update({"subtotal": 3, "total": 3})
-    runs = visible_text_runs(render_project_document_pdf(value))
-    assert any(run["text"] == "Rp 2" for run in runs)
-
-
-def test_texturin_long_terms_use_paginated_flow_without_losing_content_or_signoff():
-    value = snapshot(line_count=2)
-    value["project"].update({
-        "name": "Gatau", "client_name": "GGWP", "client_company": "",
-        "company": "TEXTURIN-Surabaya", "wallet": "TX SBY(216)",
-    })
-    value["issuer"].update({
-        "issuer_key": "texturin-surabaya", "display_name": "Texturin Surabaya",
-        "bank_details": {"bank": "BCA", "account_number": "123", "account_name": "Evan Setyawan"},
-    })
-    marker = "AKHIR-KETENTUAN-TERVERIFIKASI"
-    value["document"].update({
-        "document_type": "sales_order", "template_key": "TEXTURIN-SURABAYA",
-        "official_number": "QTN/LONG", "issue_date": "2026-11-20",
-        "valid_until": "2026-11-27", "deposit_percent": "45",
-        "payment_terms": (("Ketentuan pembayaran khusus Project. " * 230) + marker)[:9_000],
-        "notes": "Catatan quotation tetap terbaca.",
-    })
-
-    pdf = render_project_document_pdf(value)
-    content = " ".join(text(pdf).split())
-
-    assert len(reader(pdf).pages) >= 2
-    assert marker in content
-    assert "Pengecatan dilakukan pada bidang tembok/plafon yang siap dicat." in content
-    assert "Hasil aplikasi ditargetkan 80% sesuai sampel karena proses handmade." in content
-    assert "Persetujuan penawaran disertai pembayaran signature fee sebesar 45%" in content
-    assert "signature fee sebesar 30%" not in content
-    assert "BANK DETAILS" in content
-    assert "SIGNATURE FEE (45%)" in content
-    assert (283, 244) in image_dimensions(pdf)  # Canonical Evanvun sign-off, including later pages.
-    final_page = reader(pdf).pages[-1]
-    assert "BANK DETAILS" in (final_page.extract_text() or "")
-    assert (283, 244) in page_image_dimensions(final_page)
-
-
-def test_hojja_three_line_document_never_omits_the_third_billed_artwork():
-    value = snapshot(line_count=3)
-    value["project"]["company"] = "HOJJA"
-    value["issuer"]["display_name"] = "HOJJA ArtHouse"
-    value["document"]["template_key"] = "HOJJA"
-
-    content = " ".join(text(render_project_document_pdf(value)).split())
-
-    assert "Produksi wall branding area lobby nomor 1" in content
-    assert "Produksi wall branding area lobby nomor 2" in content
-    assert "Produksi wall branding area lobby nomor 3" in content
-
-
-def test_master_invoice_visibly_reconciles_tax_and_due_date_without_quotation_terms():
-    value = snapshot()
-    value["project"].update({"company": "TEXTURIN-Surabaya", "wallet": "TX SBY(216)"})
-    value["document"].update({
-        "document_type": "invoice", "invoice_kind": "FINAL",
-        "template_key": "TEXTURIN-SURABAYA", "payment_terms": "Lunas sebelum pemasangan.",
-    })
-    value["totals"].update({"taxable_base": 2_500_000, "tax": 275_000, "total": 2_775_000})
-
-    pdf = render_project_document_pdf(value)
-    content = " ".join(text(pdf).split())
-    runs = visible_text_runs(pdf)
-    page_height = float(reader(pdf).pages[0].mediabox.height)
-    by_text = {run["text"]: run for run in runs}
-
-    assert "DUE DATE" in content
-    assert "10 November 2026" in by_text
-    assert by_text["DUE DATE"]["y"] >= page_height * .775
-    assert by_text["03 November 2026"]["y"] - by_text["DUE DATE"]["y"] >= 14
-    assert "Pajak" in content
-    assert "Rp 275.000" in content
-    assert "Rp 2.775.000" in content
-    assert "Penawaran berlaku" not in content
-
-
-def test_receipt_pdf_is_an_acknowledgement_not_an_invoice_or_deposit_request():
-    value = snapshot()
-    value["document"].update({"document_type": "receipt", "invoice_kind": None})
-
-    content = " ".join(text(render_project_document_pdf(value)).split())
-
-    assert "RECEIPT" in content
-    assert "Telah diterima dari" in content
-    assert "Rp 2.500.000" in content
-    assert "Diterima oleh" in content
-    assert "Bapak Arif" in content
-    assert "Diterima oleh Bapak Arif" in content
-    assert "Produksi wall branding area lobby" not in content
-    assert "Down Payment" not in content
-    assert "Total DP" not in content
 
 
 def test_renderer_produces_deterministic_a5_branded_pdf():
@@ -811,7 +307,7 @@ def test_renderer_produces_deterministic_a5_branded_pdf():
     content = text(first)
     assert "Hollawall" in content
     assert "CV Holla Berkreasi" in content
-    assert "INVOICE" in content
+    assert "Invoice" in content
     assert "INV/HW/2026/000001" in content
     assert "PT Cempaka Abadi" in content
     assert "Lobby Cempaka" in content
@@ -831,8 +327,8 @@ def test_renderer_paginates_long_tables_and_repeats_headers():
         if "Produksi wall branding" in (page_text := (page.extract_text() or ""))
     ]
     assert len(item_pages) >= 3
-    assert all("DESCRIPTION" in page_text and "JUMLAH" in page_text for page_text in item_pages)
-    assert all("Hollawall" in (page.extract_text() or "") for page in document.pages)
+    assert all("Deskripsi" in page_text and "Jumlah" in page_text for page_text in item_pages)
+    assert all("INV/HW/2026/000001" in (page.extract_text() or "") for page in document.pages)
     assert f"Halaman {len(document.pages)} / {len(document.pages)}" in text(pdf)
 
 
@@ -841,9 +337,9 @@ def test_renderer_marks_non_issued_states_and_returns_repository_artifact():
     void_pdf = render_project_document_pdf(snapshot(status="void"))
     superseded_pdf = render_project_document_pdf(snapshot(status="superseded"))
 
-    assert "DRAFT" in text(draft_pdf)
-    assert "VOID" in text(void_pdf)
-    assert "SUPERSEDED" in text(superseded_pdf)
+    assert "DRAF" in text(draft_pdf)
+    assert "BATAL" in text(void_pdf)
+    assert "DIGANTI" in text(superseded_pdf)
     artifact, version = render_project_document_artifact(snapshot())
     assert artifact == render_project_document_pdf(snapshot())
     assert version == RENDERER_VERSION
@@ -918,6 +414,8 @@ def test_renderer_escapes_every_external_paragraph_value(path):
         value["project"]["client_company"] = ""
         value["project"]["client_name"] = ""
         value["project"]["client_contact"] = ""
+    if path == ("document", "valid_until"):
+        value["document"]["document_type"] = "quotation"
     _set_nested(value, path, HOSTILE_TEXT)
 
     content = "".join(text(render_project_document_pdf(value, logo_path=None)).split())

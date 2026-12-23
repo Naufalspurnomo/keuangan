@@ -234,6 +234,40 @@ def _service(repository: Any) -> ProjectDocumentService:
     return ProjectDocumentService(repository)
 
 
+# Repository reasons the person can act on. Anything else stays generic so
+# internal details never reach the browser.
+_CONFLICT_MESSAGES = (
+    ("optimistic lock version conflict", "Data ini baru saja diubah. Muat ulang, lalu coba lagi."),
+    ("version is stale", "Data ini baru saja diubah. Muat ulang, lalu coba lagi."),
+    ("requires exactly one active issued Sales Order", "Terbitkan Sales Order dulu."),
+    ("exceeds residual commercial amount", "Nilainya melebihi sisa yang belum ditagih."),
+    ("invoice residual commercial amount", "Semua nilai Project sudah ditagih."),
+    ("active FINAL invoice must be voided first", "Batalkan invoice pelunasan dulu."),
+    ("active FINAL invoice already exists", "Invoice pelunasan sudah ada."),
+    ("cannot be voided while issued invoices exist", "Batalkan invoice yang sudah terbit dulu."),
+    ("requires an accepted quotation", "Quotation harus Deal dulu."),
+    ("must equal the accepted quotation", "Nilai Sales Order harus sama dengan Quotation yang Deal."),
+    ("cannot be below issued invoice total", "Nilainya lebih kecil dari invoice yang sudah terbit."),
+    ("active issued Sales Order already exists", "Sales Order sudah terbit."),
+    ("receipt total exceeds invoice outstanding", "Nilainya melebihi sisa invoice."),
+    ("a pending revision already exists", "Revisinya sudah ada, lanjutkan draf itu."),
+    ("already has an accepted quotation", "Project ini sudah punya Quotation yang Deal."),
+    ("quotation has already been dealt", "Quotation ini sudah Deal."),
+    ("draft Sales Order is required", "Sales Order Project ini sudah terbit. Revisi Sales Order kalau nilainya berubah."),
+    ("Deal draft cannot be discarded", "Draf ini bagian dari Deal. Ubah saja isinya."),
+    ("payment profile", "Rekening untuk dokumen ini belum diatur."),
+    ("completed projects only allow", "Project sudah selesai, hanya bisa membuat invoice pelunasan."),
+    ("planned or active project", "Aktifkan Project ini dulu."),
+)
+
+
+def _conflict_message(reason: str) -> str:
+    return next(
+        (message for marker, message in _CONFLICT_MESSAGES if marker in reason),
+        "Belum bisa diproses. Muat ulang, lalu coba lagi.",
+    )
+
+
 def create_project_document_blueprint(repository: Any) -> Blueprint:
     blueprint = Blueprint(
         "project_document_api", __name__, url_prefix="/api/dashboard/v1"
@@ -805,14 +839,12 @@ def create_project_document_blueprint(repository: Any) -> Blueprint:
             if "optimistic lock version conflict" in str(exception)
             else "project_document_conflict"
         )
-        return _error(
-            code, "Project or document state conflicts with the request", 409
-        )
+        return _error(code, _conflict_message(str(exception)), 409)
 
     @blueprint.errorhandler(ProjectDocumentUnavailable)
     def project_document_unavailable(_exception: ProjectDocumentUnavailable):
         return _error(
-            "project_document_unavailable", "Project document service temporarily unavailable", 503
+            "project_document_unavailable", "Dokumen sedang tidak bisa diakses. Coba lagi sebentar.", 503
         )
 
     @blueprint.errorhandler(DocumentCalculationError)
@@ -820,7 +852,7 @@ def create_project_document_blueprint(repository: Any) -> Blueprint:
     @blueprint.errorhandler(ValueError)
     def invalid_project_document_request(_exception: Exception):
         return _error(
-            "invalid_project_document_request", "Project or document request is invalid", 422
+            "invalid_project_document_request", "Ada isian yang belum sesuai. Periksa lagi.", 422
         )
 
     return blueprint
