@@ -2,7 +2,7 @@ import { strToU8, zipSync } from 'fflate'
 
 import type { AgentCell, AgentColumnType, AgentFileContent, AgentFileSection } from './agentApi'
 import regularFontUrl from './assets/Montserrat-Regular.ttf?url'
-import semiBoldFontUrl from './assets/Montserrat-SemiBold.ttf?url'
+import semiBoldFontUrl from './assets/Montserrat-SemiBold-latin.ttf?url'
 import logoUrl from './assets/hollawall-logo.png'
 
 type TableSection = Extract<AgentFileSection, { kind: 'table' }>

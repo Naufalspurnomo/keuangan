@@ -529,5 +529,3 @@ def calculate(expression: str) -> Decimal:
             return visit(ast.parse(expression.replace("%", "/100").strip(), mode="eval")).quantize(Decimal("0.0001")).normalize() + 0
     except (SyntaxError, InvalidOperation, DivisionByZero, RecursionError) as exc:
         raise DataError("Ekspresi hitung tidak valid.") from exc
-
-
