@@ -14,7 +14,10 @@ const statusOrder: ProjectStatus[] = ['active', 'completed', 'cancelled']
 type StoredProjectView = { year?: number; company?: 'all' | CompanyId; status?: 'all' | ProjectStatus; query?: string; page?: number }
 
 function storedProjectView(): StoredProjectView {
-  try { return JSON.parse(sessionStorage.getItem(PROJECT_VIEW_KEY) ?? '{}') as StoredProjectView } catch { return {} }
+  try {
+    const value = JSON.parse(sessionStorage.getItem(PROJECT_VIEW_KEY) ?? '{}')
+    return value && typeof value === 'object' ? value as StoredProjectView : {}
+  } catch { return {} }
 }
 
 export function projectSnapshotYear(workspace: FinanceWorkspace) {

@@ -44,7 +44,7 @@ describe('global presensi workspace', () => {
     vi.stubGlobal('fetch', fetchMock)
   })
 
-  afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/') })
 
   it('filters by exact employee and destination identities', async () => {
     fetchMock.mockImplementation(async (url: string) => {
@@ -82,6 +82,17 @@ describe('global presensi workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Karyawan' }))
 
     expect(screen.getByDisplayValue('Ari')).toBeTruthy()
+  })
+
+  it('reads the employee view from hash parameters and preserves unrelated parameters', () => {
+    window.history.replaceState(null, '', '#presensi?source=deep-link&view=karyawan')
+    render(<PresensiWorkspace localProjects={[]} />)
+
+    expect(screen.getByRole('heading', { name: 'Karyawan' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Presensi harian' }))
+    expect(window.location.hash).toBe('#presensi?source=deep-link')
+    fireEvent.click(screen.getByRole('button', { name: 'Karyawan' }))
+    expect(window.location.hash).toBe('#presensi?source=deep-link&view=karyawan')
   })
 
   it('isolates a portaled employee dialog while preserving its nested view', async () => {

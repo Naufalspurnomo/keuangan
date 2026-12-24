@@ -1,8 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 
+import { defaultReportFilters } from './financeView'
 import { seedDemoFinanceWorkspace } from './demoFinanceFixtures'
 import ReportsWorkspace from './ReportsWorkspace'
+
+beforeEach(() => { sessionStorage.clear() })
 
 
 describe('canonical report center', () => {
@@ -35,5 +38,26 @@ describe('canonical report center', () => {
     render(<ReportsWorkspace workspace={workspace} />)
     expect(screen.queryByText(/Sampai belum ada transaksi/)).not.toBeInTheDocument()
     expect(screen.getByText(new RegExp(`Sampai .*${lastDate.slice(0, 4)}`))).toBeInTheDocument()
+  })
+
+  it('ignores malformed stored report dates and restores valid ones', () => {
+    const workspace = seedDemoFinanceWorkspace()
+    const defaults = defaultReportFilters(workspace)
+    sessionStorage.setItem('hollawall-report-view-v1', JSON.stringify({
+      filters: { dateFrom: 'bukan-tanggal', dateTo: '2026-99-99' },
+      reportType: 'cashflow',
+    }))
+    const first = render(<ReportsWorkspace workspace={workspace} />)
+    expect(screen.getByLabelText('Dari tanggal')).toHaveValue(defaults.dateFrom)
+    expect(screen.getByLabelText('Sampai tanggal')).toHaveValue(defaults.dateTo)
+    first.unmount()
+
+    sessionStorage.setItem('hollawall-report-view-v1', JSON.stringify({
+      filters: { dateFrom: '2026-01-02', dateTo: '2026-02-03' },
+      reportType: 'cashflow',
+    }))
+    render(<ReportsWorkspace workspace={workspace} />)
+    expect(screen.getByLabelText('Dari tanggal')).toHaveValue('2026-01-02')
+    expect(screen.getByLabelText('Sampai tanggal')).toHaveValue('2026-02-03')
   })
 })

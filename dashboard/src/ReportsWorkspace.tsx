@@ -31,6 +31,13 @@ import { useNotification } from './Notifications'
 const REPORT_VIEW_KEY = 'hollawall-report-view-v1'
 type StoredReportView = { filters?: Partial<ReportFilters>; reportType?: CanonicalReportType; extraOpen?: boolean }
 
+function storedDate(value: unknown, fallback: string): string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return fallback
+  const [year, month, day] = value.split('-').map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day))
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? value : fallback
+}
+
 function storedReportView(workspace: FinanceWorkspace): { filters: ReportFilters; reportType: CanonicalReportType; extraOpen: boolean } {
   const defaults = defaultReportFilters(workspace)
   try {
@@ -40,8 +47,8 @@ function storedReportView(workspace: FinanceWorkspace): { filters: ReportFilters
     const choice = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T => typeof value === 'string' && allowed.includes(value as T) ? value as T : fallback
     return {
       filters: {
-        dateFrom: typeof filters.dateFrom === 'string' ? filters.dateFrom : defaults.dateFrom,
-        dateTo: typeof filters.dateTo === 'string' ? filters.dateTo : defaults.dateTo,
+        dateFrom: storedDate(filters.dateFrom, defaults.dateFrom),
+        dateTo: storedDate(filters.dateTo, defaults.dateTo),
         company: choice(filters.company, ['all', ...options.companies], defaults.company),
         projectId: choice(filters.projectId, ['all', ...options.projects.map((item) => item.id)], defaults.projectId),
         scope: choice(filters.scope, ['all', 'project', 'office'], defaults.scope),
@@ -155,7 +162,7 @@ function Filters({ filters, setFilters, workspace, extraOpen, setExtraOpen }: { 
 
 export default function ReportsWorkspace({ workspace }: { workspace: FinanceWorkspace }) {
   const notify = useNotification()
-  const initialView = useRef(storedReportView(workspace)).current
+  const initialView = useState(() => storedReportView(workspace))[0]
   const [filters, setFilters] = useState(initialView.filters)
   const [reportType, setReportType] = useState<CanonicalReportType>(initialView.reportType)
   const [extraOpen, setExtraOpen] = useState(initialView.extraOpen)

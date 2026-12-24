@@ -25,8 +25,22 @@ type PeriodFilter = 'today' | 'all' | 'range'
 const PAGE_SIZE = 50
 const DELETE_DATE = new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' })
 
+function employeeViewFromHash() {
+  const [, query = ''] = window.location.hash.split('?')
+  return new URLSearchParams(query).get('view') === 'karyawan'
+}
+
+function employeeViewHash(showEmployees: boolean) {
+  const [page, query = ''] = window.location.hash.split('?')
+  const params = new URLSearchParams(query)
+  if (showEmployees) params.set('view', 'karyawan')
+  else params.delete('view')
+  const rest = params.toString()
+  return `${page || '#presensi'}${rest ? `?${rest}` : ''}`
+}
+
 export default function PresensiWorkspace({ localProjects, csrfToken = '' }: { localProjects?: readonly LocalDestination[]; csrfToken?: string }) {
-  const initialEmployees = window.location.hash === '#presensi?view=karyawan'
+  const initialEmployees = employeeViewFromHash()
   const [employees, setEmployees] = useState(initialEmployees)
   const [employeesVisited, setEmployeesVisited] = useState(initialEmployees)
   const [historyTarget, setHistoryTarget] = useState<{ id: string; name: string } | null>(null)
@@ -34,7 +48,7 @@ export default function PresensiWorkspace({ localProjects, csrfToken = '' }: { l
   const selectView = (showEmployees: boolean) => {
     if (showEmployees) setEmployeesVisited(true)
     setEmployees(showEmployees)
-    window.history.replaceState(window.history.state, '', showEmployees ? '#presensi?view=karyawan' : '#presensi')
+    window.history.replaceState(window.history.state, '', employeeViewHash(showEmployees))
   }
   return <>
     <nav className="book-switch employee-nav" aria-label="Menu presensi">
