@@ -20,11 +20,18 @@ env:
   WHATSAPP_PROVIDER_EXPECTED_OFF: "0"
 
 jobs:
+  # Rumahweb's edge intermittently blocks individual GitHub runner IPs (403 on
+  # every /admin/api URL, or network unreachable) while the app is healthy. A
+  # failed first attempt is therefore repeated once on a fresh runner, and only
+  # a second failure fails the run and opens an incident.
   smoke:
     name: Live production acceptance
     runs-on: ubuntu-24.04
     timeout-minutes: 8
-    steps:
+    continue-on-error: true
+    outputs:
+      passed: ${{ steps.verdict.outputs.passed }}
+    steps: &smoke_steps
       - name: Check out smoke verifier
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -67,7 +74,9 @@ jobs:
               printf 'anonymous_denial_attempt=%s http=%s bytes=%s url=%s\n' \
                 "$attempt" "$code" "$bytes" "$url"
               case "$code" in
-                401|403) denied=true; break ;;
+                # The app answers 401. A 403 here is the hosting edge blocking the
+                # runner, which proves nothing about the app's access control.
+                401) denied=true; break ;;
               esac
               sleep 3
             done
@@ -230,8 +239,35 @@ jobs:
           print('production_acceptance=ok')
           PY
 
+      - name: Record verdict
+        id: verdict
+        run: echo 'passed=true' >> "$GITHUB_OUTPUT"
+
+      - name: Describe the blocked request
+        if: failure()
+        run: |
+          printf 'runner_ip=%s\n' "$(curl --silent --max-time 10 https://api.ipify.org || echo unknown)"
+          printf 'edge_response='
+          curl --silent --max-time 20 --write-out ' http=%{http_code}\n' \
+            "$SITE_ORIGIN/admin/api/snapshot.php" | head -c 300 || true
+
+  retry:
+    name: Live production acceptance (fresh runner)
+    needs: smoke
+    if: ${{ !cancelled() && needs.smoke.outputs.passed != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps: *smoke_steps
+
+  incident:
+    name: Incident bookkeeping
+    needs: [smoke, retry]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
       - name: Close recovered incident
-        if: success()
+        if: needs.smoke.outputs.passed == 'true' || needs.retry.result == 'success'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           INCIDENT_TITLE: ${{ env.INCIDENT_TITLE }}
@@ -259,7 +295,7 @@ jobs:
             }
 
       - name: Open or update production incident
-        if: failure()
+        if: needs.retry.result == 'failure'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           INCIDENT_TITLE: ${{ env.INCIDENT_TITLE }}

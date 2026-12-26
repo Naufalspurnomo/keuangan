@@ -6,6 +6,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import yaml
+
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "check_public_surface.py"
@@ -194,3 +196,17 @@ def test_production_smoke_uses_bounded_public_surface_checker() -> None:
     )[0]
     assert "for attempt in {1..8}" in proxy
     assert "authenticated_snapshot_proxy=failed" in proxy
+
+
+def test_production_smoke_retries_on_a_fresh_runner_before_alerting() -> None:
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    jobs = workflow["jobs"]
+    assert jobs["retry"]["steps"] == jobs["smoke"]["steps"]
+    assert jobs["retry"]["needs"] == "smoke"
+    assert "needs.smoke.outputs.passed != 'true'" in jobs["retry"]["if"]
+    assert jobs["smoke"]["continue-on-error"] is True
+    assert "continue-on-error" not in jobs["retry"]
+    assert jobs["smoke"]["steps"][-2]["id"] == "verdict"
+    close, alert = jobs["incident"]["steps"]
+    assert "needs.retry.result == 'success'" in close["if"]
+    assert alert["if"] == "needs.retry.result == 'failure'"
