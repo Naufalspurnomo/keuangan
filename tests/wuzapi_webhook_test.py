@@ -115,8 +115,7 @@ class WuzapiWebhookTests(unittest.TestCase):
 
             with self.subTest(event_type=event_type), app.test_request_context(
                 "/webhook", method="POST", data={"jsonData": json.dumps(payload)}
-            ), patch("handlers.wuzapi_webhook.is_sender_allowed") as allowlist, \
-                 patch("handlers.wuzapi_webhook.send_wuzapi_reply") as reply:
+            ), patch("handlers.wuzapi_webhook.is_sender_allowed") as allowlist:
                 response, status_code = handle_wuzapi_webhook(
                     flask_request=request,
                     process_message=lambda *_args: self.fail("non-message event was processed"),
@@ -126,7 +125,6 @@ class WuzapiWebhookTests(unittest.TestCase):
             self.assertEqual(status_code, 200)
             self.assertEqual(response.get_json()["status"], "ignored_event")
             allowlist.assert_not_called()
-            reply.assert_not_called()
 
     def test_unauthorized_identity_fails_closed_before_deduplication(self):
         app = Flask(__name__)
@@ -149,8 +147,7 @@ class WuzapiWebhookTests(unittest.TestCase):
         with app.test_request_context(
             "/webhook", method="POST", data={"jsonData": json.dumps(payload)}
         ), patch("handlers.wuzapi_webhook.is_sender_allowed", return_value=False), \
-             patch("handlers.wuzapi_webhook.is_message_duplicate") as dedupe, \
-             patch("handlers.wuzapi_webhook.send_wuzapi_reply"):
+             patch("handlers.wuzapi_webhook.is_message_duplicate") as dedupe:
             response, status_code = handle_wuzapi_webhook(
                 flask_request=request,
                 process_message=lambda *_args: self.fail("unauthorized message was processed"),
@@ -158,7 +155,7 @@ class WuzapiWebhookTests(unittest.TestCase):
             )
 
         self.assertEqual(status_code, 200)
-        self.assertEqual(response.get_json()["status"], "forbidden")
+        self.assertEqual(response.get_json()["status"], "ignored_sender")
         dedupe.assert_not_called()
 
     def test_webhook_sender_none_is_processed_without_http_500(self):

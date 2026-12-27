@@ -15,7 +15,8 @@ from config.allowlist import is_sender_allowed
 from security import log_timing, secure_log, verify_wuzapi_webhook_secret
 from services.state_manager import clear_message_duplicate, is_message_duplicate, store_visual_buffer
 from services.durable_inbox import InboxUnavailable, capture_event, mark_event, mark_source_event
-from wuzapi_helper import download_wuzapi_image, send_wuzapi_reply
+from services.holly import GREETING_REPLY, Question, looks_like_money
+from wuzapi_helper import download_wuzapi_image
 
 
 def _identity_number(value: object) -> str:
@@ -101,9 +102,12 @@ def _result_status(result) -> str:
     return str((payload or {}).get('status') or '')
 
 
-def _lifecycle_for_result(status: str, finance_signal: bool) -> str:
+def _lifecycle_for_result(status: str, finance_signal: bool, money_signal: bool = True) -> str:
     if status in {'buffered_image_waiting_text', 'buffered_image_pending_confirmation', 'queued_image'}:
         return 'waiting_pair'
+    # Group chatter such as "jam 3" must not be held as a possible transaction.
+    if status == 'ignored_group' and not money_signal:
+        return 'ignored'
     if status.startswith('ignored'):
         return 'needs_review' if finance_signal else 'ignored'
     if status in {'error', 'rate_limit', 'image_missing_media'} or status.startswith('error_'):
@@ -111,10 +115,50 @@ def _lifecycle_for_result(status: str, finance_signal: bool) -> str:
     return 'processed'
 
 
+def _question(info: dict, sender_number: str, chat_jid: str, text: str) -> Question:
+    return Question(
+        chat=chat_jid or sender_number, sender=sender_number, sender_name=info.get('PushName', 'User'),
+        sender_jid=info.get('SenderAlt') or info.get('Sender') or '', text=text,
+        message_id=info.get('ID', ''),
+    )
+
+
+def _answer_holly(holly, call, question: Question):
+    if call.kind == 'greet':
+        holly.say(question, GREETING_REPLY)
+        return jsonify({'status': 'holly_greeted'}), 200
+    question = Question(**{**question.__dict__, 'text': call.text})
+    return jsonify({'status': holly.ask(question)}), 200
+
+
+def _handle_guest(holly, event_data: dict, event: dict, info: dict, sender_number: str, chat_jid: str):
+    """Someone outside the allowlist: silent, unless they ask Holly in a trusted group.
+
+    Guests can only ask; nothing they send reaches the recording pipeline.
+    """
+    ignored = jsonify({'status': 'ignored_sender'}), 200
+    if holly is None or '@g.us' not in chat_jid or info.get('Type') != 'text' or not holly.memory.trusts(chat_jid):
+        return ignored
+    message_obj = event.get('Message', {})
+    text = message_obj.get('conversation') or message_obj.get('extendedTextMessage', {}).get('text', '')
+    ctx_info = _extract_context_info(event_data, event, info, message_obj) or {}
+    call = holly.read(text, context_info=ctx_info, quoted_id=_quoted_message_id(ctx_info))
+    if not call.kind:
+        return ignored
+    if is_message_duplicate(info.get('ID', ''), score=min(len(text), 200), allow_upgrade=True):
+        return jsonify({'status': 'duplicate'}), 200
+    if call.kind == 'record':
+        # Recording needs a registered number; let the Agent explain that.
+        call = type(call)('agent', text)
+    return _answer_holly(holly, call, _question(info, sender_number, chat_jid, text))
+
+
 def handle_wuzapi_webhook(
     flask_request,
     process_message: Callable,
     max_webhook_bytes: int,
+    holly=None,
+    has_pending: Callable[[str, str], bool] = lambda _sender, _chat: False,
 ):
     message_id = ''
     inbox_event_key = ''
@@ -171,13 +215,8 @@ def handle_wuzapi_webhook(
         chat_jid = info.get('Chat', '')
         is_group = '@g.us' in chat_jid
         if not is_sender_allowed(sender_candidates):
-            secure_log("WARNING", f"Webhook: Access denied for {sender_number}")
-            reply_target = chat_jid if (is_group and chat_jid) else sender_number
-            send_wuzapi_reply(
-                reply_target,
-                "❌ Akses ditolak.\nNomor ini belum masuk allowlist bot. Hubungi admin."
-            )
-            return jsonify({'status': 'forbidden'}), 200
+            secure_log("INFO", f"Webhook: Sender {sender_number} is not on the allowlist")
+            return _handle_guest(holly, event_data, event, info, sender_number, chat_jid)
 
         message_obj = event.get('Message', {})
         message_id = info.get('ID', '')
@@ -317,17 +356,30 @@ def handle_wuzapi_webhook(
             return jsonify({'status': 'image_missing_media'}), 200
 
         mark_event(inbox_event_key, 'processing')
+        call = None
+        if holly is not None:
+            call = holly.read(
+                text, context_info=ctx_info, quoted_id=quoted_msg_id, has_media=input_type == 'image',
+                has_pending=has_pending(sender_number, chat_jid),
+            )
+            if call.kind and is_group:
+                holly.memory.trust(chat_jid)
         process_started = time.perf_counter()
         try:
-            result = process_message(
-                sender_number, info.get('PushName', 'User'), text,
-                input_type, media_url, local_media_path, quoted_msg_id, message_id,
-                is_group, chat_jid, info.get('SenderAlt', '')
-            )
+            if call is not None and call.kind in {'agent', 'greet'}:
+                result = _answer_holly(holly, call, _question(info, sender_number, chat_jid, text))
+            else:
+                if call is not None and call.kind == 'record':
+                    text = call.text
+                result = process_message(
+                    sender_number, info.get('PushName', 'User'), text,
+                    input_type, media_url, local_media_path, quoted_msg_id, message_id,
+                    is_group, chat_jid, info.get('SenderAlt', '')
+                )
         finally:
             log_timing("webhook.process_message", process_started, input_type=input_type)
         result_status = _result_status(result)
-        lifecycle_status = _lifecycle_for_result(result_status, finance_signal)
+        lifecycle_status = _lifecycle_for_result(result_status, finance_signal, looks_like_money(text))
         mark_event(
             inbox_event_key,
             lifecycle_status,

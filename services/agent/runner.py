@@ -31,6 +31,9 @@ MAX_PLANS = 5
 LEDGER_SECONDS = 30
 RETRY_WAITS = (2, 6)
 TOOL_OUTPUT_LIMIT = 14_000
+# A WhatsApp group has no confirmation card, so questions from there only read.
+WRITE_TOOLS = frozenset({"ajukan_rencana", "ingat", "lupakan"})
+READ_SCHEMAS = [schema for schema in SCHEMAS if schema["name"] not in WRITE_TOOLS]
 CONTEXT_LIMIT = 90_000
 FULL_HISTORY_RUNS = 2
 _DAYS = ("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
@@ -72,6 +75,15 @@ PROJECT AKTIF ({project_count})
 
 INGATAN KANTOR
 {memories}"""
+
+
+WHATSAPP_NOTE = """
+
+SALURAN SAAT INI: WHATSAPP
+- Namamu Holly, asisten keuangan Hollawall Group (Hollawall, Hojja, Texturin). Kamu dipanggil di chat WhatsApp; nama pengirim ada di awal pesan.
+- Di sini kamu hanya bisa membaca data dan membuat file. Alat ajukan_rencana, ingat, dan lupakan tidak ada, dan tidak ada tombol Konfirmasi. Kalau diminta mencatat, minta dia kirim "Holly catat ..." dari nomor yang terdaftar. Untuk mengubah atau menghapus, arahkan ke dashboard.
+- Jawab pendek seperti admin yang membalas chat. Jangan pakai tabel atau judul Markdown; tebal cukup *satu bintang*.
+- File yang kamu buat terkirim otomatis ke chat ini. Jangan menyebut tombol unduh."""
 
 
 def build_prompt(ledger: Ledger, memories: list[dict[str, Any]], can_write: bool) -> str:
@@ -320,14 +332,18 @@ class AgentRunner:
         run["model"] = provider.model
         ledger = self._current_ledger()
         can_write = self.services.finance_ready() or self.services.documents_ready()
-        system = build_prompt(ledger, self.store.memories(), can_write)
+        from_chat = run["actor"].get("channel") == "whatsapp"
+        system = build_prompt(ledger, self.store.memories(), can_write or from_chat)
+        if from_chat:
+            system += WHATSAPP_NOTE
         calls = state["calls"] = state.get("calls", 0) + 1
         conversation = [{"role": "system", "content": system}, *history(previous),
                         {"role": "user", "content": run["prompt"]}, *messages]
         if calls >= MAX_CALLS:
             conversation.append({"role": "user", "content":
                 "[Batas langkah tercapai] Jawab sekarang dengan hasil yang sudah ada, dan sebutkan yang belum selesai."})
-        completion = self._complete(run, provider, fit(conversation), SCHEMAS if calls < MAX_CALLS else [])
+        completion = self._complete(run, provider, fit(conversation),
+                                    (READ_SCHEMAS if from_chat else SCHEMAS) if calls < MAX_CALLS else [])
         if not completion.tool_calls:
             self._finish(run, completion.text, conversation)
             return
@@ -345,7 +361,10 @@ class AgentRunner:
         ordered = sorted(completion.tool_calls, key=lambda call: call["name"] == "ajukan_rencana")
         outputs: dict[str, str] = {}
         for call in ordered:
-            output, note, succeeded = toolbox.call(call["name"], call["arguments"])
+            if from_chat and call["name"] in WRITE_TOOLS:
+                output, note, succeeded = '{"error": "Alat ini tidak tersedia di WhatsApp."}', "", False
+            else:
+                output, note, succeeded = toolbox.call(call["name"], call["arguments"])
             if len(output) > TOOL_OUTPUT_LIMIT:
                 output = output[:TOOL_OUTPUT_LIMIT] + "… [dipotong; persempit pencarian]"
             outputs[call["id"]] = output

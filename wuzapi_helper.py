@@ -772,6 +772,60 @@ def format_mention_body(body: str, sender_name: str, sender_jid: str) -> str:
     return f"@{display_name}\n{body}"
 
 
+_own_ids_lock = threading.Lock()
+_own_ids: set[str] = set()
+_own_ids_checked = 0.0
+
+
+def _get_json(path: str) -> Any:
+    session = get_wuzapi_session()
+    for url in _build_wuzapi_endpoints(_normalize_base(WUZAPI_DOMAIN), path):
+        response = session.get(url, timeout=3, allow_redirects=False)
+        if 200 <= response.status_code < 300:
+            return response.json()
+    return None
+
+
+def get_wuzapi_own_ids() -> set[str]:
+    """Phone number and LID of the bot account, to recognise when it is tagged.
+
+    HOLLY_BOT_IDS can list them for providers that do not report either.
+    """
+    global _own_ids, _own_ids_checked
+    configured = {part for part in re.split(r"[,\s+]+", os.getenv("HOLLY_BOT_IDS", "")) if part}
+    with _own_ids_lock:
+        stale = time.monotonic() - _own_ids_checked > (3600 if _own_ids else 60)
+        if WUZAPI_DOMAIN and WUZAPI_TOKEN and (stale or not _own_ids_checked):
+            _own_ids_checked = time.monotonic()
+            try:
+                objects = _wuzapi_response_objects(_get_json("session/status"))
+                number = str(_response_value(objects, ("jid", "Jid", "JID")) or "").split("@")[0].split(":")[0]
+                if number:
+                    found = {number}
+                    objects = _wuzapi_response_objects(_get_json(f"user/lid/{number}"))
+                    lid = str(_response_value(objects, ("lid", "Lid", "LID")) or "").split("@")[0].split(":")[0]
+                    if lid:
+                        found.add(lid)
+                    _own_ids = found
+            except Exception as exc:
+                secure_log("WARNING", f"Could not read bot identity: {type(exc).__name__}")
+        return _own_ids | configured
+
+
+def send_wuzapi_typing(to: str) -> None:
+    """Best-effort "typing" indicator while an answer is being prepared."""
+    phone = _normalize_recipient_phone(to)
+    if not (WUZAPI_DOMAIN and WUZAPI_TOKEN and phone):
+        return
+    try:
+        url = _build_wuzapi_endpoints(_normalize_base(WUZAPI_DOMAIN), "chat/presence")[0]
+        get_wuzapi_session().post(
+            url, json={"Phone": phone, "State": "composing"}, timeout=3, allow_redirects=False
+        )
+    except Exception as exc:
+        secure_log("DEBUG", f"Typing indicator skipped: {type(exc).__name__}")
+
+
 def get_clean_jid(sender_jid: str) -> str:
     """Clean the sender JID by removing device suffix for MentionedJID.
     
