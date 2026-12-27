@@ -826,6 +826,21 @@ def send_wuzapi_typing(to: str) -> None:
         secure_log("DEBUG", f"Typing indicator skipped: {type(exc).__name__}")
 
 
+def send_wuzapi_reaction(chat: str, message_id: str, emoji: str, participant: str = "") -> None:
+    """Best-effort emoji on a message, for when words would be too much."""
+    phone = _normalize_recipient_phone(chat)
+    if not (WUZAPI_DOMAIN and WUZAPI_TOKEN and phone and message_id and emoji):
+        return
+    payload = {"Phone": phone, "Body": emoji, "Id": message_id}
+    if participant and "@g.us" in chat:
+        payload["Participant"] = participant
+    try:
+        url = _build_wuzapi_endpoints(_normalize_base(WUZAPI_DOMAIN), "chat/react")[0]
+        get_wuzapi_session().post(url, json=payload, timeout=5, allow_redirects=False)
+    except Exception as exc:
+        secure_log("WARNING", f"Reaction not sent: {type(exc).__name__}")
+
+
 def get_clean_jid(sender_jid: str) -> str:
     """Clean the sender JID by removing device suffix for MentionedJID.
     
