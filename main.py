@@ -134,7 +134,10 @@ from wuzapi_helper import (
     send_wuzapi_reply, format_mention_body,
     get_clean_jid, send_wuzapi_document,
     get_wuzapi_status, start_wuzapi_monitor,
+    get_wuzapi_own_ids, send_wuzapi_typing,
 )
+from services.holly import Holly, Memory as HollyMemory, looks_like_money
+from services.holly_files import render_csv, render_pdf
 from security import (
     sanitize_input, detect_prompt_injection,
     rate_limit_check, secure_log,
@@ -658,7 +661,39 @@ def release_health_check():
 
 @app.route('/webhook_wuzapi', methods=['POST'])
 def webhook_wuzapi():
-    return handle_wuzapi_webhook(request, process_wuzapi_message, MAX_WEBHOOK_BYTES)
+    return handle_wuzapi_webhook(
+        request, process_wuzapi_message, MAX_WEBHOOK_BYTES,
+        holly=_holly, has_pending=_has_open_question,
+    )
+
+
+def _has_open_question(sender_number: str, chat_jid: str) -> bool:
+    pending = _pending_transactions.get(pending_key(sender_number, chat_jid))
+    if pending and not pending_is_expired(pending):
+        return True
+    return has_pending_confirmation(sender_number, chat_jid)
+
+
+def _send_holly_text(question, body: str):
+    if '@g.us' in question.chat and question.sender_jid:
+        return send_wuzapi_reply(
+            question.chat,
+            format_mention_body(body, question.sender_name, question.sender_jid),
+            get_clean_jid(question.sender_jid),
+        )
+    return send_wuzapi_reply(question.chat if '@g.us' in question.chat else question.sender, body)
+
+
+_holly = Holly(
+    lambda: app.extensions.get("agent_runner"),
+    send_text=_send_holly_text,
+    send_document=send_wuzapi_document,
+    send_presence=send_wuzapi_typing,
+    own_ids=get_wuzapi_own_ids,
+    render_pdf=render_pdf,
+    render_csv=render_csv,
+    memory=HollyMemory.from_environment(),
+)
 
 
 # ===================== TELEGRAM HANDLER =====================
@@ -3917,6 +3952,13 @@ def run_inbox_recovery_service():
                     complete_bundle(bundle, 'needs_review_notified', result_status)
                 else:
                     complete_bundle(bundle, 'retryable', result_status, result_status)
+            elif result_status == 'ignored_group':
+                # Never answer group chatter with an alert. Money-like text stays
+                # in the dashboard inbox for review, silently.
+                if looks_like_money(body_text) or image_event:
+                    complete_bundle(bundle, 'needs_review_notified', result_status)
+                else:
+                    complete_bundle(bundle, 'ignored', result_status)
             elif (
                 result_status.startswith('ignored')
                 or result_status in {

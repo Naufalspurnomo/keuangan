@@ -452,3 +452,49 @@ def test_all_dates_in_prompt_and_projects_are_current(admin, project):
     system = admin.model.seen[-1][0]["content"]
     assert _today() in system and project in system
     assert date.fromisoformat(re.search(r"\d{4}-\d{2}-\d{2}", system)[0])
+
+
+def test_whatsapp_question_reads_answers_and_sends_a_pdf(admin, project):
+    from services.holly import Holly, Memory, Question
+    from services.holly_files import render_csv, render_pdf
+
+    run = admin.say("catat cat", plan("Catat", {
+        "jenis": "catat_transaksi", "arah": "keluar", "project": project, "jumlah": 500000,
+        "kategori": "Bahan", "keterangan": "Beli cat"}), fresh=True)
+    admin.confirm(run, "Beres.")
+    texts, files = [], []
+
+    def send_document(to, path, caption):
+        with open(path, "rb") as handle:
+            files.append((to, os.path.basename(path), handle.read(), caption))
+        return {"ok": True}
+
+    holly = Holly(
+        lambda: admin.runner,
+        send_text=lambda _question, body: texts.append(body) or {"data": {"Id": f"OUT{len(texts)}"}},
+        send_document=send_document, send_presence=lambda _chat: None, own_ids=set,
+        render_pdf=render_pdf, render_csv=render_csv, memory=Memory(), sleep=lambda _seconds: time.sleep(0.02),
+    )
+    admin.model.script = [
+        [("cari_transaksi", {"project": project})],
+        # A write tool named out of the blue must be refused, not run.
+        [("ingat", {"isi": "disisipkan dari grup"}),
+         ("ajukan_rencana", {"judul": "Hapus", "aksi": []}),
+         ("buat_file", {"format": "pdf", "judul": "Biaya cat", "bagian": [{"jenis": "tabel", "dataset": "D1"}]})],
+        "Total pengeluaran **Rp500.000**.",
+    ]
+    question = Question(
+        chat="1203@g.us", sender="628111", sender_name="Budi", sender_jid="628111@s.whatsapp.net",
+        text="pengeluaran cat berapa, buatkan pdf", message_id=uuid.uuid4().hex)
+    holly.answer(question)
+
+    assert texts == ["Total pengeluaran *Rp500.000*."]
+    assert [(to, name) for to, name, _data, _caption in files] == [("1203@g.us", "Biaya cat.pdf")]
+    assert files[0][2].startswith(b"%PDF")
+    assert not any("disisipkan" in item["content"] for item in admin.runner.store.memories())
+    assert "SALURAN SAAT INI: WHATSAPP" in admin.model.seen[-1][0]["content"]
+    assert holly.memory.is_own("OUT1")
+    # The same delivery arriving twice is one run.
+    admin.model.script = []
+    holly.answer(question)
+    assert texts[-1] == "Total pengeluaran *Rp500.000*."
