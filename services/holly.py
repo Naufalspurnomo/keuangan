@@ -47,11 +47,11 @@ _MONEY = re.compile(
     r"\brp\.?\s*\d|\d[\d.,]*\s*(?:rb|ribu|jt|juta|k)\b|\b\d{1,3}(?:[.,]\d{3})+\b|\b\d{5,}\b", re.I)
 
 GREETING_REPLY = (
-    "Iya, Holly di sini. Tanya aja pakai bahasa biasa, misalnya:\n"
+    "Halooo, Holly hadir! 🙌 Mau kepo soal duit kantor? Tanya aja santai, misalnya:\n"
     "• Holly saldo semua dompet\n"
     "• Holly pengeluaran bulan ini paling besar apa?\n"
     "• Holly buatkan PDF transaksi minggu ini\n"
-    "Buat nyatet: Holly catat beli cat 500rb project ..."
+    "Habis belanja? Lapor ya: Holly catat beli cat 500rb project ..."
 )
 
 
@@ -279,7 +279,7 @@ class Holly:
         try:
             self._queue.put_nowait(question)
         except queue.Full:
-            self.say(question, "Antrean Holly lagi penuh. Coba lagi sebentar ya.")
+            self.say(question, "Waduh, antreanku lagi penuh 😵 Colek lagi bentar ya.")
             return "holly_busy"
         with self._lock:
             if self._thread is None or not self._thread.is_alive():
@@ -311,28 +311,28 @@ class Holly:
                 self.answer(question)
             except Exception as exc:
                 secure_log("ERROR", f"Holly failed: {type(exc).__name__}: {exc}")
-                self.say(question, "Maaf, Holly lagi ada kendala di server. Coba tanya lagi ya.")
+                self.say(question, "Aduh, maaf, server-ku lagi ngambek 🙏 Coba tanya sekali lagi ya.")
 
     def answer(self, question: Question) -> None:
         runner = self._get_runner()
         if runner is None:
-            self.say(question, "Holly belum tersambung ke Agent di server ini.")
+            self.say(question, "Aku belum nyambung ke Agent di server nih, jadi belum bisa jawab 🙏")
             return
         store = runner.store
         provider = store.active_provider()
         if provider is None or not provider.get("model"):
-            self.say(question, "Model AI belum dipilih. Buka dashboard > Agent > Pengaturan model.")
+            self.say(question, "Otakku belum dipasang nih 😅 Pilih model dulu di dashboard > Agent > Pengaturan model.")
             return
         run_id = self._start(runner, question)
         if run_id is None:
-            self.say(question, "Holly masih ngerjain permintaan lain. Coba lagi sebentar ya.")
+            self.say(question, "Aku masih ngerjain punya yang lain nih. Colek lagi bentar ya 🙏")
             return
         run = self._wait(runner, run_id, question)
         if run is None:
-            self.say(question, "Kelamaan nih. Hasilnya bisa dicek di dashboard menu Agent.")
+            self.say(question, "Yang ini mikirnya kelamaan 😅 Cek hasilnya di dashboard menu Agent ya.")
             return
         if run["status"] != "done":
-            self.say(question, run.get("error") or "Holly belum berhasil menjawab. Coba lagi ya.")
+            self.say(question, run.get("error") or "Hmm, yang ini belum ketemu jawabannya. Coba tanya lagi ya.")
             return
         text = for_whatsapp(run.get("answer") or "")
         unverified = (run.get("state") or {}).get("unverified")
@@ -361,7 +361,7 @@ class Holly:
                 if waited >= BUSY_SECONDS:
                     return None
                 if not waited:
-                    self.say(question, "Bentar ya, Holly lagi ngerjain yang sebelumnya.")
+                    self.say(question, "Sabar yaa, aku beresin yang tadi dulu ⏳")
                 runner.kick()  # resumes a run left behind by a restart
                 self._sleep(3)
                 waited += 3

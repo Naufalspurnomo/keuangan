@@ -492,7 +492,8 @@ def test_whatsapp_question_reads_answers_and_sends_a_pdf(admin, project):
     assert [(to, name) for to, name, _data, _caption in files] == [("1203@g.us", "Biaya cat.pdf")]
     assert files[0][2].startswith(b"%PDF")
     assert not any("disisipkan" in item["content"] for item in admin.runner.store.memories())
-    assert "SALURAN SAAT INI: WHATSAPP" in admin.model.seen[-1][0]["content"]
+    system = admin.model.seen[-1][0]["content"]
+    assert "SALURAN SAAT INI: WHATSAPP" in system and "GAYA NGOMONG HOLLY" in system
     assert holly.memory.is_own("OUT1")
     # The same delivery arriving twice is one run.
     admin.model.script = []
