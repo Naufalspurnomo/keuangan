@@ -9,7 +9,9 @@ import pytest
 from flask import Flask, jsonify, request
 
 from handlers.wuzapi_webhook import _lifecycle_for_result, handle_wuzapi_webhook
-from services.holly import Call, Memory, for_whatsapp, looks_like_money, read_call, split_message
+from services.holly import (
+    Call, Holly, Memory, Question, for_whatsapp, looks_like_money, read_call, split_message,
+)
 from services.holly_files import render_csv, render_pdf
 
 
@@ -85,9 +87,15 @@ class FakeHolly:
     def read(self, text, **options):
         return read_call(text, has_media=options.get("has_media", False))
 
+    def hear(self, question):
+        return question
+
+    def consider(self, question, **options):
+        return question.text == "saldo sekarang berapa ya?"
+
     def ask(self, question):
         self.asked.append(question)
-        return "holly_queued"
+        return "holly_queued" if question.invited else "holly_considering"
 
     def say(self, question, body):
         self.said.append(body)
@@ -119,7 +127,7 @@ def deliver(holly, text, *, chat="1@g.us", allowed=True, processed=None):
 def test_registered_member_asks_records_and_trusts_the_group():
     holly, processed = FakeHolly(), []
     assert deliver(holly, "holly saldo berapa") == "holly_queued"
-    assert holly.asked[0].text == "saldo berapa" and holly.memory.trusts("1@g.us")
+    assert holly.asked[0].ask_text == "saldo berapa" and holly.asked[0].registered and holly.memory.trusts("1@g.us")
     assert deliver(holly, "holly beli cat 500rb", processed=processed) == "processed"
     assert deliver(holly, "beli kuas 20rb", processed=processed) == "processed"
     assert processed == ["catat beli cat 500rb", "beli kuas 20rb"]
@@ -132,7 +140,7 @@ def test_guests_can_only_ask_and_only_in_a_trusted_group():
     holly = FakeHolly(trusted=["1@g.us"])
     assert deliver(holly, "halo semua", allowed=False) == "ignored_sender"
     assert deliver(holly, "holly catat beli cat 500rb", allowed=False) == "holly_queued"
-    assert holly.asked[0].text == "holly catat beli cat 500rb" and not stranger.asked and not holly.said
+    assert holly.asked[0].ask_text == "holly catat beli cat 500rb" and not holly.asked[0].registered and not stranger.asked and not holly.said
 
 
 def test_pdf_and_csv_render():
@@ -180,3 +188,178 @@ def test_recovery_never_posts_an_alert_for_group_chatter(body, outcome):
             main.run_inbox_recovery_service()
     notify.assert_not_called()
     assert complete.call_args.args[1] == outcome
+
+
+def test_uninvited_finance_question_is_weighed_not_recorded():
+    holly = FakeHolly(trusted=["1@g.us"])
+    assert deliver(holly, "saldo sekarang berapa ya?") == "holly_considering"
+    assert deliver(holly, "saldo sekarang berapa ya?", allowed=False) == "holly_considering"
+    assert [question.invited for question in holly.asked] == [False, False]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("saldo sekarang berapa ya?", True),
+    ("makasih ya semua, kalian keren", True),
+    ("alhamdulillah deal juga akhirnya!", True),
+    ("wkwkwk", False),
+    ("oke", False),
+    ("beli cat 500rb", False),
+    ("cat tembok 500rb buat Budi", False),
+    ("/status", False),
+])
+def test_what_is_worth_a_look(text, expected):
+    holly = make_holly(Runner(), Clock(), [])
+    assert holly.consider(question(text, invited=False)) is expected
+
+
+class Clock:
+    now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def verdict(aksi, **extra):
+    return json.dumps({"aksi": aksi, **extra})
+
+
+class Runner:
+    def __init__(self, *verdicts):
+        self.verdicts, self.prompts, self.started = list(verdicts), [], []
+        self.store = self
+
+    def active_provider(self):
+        return {"model": "m"}
+
+    def quick(self, system, user):
+        self.prompts.append(user)
+        return self.verdicts.pop(0) if self.verdicts else "bukan json"
+
+    def start_run(self, **options):
+        self.started.append(options)
+        return "run1"
+
+    def kick(self):
+        pass
+
+    def run(self, _run_id):
+        return {"status": "done", "answer": "Saldo **Rp1.000**", "files": [], "state": {}}
+
+
+def make_holly(runner, clock, said, reactions=None, memory=None):
+    holly = Holly(
+        lambda: runner, send_text=lambda _q, body: said.append(body), send_document=lambda *_: None,
+        send_presence=lambda _chat: None, own_ids=set, render_pdf=render_pdf, render_csv=render_csv,
+        memory=memory or Memory(), sleep=lambda _s: None, clock=clock, wall=clock,
+        send_reaction=lambda _chat, _id, emoji, _who: (reactions if reactions is not None else []).append(emoji),
+    )
+    holly._start_lane = lambda *_: None  # tests drive the lanes themselves
+    return holly
+
+
+def question(text, sender="628111", invited=True, **extra):
+    return Question("1@g.us", sender, "Budi", "", text, "m1", invited, **extra)
+
+
+def queued_data(holly):
+    return [holly._queue.get_nowait().text for _ in range(holly._queue.qsize())]
+
+
+def test_introductions_are_remembered_and_used():
+    said, memory = [], Memory()
+    runner = Runner(verdict("balas", teks="Halo Kak Putri! Salam kenal 🙌", ingat=[
+        {"nomor": "628222", "nama": "Putri", "peran": "admin"},
+        {"nomor": "628999", "nama": "Orang Asing", "peran": "boss"},
+    ]), verdict("balas", teks="Siap!"))
+    holly = make_holly(runner, Clock(), said, memory=memory)
+    holly.reflect(question("Halo Holly, ini @628222 namanya Putri, admin sini", registered=True,
+                           tagged=("628222",)))
+    assert said == ["Halo Kak Putri! Salam kenal 🙌"]
+    assert memory.roster("1@g.us") == "- Putri: admin"  # untagged numbers are not learned
+    putri = holly.hear(question("holly aku di sini", sender="628222"))
+    assert putri.sender_name == "Putri"
+    holly.reflect(putri)
+    assert "- Putri: admin" in runner.prompts[-1] and "Pengirim: Putri" in runner.prompts[-1]
+
+
+def test_guests_cannot_teach_names():
+    memory = Memory()
+    runner = Runner(verdict("balas", teks="Halo", ingat=[{"nomor": "628222", "nama": "Bos", "peran": "boss"}]))
+    make_holly(runner, Clock(), [], memory=memory).reflect(question("holly ini bos", tagged=("628222",)))
+    assert memory.roster("1@g.us") == ""
+
+
+def test_tagged_numbers_are_not_money():
+    intro = ("Halo Holly, selamat datang, ini @6281234567890 namanya Putri admin sini, "
+             "lalu @6289876543210 boss kamu, baru masuk grup ya")
+    assert read_call(intro).kind == "agent"
+
+
+@pytest.mark.parametrize("reply", ["bukan json", verdict("diam")])
+def test_uninvited_and_unsure_means_silent(reply):
+    said, reactions = [], []
+    holly = make_holly(Runner(reply), Clock(), said, reactions)
+    holly.reflect(question("besok jadi ke lokasi?", invited=False))
+    assert not said and not reactions and not queued_data(holly)
+
+
+def test_interjections_and_reactions_are_rationed():
+    said, reactions, clock = [], [], Clock()
+    talk, clap = verdict("balas", teks="Mantap!"), verdict("reaksi", emoji="🎉")
+    holly = make_holly(Runner(talk, talk, clap, clap), clock, said, reactions)
+    for sender in ("628001", "628002", "628003", "628004"):
+        holly.reflect(question("akhirnya kelar juga!", sender=sender, invited=False))
+    assert said == ["Mantap!"] and reactions == ["🎉"]
+
+
+def test_chat_replies_never_carry_figures():
+    said = []
+    holly = make_holly(Runner(verdict("balas", teks="Saldonya Rp5.000.000 nih")), Clock(), said)
+    holly.reflect(question("holly gimana kabar kas kita"))  # a plain question skips the judge
+    holly.reflect(question("holly kasih kabar dong"))
+    assert not said and queued_data(holly) == ["holly gimana kabar kas kita", "holly kasih kabar dong"]
+
+
+def test_greeting_survives_a_broken_model():
+    said = []
+    holly = make_holly(Runner(), Clock(), said)
+    holly.reflect(question("Holly", greeting=True))
+    assert said[0].startswith("Halooo")
+
+
+def test_asked_to_be_quiet():
+    said, clock = [], Clock()
+    runner = Runner()
+    holly = make_holly(runner, clock, said)
+    holly.reflect(question("Holly diem dulu ya", ask_text="diem dulu ya"))
+    assert "anteng" in said[-1] and not runner.prompts
+    assert not holly.consider(question("akhirnya kelar juga!", invited=False))
+    clock.now += 3700
+    assert holly.consider(question("akhirnya kelar juga!", invited=False))
+
+
+def test_only_the_latest_of_quick_messages_is_answered():
+    said = []
+    runner = Runner(verdict("balas", teks="Oke"))
+    holly = make_holly(runner, Clock(), said)
+    holly.ask(question("kemarin itu", invited=False))
+    holly.ask(question("maksudku yang di Bandung", invited=False))
+    while holly._chat.qsize():
+        holly.reflect(holly._chat.get_nowait())
+    assert said == ["Oke"] and len(runner.prompts) == 1
+
+
+def test_follow_up_keeps_context_and_reaches_the_agent():
+    said, clock = [], Clock()
+    runner = Runner()
+    holly = make_holly(runner, clock, said)
+    first = holly.hear(question("saldo berapa?"))
+    holly.reflect(first)
+    holly.answer(holly._queue.get_nowait())
+    assert said == ["Saldo *Rp1.000*"] and not runner.prompts
+    more = holly.hear(question("kalau yang bulan lalu?", invited=False))
+    assert holly.following(more) and holly.consider(more)
+    assert more.recent == ("Budi: saldo berapa?", "Holly: Saldo *Rp1.000*")
+    assert not holly.consider(more, context_info={"mentionedJID": ["628999@s.whatsapp.net"]})
+    assert not holly.consider(more, quoted_id="SOMEONE-ELSE")
+    assert not holly.consider(more, has_pending=True)

@@ -6,6 +6,7 @@ import os
 import re
 import time
 import traceback
+from dataclasses import replace
 from typing import Callable
 
 from flask import g, jsonify
@@ -15,7 +16,7 @@ from config.allowlist import is_sender_allowed
 from security import log_timing, secure_log, verify_wuzapi_webhook_secret
 from services.state_manager import clear_message_duplicate, is_message_duplicate, store_visual_buffer
 from services.durable_inbox import InboxUnavailable, capture_event, mark_event, mark_source_event
-from services.holly import GREETING_REPLY, Question, looks_like_money
+from services.holly import Question, jid_user, looks_like_money, mentioned_users
 from wuzapi_helper import download_wuzapi_image
 
 
@@ -115,19 +116,27 @@ def _lifecycle_for_result(status: str, finance_signal: bool, money_signal: bool 
     return 'processed'
 
 
-def _question(info: dict, sender_number: str, chat_jid: str, text: str) -> Question:
+def _question(info: dict, sender_number: str, chat_jid: str, text: str, ctx_info=None, *,
+              holly=None, registered: bool = False) -> Question:
+    sender_ids = tuple(dict.fromkeys(
+        jid_user(value) for value in (info.get('Sender'), info.get('SenderAlt')) if value))
+    tagged = tuple(mentioned_users(ctx_info))
+    if tagged and holly is not None:
+        tagged = tuple(user for user in tagged if user not in holly.own_ids())
     return Question(
         chat=chat_jid or sender_number, sender=sender_number, sender_name=info.get('PushName', 'User'),
         sender_jid=info.get('SenderAlt') or info.get('Sender') or '', text=text,
-        message_id=info.get('ID', ''),
+        message_id=info.get('ID', ''), registered=registered, tagged=tagged, sender_ids=sender_ids,
+        reply_jid=info.get('Sender') or '',
     )
 
 
+def _consider(holly, question: Question, ctx_info: dict, quoted_id: str, has_pending: bool = False) -> bool:
+    return holly.consider(question, context_info=ctx_info, quoted_id=quoted_id, has_pending=has_pending)
+
+
 def _answer_holly(holly, call, question: Question):
-    if call.kind == 'greet':
-        holly.say(question, GREETING_REPLY)
-        return jsonify({'status': 'holly_greeted'}), 200
-    question = Question(**{**question.__dict__, 'text': call.text})
+    question = replace(question, ask_text=call.text, greeting=call.kind == 'greet')
     return jsonify({'status': holly.ask(question)}), 200
 
 
@@ -142,15 +151,20 @@ def _handle_guest(holly, event_data: dict, event: dict, info: dict, sender_numbe
     message_obj = event.get('Message', {})
     text = message_obj.get('conversation') or message_obj.get('extendedTextMessage', {}).get('text', '')
     ctx_info = _extract_context_info(event_data, event, info, message_obj) or {}
-    call = holly.read(text, context_info=ctx_info, quoted_id=_quoted_message_id(ctx_info))
-    if not call.kind:
+    quoted_id = _quoted_message_id(ctx_info)
+    call = holly.read(text, context_info=ctx_info, quoted_id=quoted_id)
+    question = holly.hear(_question(info, sender_number, chat_jid, text, ctx_info, holly=holly))
+    consider = not call.kind and _consider(holly, question, ctx_info, quoted_id)
+    if not (call.kind or consider):
         return ignored
     if is_message_duplicate(info.get('ID', ''), score=min(len(text), 200), allow_upgrade=True):
         return jsonify({'status': 'duplicate'}), 200
+    if consider:
+        return jsonify({'status': holly.ask(replace(question, invited=False))}), 200
     if call.kind == 'record':
         # Recording needs a registered number; let the Agent explain that.
         call = type(call)('agent', text)
-    return _answer_holly(holly, call, _question(info, sender_number, chat_jid, text))
+    return _answer_holly(holly, call, question)
 
 
 def handle_wuzapi_webhook(
@@ -356,18 +370,28 @@ def handle_wuzapi_webhook(
             return jsonify({'status': 'image_missing_media'}), 200
 
         mark_event(inbox_event_key, 'processing')
-        call = None
+        call = question = None
+        consider = False
         if holly is not None:
+            waiting = has_pending(sender_number, chat_jid)
             call = holly.read(
                 text, context_info=ctx_info, quoted_id=quoted_msg_id, has_media=input_type == 'image',
-                has_pending=has_pending(sender_number, chat_jid),
+                has_pending=waiting,
             )
             if call.kind and is_group:
                 holly.memory.trust(chat_jid)
+            question = _question(info, sender_number, chat_jid, text, ctx_info, holly=holly, registered=True)
+            # Holly only listens where she has been invited in.
+            if not is_group or holly.memory.trusts(chat_jid):
+                question = holly.hear(question)
+                consider = (not call.kind and input_type == 'text'
+                            and _consider(holly, question, ctx_info, quoted_msg_id, waiting))
         process_started = time.perf_counter()
         try:
             if call is not None and call.kind in {'agent', 'greet'}:
-                result = _answer_holly(holly, call, _question(info, sender_number, chat_jid, text))
+                result = _answer_holly(holly, call, question)
+            elif consider:
+                result = jsonify({'status': holly.ask(replace(question, invited=False))}), 200
             else:
                 if call is not None and call.kind == 'record':
                     text = call.text

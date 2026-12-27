@@ -14,16 +14,19 @@ import tempfile
 import threading
 import time
 import uuid
+from collections import deque
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 
 from dashboard_api.write_contracts import DASHBOARD_TIMEZONE
 from security import secure_log
+from services import holly_brain
 from services.agent.store import ACTIVE, AgentBusy
 from services.state_store import PostgresStateStore
 from utils.amounts import has_amount_pattern
+from utils.parsers import should_respond_in_group
 
 MAX_QUEUE = 8
 BUSY_SECONDS = 120
@@ -31,6 +34,14 @@ ANSWER_SECONDS = 240
 POLL_SECONDS = 1.5
 MESSAGE_LIMIT = 3500
 REMEMBERED_MESSAGES = 200
+FOLLOWUP_SECONDS = 180  # after an answer, that person can continue without the name
+INTERJECT_COOLDOWN = 600  # at most one uninvited answer per group in this time
+REACT_COOLDOWN = 300  # and one uninvited emoji in this time
+MUTE_SECONDS = 3600
+MAX_CHAT_QUEUE = 20
+MAX_PEOPLE = 50
+CONTEXT_LINES = 20
+CONTEXT_SECONDS = 1800
 
 _GREETING = r"(?:(?:hai|hi|halo|hallo|hello|hey|hei|oi|woi|pagi|siang|sore|malam|tolong|min|kak|mbak|mas)[\s,!]+){0,2}"
 _LEADING = re.compile(rf"^\s*{_GREETING}@?holly\b[\s,:;!.\-]*", re.I)
@@ -43,8 +54,30 @@ _REPORT = re.compile(
     r"pinjam|minjam|utang|hutang|isi|topup|ongkir|kasbon)\b", re.I)
 _RECORD_COMMAND = re.compile(r"^(?:(?:tolong|coba|bisa)\s+)?(?:\+?catat(?:kan|in)?|catetin|masukin|input|simpan)\b[\s:]*", re.I)
 _SHORT_ANSWER = re.compile(r"^\s*(\d{1,2}|ya|iya|y|ok|oke|batal|cancel|tidak|gak|no)\s*$", re.I)
+_DATA = re.compile(
+    r"\b(saldo|dompet|kas|pengeluaran|pemasukan|utang|hutang|piutang|tagihan|invoice|penawaran|kwitansi|"
+    r"cashflow|untung|rugi|laba|biaya|anggaran|transaksi|keuangan|rekap|laporan|project|proyek|projek|"
+    r"termin|pelunasan|omzet|pdf|excel)\b", re.I)
 _MONEY = re.compile(
     r"\brp\.?\s*\d|\d[\d.,]*\s*(?:rb|ribu|jt|juta|k)\b|\b\d{1,3}(?:[.,]\d{3})+\b|\b\d{5,}\b", re.I)
+
+_MUTE = re.compile(r"^\W*(?:(?:tolong|please)\s+)?(?:diem|diam|mute|sst+|jangan\s+(?:nimbrung|berisik|ikut))\b", re.I)
+_UNMUTE = re.compile(r"\b(?:boleh\s+(?:ngomong|nimbrung|bersuara)|unmute|nimbrung\s+lagi|ngomong\s+lagi)\b", re.I)
+_FILLER = re.compile(r"^(?:(?:wk|ha|he|hi)+[wkhaei]*|ok|oke|okey|sip|siap|iya|ya|y|gas|mantap|noted)[\s.!]*$", re.I)
+
+
+def without_tags(text: str) -> str:
+    """A tagged phone number is a person, not an amount of money."""
+    return re.sub(r"@\d{5,}", " ", text or "")
+
+
+def for_the_books(text: str) -> bool:
+    """Whether the recording flow would pick this up; Holly leaves those alone."""
+    if _QUESTION.search(text) and _DATA.search(text):
+        return False  # a money question, which she can answer
+    plain = without_tags(text)
+    return has_amount_pattern(plain) or should_respond_in_group(plain, True)[0]
+
 
 GREETING_REPLY = (
     "Halooo, Holly hadir! 🙌 Mau kepo soal duit kantor? Tanya aja santai, misalnya:\n"
@@ -90,6 +123,8 @@ class Memory:
         self._loaded = False
         self.groups: list[str] = []
         self.messages: list[str] = []
+        self.people: dict[str, dict[str, dict[str, str]]] = {}
+        self.muted: dict[str, float] = {}
 
     @classmethod
     def from_environment(cls) -> "Memory":
@@ -107,13 +142,16 @@ class Memory:
                 return
             self.groups = list(dict.fromkeys([*saved.get("groups", []), *self.groups]))
             self.messages = [*saved.get("messages", []), *self.messages][-REMEMBERED_MESSAGES:]
+            self.people = {**saved.get("people", {}), **self.people}
+            self.muted = {**saved.get("muted", {}), **self.muted}
         self._loaded = True
 
     def _save(self) -> None:
         if self._store is None or not self._loaded:
             return
         try:
-            self._store.save({"groups": self.groups, "messages": self.messages})
+            self._store.save({"groups": self.groups, "messages": self.messages,
+                              "people": self.people, "muted": self.muted})
         except Exception as exc:
             secure_log("WARNING", f"Holly memory not saved: {type(exc).__name__}")
 
@@ -144,6 +182,41 @@ class Memory:
             self._load()
             self.messages = [*self.messages, str(message_id)][-REMEMBERED_MESSAGES:]
             self._save()
+
+    def person(self, chat: str, ids: Iterable[str]) -> dict[str, str]:
+        with self._lock:
+            self._load()
+            known = self.people.get(chat, {})
+            return next((dict(known[key]) for key in ids if key in known), {})
+
+    def remember_person(self, chat: str, ids: Iterable[str], name: str, role: str) -> None:
+        with self._lock:
+            self._load()
+            known = self.people.setdefault(chat, {})
+            for key in ids:
+                if not key or (key not in known and len(known) >= MAX_PEOPLE):
+                    continue
+                before = known.get(key, {})
+                known[key] = {"name": name or before.get("name", ""), "role": role or before.get("role", "")}
+            self._save()
+
+    def roster(self, chat: str) -> str:
+        with self._lock:
+            self._load()
+            entries = self.people.get(chat, {}).values()
+            lines = (f"- {item['name'] or '?'}" + (f": {item['role']}" if item["role"] else "") for item in entries)
+            return "\n".join(dict.fromkeys(lines))
+
+    def mute(self, chat: str, until: float) -> None:
+        with self._lock:
+            self._load()
+            self.muted[chat] = until
+            self._save()
+
+    def is_muted(self, chat: str, now: float) -> bool:
+        with self._lock:
+            self._load()
+            return now < self.muted.get(chat, 0)
 
     def is_own(self, message_id: str) -> bool:
         if not message_id:
@@ -194,7 +267,7 @@ def read_call(
         return Call("record", f"catat {rest}".strip())
     if not rest:
         return Call("greet")
-    if has_amount_pattern(rest) and _REPORT.search(rest) and not _QUESTION.search(rest):
+    if has_amount_pattern(without_tags(rest)) and _REPORT.search(rest) and not _QUESTION.search(rest):
         return Call("record", f"catat {rest}")
     return Call("agent", _TRAILING.sub("", rest).strip() or rest)
 
@@ -233,6 +306,15 @@ class Question:
     sender_jid: str
     text: str
     message_id: str
+    invited: bool = True
+    recent: tuple[str, ...] = ()
+    registered: bool = False
+    tagged: tuple[str, ...] = ()
+    sender_ids: tuple[str, ...] = ()
+    reply_jid: str = ""  # the sender exactly as WhatsApp named them, for reactions
+    order: int = 0
+    ask_text: str = ""  # the request without her name, for the Agent
+    greeting: bool = False  # only her name and a hello
 
 
 def conversation_id(chat: str, day: str) -> str:
@@ -252,7 +334,10 @@ class Holly:
         render_pdf: Callable[[Mapping[str, Any]], bytes],
         render_csv: Callable[[Mapping[str, Any]], bytes],
         memory: Memory,
+        send_reaction: Callable[[str, str, str, str], Any] = lambda *_args: None,
         sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
+        wall: Callable[[], float] = time.time,
     ) -> None:
         self._get_runner = get_runner
         self._send_text = send_text
@@ -263,9 +348,20 @@ class Holly:
         self._render_csv = render_csv
         self.memory = memory
         self._sleep = sleep
+        self._send_reaction = send_reaction
         self._queue: queue.Queue[Question] = queue.Queue(MAX_QUEUE)
+        # Chat has its own lane, so a long report never holds up "halo".
+        self._chat: queue.Queue[Question] = queue.Queue(MAX_CHAT_QUEUE)
         self._lock = threading.Lock()
-        self._thread: threading.Thread | None = None
+        self._threads: dict[str, threading.Thread | None] = {}
+        self._wall = wall
+        self._order = 0
+        self._latest: dict[tuple[str, str], int] = {}
+        self._reacted: dict[str, float] = {}
+        self._clock = clock
+        self._talk: dict[str, deque] = {}  # recent chat lines, in memory only
+        self._following: dict[tuple[str, str], float] = {}
+        self._interjected: dict[str, float] = {}
 
     # ---- incoming ------------------------------------------------------
     def read(self, text: str, *, context_info=None, quoted_id: str = "", has_media=False, has_pending=False) -> Call:
@@ -274,22 +370,73 @@ class Holly:
             reply_to_holly=self.memory.is_own(quoted_id), has_media=has_media, has_pending=has_pending,
         )
 
-    def ask(self, question: Question) -> str:
-        """Queue a question and return at once; the webhook must not wait."""
-        try:
-            self._queue.put_nowait(question)
-        except queue.Full:
-            self.say(question, "Waduh, antreanku lagi penuh 😵 Colek lagi bentar ya.")
-            return "holly_busy"
+    def observe(self, chat: str, speaker: str, text: str) -> None:
+        name = " ".join(re.sub(r"[\[\]\n:]", " ", speaker or "").split())[:30] or "Anggota"
+        line = " ".join((text or "").split())[:160]
+        if line:
+            with self._lock:
+                self._talk.setdefault(chat, deque(maxlen=CONTEXT_LINES)).append((self._clock(), f"{name}: {line}"))
+
+    def hear(self, question: Question) -> Question:
+        """Attach what was said just before, then remember this message."""
+        known = self.memory.person(question.chat, question.sender_ids or (question.sender,))
+        name = known.get("name") or question.sender_name
         with self._lock:
-            if self._thread is None or not self._thread.is_alive():
-                self._thread = threading.Thread(target=self._work, name="holly", daemon=True)
-                self._thread.start()
-        return "holly_queued"
+            since = self._clock() - CONTEXT_SECONDS
+            recent = tuple(line for at, line in self._talk.get(question.chat, ()) if at >= since)
+        self.observe(question.chat, name, question.text)
+        return replace(question, recent=recent, sender_name=name)
+
+    def following(self, question: Question) -> bool:
+        return self._clock() < self._following.get((question.chat, question.sender), float("-inf"))
+
+    def consider(self, question: Question, *, context_info=None, quoted_id: str = "", has_pending=False) -> bool:
+        """Whether an unaddressed message deserves a look. The model still decides."""
+        if has_pending or mentioned_users(context_info) or "@g.us" not in question.chat:
+            return False
+        if quoted_id and not self.memory.is_own(quoted_id):
+            return False  # a reply to someone else is their conversation
+        text = question.text.strip()
+        if len(text) < 4 or len(text) > 500 or _FILLER.match(text) or for_the_books(text):
+            return False
+        if self.memory.is_muted(question.chat, self._wall()):
+            return False
+        return self.following(question) or self._may_speak(question.chat) or self._may_react(question.chat)
+
+    def _may_speak(self, chat: str) -> bool:
+        return self._clock() - self._interjected.get(chat, float("-inf")) >= INTERJECT_COOLDOWN
+
+    def _may_react(self, chat: str) -> bool:
+        return self._clock() - self._reacted.get(chat, float("-inf")) >= REACT_COOLDOWN
+
+    def ask(self, question: Question) -> str:
+        """Queue a message and return at once; the webhook must not wait."""
+        with self._lock:
+            self._order += 1
+            question = replace(question, order=self._order)
+            self._latest[(question.chat, question.sender)] = self._order
+        try:
+            self._chat.put_nowait(question)
+        except queue.Full:
+            if question.invited:
+                self.say(question, "Waduh, antreanku lagi penuh 😵 Colek lagi bentar ya.")
+            return "holly_busy"
+        self._start_lane("chat", self._chat, self.reflect)
+        return "holly_queued" if question.invited else "holly_considering"
+
+    def _start_lane(self, name: str, lane: queue.Queue, handle: Callable[[Question], None]) -> None:
+        with self._lock:
+            thread = self._threads.get(name)
+            if thread is None or not thread.is_alive():
+                thread = threading.Thread(target=self._work, args=(name, lane, handle), name=f"holly-{name}",
+                                          daemon=True)
+                self._threads[name] = thread
+                thread.start()
 
     def say(self, question: Question, body: str) -> None:
         for part in split_message(body):
             self._remember(self._send_text(question, part))
+            self.observe(question.chat, "Holly", part)
 
     def _remember(self, sent: Any) -> None:
         data = sent.get("data") if isinstance(sent, Mapping) else None
@@ -297,42 +444,144 @@ class Holly:
             self.memory.sent(data.get("Id") or "")
 
     # ---- answering -----------------------------------------------------
-    def _work(self) -> None:
+    def _work(self, name: str, lane: queue.Queue, handle: Callable[[Question], None]) -> None:
         while True:
             try:
-                question = self._queue.get(timeout=30)
+                question = lane.get(timeout=30)
             except queue.Empty:
                 with self._lock:
-                    if self._queue.empty():
-                        self._thread = None
+                    if lane.empty():
+                        self._threads[name] = None
                         return
                 continue
             try:
-                self.answer(question)
+                handle(question)
             except Exception as exc:
                 secure_log("ERROR", f"Holly failed: {type(exc).__name__}: {exc}")
-                self.say(question, "Aduh, maaf, server-ku lagi ngambek 🙏 Coba tanya sekali lagi ya.")
+                if question.invited:
+                    self.say(question, "Aduh, maaf, server-ku lagi ngambek 🙏 Coba tanya sekali lagi ya.")
+
+    # ---- judging -------------------------------------------------------
+    def reflect(self, question: Question) -> None:
+        """Choose what this message calls for, then do only that."""
+        now = self._wall()
+        command = question.ask_text or question.text
+        if question.invited and _UNMUTE.search(command):
+            self.memory.mute(question.chat, 0)
+            self._chat_reply(question, "Siap, aku balik nimbrung. Kangen ya? 😄")
+            return
+        if question.invited and _MUTE.match(command):
+            self.memory.mute(question.chat, now + MUTE_SECONDS)
+            for key in [key for key in self._following if key[0] == question.chat]:
+                del self._following[key]
+            self._chat_reply(question, "Oke, aku anteng sejam 🤐 Kalau butuh, panggil namaku aja.")
+            return
+        following = self.following(question)
+        if not question.invited and self._superseded(question):
+            return
+        # A plain money question to her needs no second opinion.
+        if question.invited and not question.tagged and _QUESTION.search(question.text) and _DATA.search(question.text):
+            self._queue_data(question)
+            return
+        decision = self._decide(question, following)
+        if decision is None:
+            if question.greeting:
+                self._chat_reply(question, GREETING_REPLY)
+            elif question.invited:
+                self._queue_data(question)  # the Agent can still answer
+            return
+        self._learn(question, decision.people)
+        action = decision.action
+        if action == "balas" and looks_like_money(decision.text):
+            action = "data" if question.invited else "diam"  # figures come from the books only
+        if question.invited and (action == "diam" or (action == "balas" and not decision.text)):
+            action = "reaksi"
+        if not question.invited and self._superseded(question):
+            return  # they are still typing; the newer message gets judged instead
+        if action == "reaksi":
+            if not question.invited:
+                if not self._may_react(question.chat):
+                    return
+                self._reacted[question.chat] = self._clock()
+            self._send_reaction(question.chat, question.message_id, decision.emoji, question.reply_jid)
+            return
+        if action == "diam":
+            return
+        if not question.invited and not following:
+            if not self._may_speak(question.chat):
+                return
+            self._interjected[question.chat] = self._clock()
+        if action == "data":
+            self._queue_data(question)
+        else:
+            self._chat_reply(question, decision.text)
+
+    def _superseded(self, question: Question) -> bool:
+        return self._latest.get((question.chat, question.sender), 0) > question.order
+
+    def _decide(self, question: Question, following: bool) -> Any:
+        runner = self._get_runner()
+        if runner is None:
+            return None
+        try:
+            return holly_brain.parse(runner.quick(holly_brain.PROMPT, holly_brain.describe(
+                invited=question.invited, following=following, speaker=question.sender_name,
+                speaker_number=(question.sender_ids or (question.sender,))[0], registered=question.registered,
+                message=question.text, recent=question.recent, people=self.memory.roster(question.chat),
+                tagged=question.tagged,
+            )))
+        except Exception as exc:
+            secure_log("WARNING", f"Holly could not judge a message: {type(exc).__name__}")
+            return None
+
+    def _learn(self, question: Question, people: Iterable[Mapping[str, str]]) -> None:
+        """Only registered people introduce others, and only those tagged or themselves."""
+        if not question.registered:
+            return
+        own = question.sender_ids or (question.sender,)
+        for person in people:
+            number = person["number"]
+            if number in own:
+                self.memory.remember_person(question.chat, own, person["name"], person["role"])
+            elif number in question.tagged:
+                self.memory.remember_person(question.chat, (number,), person["name"], person["role"])
+
+    def _chat_reply(self, question: Question, body: str) -> None:
+        # Small talk goes without an @mention, the way a person would write it.
+        self.say(replace(question, sender_jid=""), for_whatsapp(body))
+        self._following[(question.chat, question.sender)] = self._clock() + FOLLOWUP_SECONDS
+
+    def _queue_data(self, question: Question) -> None:
+        try:
+            self._queue.put_nowait(question)
+        except queue.Full:
+            if question.invited:
+                self.say(question, "Waduh, antreanku lagi penuh 😵 Colek lagi bentar ya.")
+            return
+        self._start_lane("data", self._queue, self.answer)
 
     def answer(self, question: Question) -> None:
         runner = self._get_runner()
+        provider = runner.store.active_provider() if runner is not None else None
+        # Uninvited, she either has a useful answer or says nothing at all.
+        explain = self.say if question.invited else (lambda _question, _body: None)
         if runner is None:
-            self.say(question, "Aku belum nyambung ke Agent di server nih, jadi belum bisa jawab 🙏")
+            explain(question, "Aku belum nyambung ke Agent di server nih, jadi belum bisa jawab 🙏")
+            return
+        if provider is None or not provider.get("model"):
+            explain(question, "Otakku belum dipasang nih 😅 Pilih model dulu di dashboard > Agent > Pengaturan model.")
             return
         store = runner.store
-        provider = store.active_provider()
-        if provider is None or not provider.get("model"):
-            self.say(question, "Otakku belum dipasang nih 😅 Pilih model dulu di dashboard > Agent > Pengaturan model.")
-            return
         run_id = self._start(runner, question)
         if run_id is None:
-            self.say(question, "Aku masih ngerjain punya yang lain nih. Colek lagi bentar ya 🙏")
+            explain(question, "Aku masih ngerjain punya yang lain nih. Colek lagi bentar ya 🙏")
             return
         run = self._wait(runner, run_id, question)
         if run is None:
-            self.say(question, "Yang ini mikirnya kelamaan 😅 Cek hasilnya di dashboard menu Agent ya.")
+            explain(question, "Yang ini mikirnya kelamaan 😅 Cek hasilnya di dashboard menu Agent ya.")
             return
         if run["status"] != "done":
-            self.say(question, run.get("error") or "Hmm, yang ini belum ketemu jawabannya. Coba tanya lagi ya.")
+            explain(question, run.get("error") or "Hmm, yang ini belum ketemu jawabannya. Coba tanya lagi ya.")
             return
         text = for_whatsapp(run.get("answer") or "")
         unverified = (run.get("state") or {}).get("unverified")
@@ -340,6 +589,7 @@ class Holly:
             text += f"\n\n⚠️ Angka ini belum cocok dengan data, cek lagi: {', '.join(unverified)}"
         if text:
             self.say(question, text)
+            self._following[(question.chat, question.sender)] = self._clock() + FOLLOWUP_SECONDS
         for file in run.get("files") or []:
             self._deliver(store.file(run_id, file["position"]), question)
 
@@ -351,8 +601,9 @@ class Holly:
             try:
                 run_id = runner.store.start_run(
                     conversation_id=conversation_id(question.chat, day),
-                    prompt=f"[WhatsApp · {name}] {question.text}"[:4000],
-                    actor={"id": question.sender, "role": "viewer", "channel": "whatsapp", "name": name},
+                    prompt=f"[WhatsApp · {name}] {question.ask_text or question.text}"[:4000],
+                    actor={"id": question.sender, "role": "viewer", "channel": "whatsapp", "name": name,
+                           "recent": list(question.recent), "people": self.memory.roster(question.chat)},
                     request_key=f"wa:{question.chat}:{question.message_id or uuid.uuid4().hex}",
                 )
                 runner.kick()
@@ -360,7 +611,7 @@ class Holly:
             except AgentBusy:
                 if waited >= BUSY_SECONDS:
                     return None
-                if not waited:
+                if not waited and question.invited:
                     self.say(question, "Sabar yaa, aku beresin yang tadi dulu ⏳")
                 runner.kick()  # resumes a run left behind by a restart
                 self._sleep(3)

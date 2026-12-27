@@ -109,7 +109,7 @@ from services.state_manager import (
     pending_key, pending_is_expired,
     clear_message_duplicate, store_bot_message_ref,
     store_pending_message_ref,
-    get_pending_key_from_message,
+    get_pending_key_from_message, get_original_message_id,
     store_visual_buffer, get_visual_buffer,
     clear_visual_buffer, has_visual_buffer,
     get_visual_buffer_by_message, remove_visual_buffer_by_message,
@@ -134,7 +134,7 @@ from wuzapi_helper import (
     send_wuzapi_reply, format_mention_body,
     get_clean_jid, send_wuzapi_document,
     get_wuzapi_status, start_wuzapi_monitor,
-    get_wuzapi_own_ids, send_wuzapi_typing,
+    get_wuzapi_own_ids, send_wuzapi_typing, send_wuzapi_reaction,
 )
 from services.holly import Holly, Memory as HollyMemory, looks_like_money
 from services.holly_files import render_csv, render_pdf
@@ -671,6 +671,8 @@ def _has_open_question(sender_number: str, chat_jid: str) -> bool:
     pending = _pending_transactions.get(pending_key(sender_number, chat_jid))
     if pending and not pending_is_expired(pending):
         return True
+    if has_visual_buffer(sender_number, chat_jid):
+        return True  # a receipt photo waiting for its caption
     return has_pending_confirmation(sender_number, chat_jid)
 
 
@@ -689,6 +691,7 @@ _holly = Holly(
     send_text=_send_holly_text,
     send_document=send_wuzapi_document,
     send_presence=send_wuzapi_typing,
+    send_reaction=send_wuzapi_reaction,
     own_ids=get_wuzapi_own_ids,
     render_pdf=render_pdf,
     render_csv=render_csv,
@@ -2455,7 +2458,19 @@ Balas 1 atau 2"""
                 has_pending=has_pending,
                 is_mentioned=is_mentioned
             )
-            if not should:
+            # Talk is not a transaction: without a figure, a photo, a command or a
+            # reply to the bot, stay out of the conversation.
+            addressed = (
+                explicit_catat or is_mentioned or (text or '').lstrip().startswith('/')
+                or bool(get_original_message_id(quoted_msg_id))
+                or bool(get_pending_key_from_message(quoted_msg_id))
+            )
+            carries = (
+                input_type == 'image' or media_url is not None or has_visual
+                or has_amount_pattern(text or '')
+                or re.search(r'\b(ribu|juta|ratus|rupiah)\b', (text or '').lower())
+            )
+            if not should or not (addressed or carries):
                 return jsonify({'status': 'ignored_group'}), 200
             if cleaned:
                 text = cleaned
@@ -3646,6 +3661,11 @@ Balas 1 atau 2"""
                     _release_visual_source_claim()
                 if message_id:
                     clear_message_duplicate(message_id)
+                # Nobody asked: keep quiet. Money-like text still reaches the
+                # dashboard inbox for review.
+                if (is_group and not force_record and not has_pending and input_type != 'image'
+                        and not is_explicit_bot_call(text)):
+                    return jsonify({'status': 'ignored_group'}), 200
                 send_reply(_build_extraction_failure_message(extraction_text, input_type))
                 return jsonify({'status': 'no_tx'}), 200
 
