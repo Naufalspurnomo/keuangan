@@ -14,6 +14,7 @@ from services.project_document_repository import (
     ProjectDocumentConflict,
     ProjectDocumentRepository,
 )
+from services.project_document_models import DocumentCalculationError
 from services.project_documents import ProjectDocumentService
 
 
@@ -55,6 +56,7 @@ def repository():
         # legacy quotation contract kept below.
         (migration_root / "033_project_referral_name.sql").read_text(encoding="utf-8"),
         (migration_root / "034_project_ideal_targets.sql").read_text(encoding="utf-8"),
+        (migration_root / "000_flexible_quotation_invoice.sql").read_text(encoding="utf-8"),
         # From 028: issuing a Sales Order reads the agreed deposit.
         "ALTER TABLE project_quotation_handoffs ADD COLUMN IF NOT EXISTS deposit_percent NUMERIC(7,4)",
     ]
@@ -122,6 +124,15 @@ def service(repository):
     return ProjectDocumentService(repository)
 
 
+def legacy_project(repository, values, key):
+    """A project from before quotations became editable: it owns a Sales Order."""
+    return repository.create_project_with_sales_order(
+        {**values, "status": "active", "tax_percent": "0"},
+        idempotency_key=key,
+        actor=ACTOR,
+    )
+
+
 def set_total(repository, document, amount, key):
     return repository.update_draft(
         document["id"],
@@ -152,7 +163,8 @@ def issue(repository, document, key):
 
 def test_service_prefills_final_from_authoritative_issued_sales_order_and_invoices(repository):
     subject = service(repository)
-    created = subject.create_project(
+    created = legacy_project(
+        repository,
         {
             "name": "Fredding Universe",
             "client_name": "Stefano",
@@ -160,8 +172,7 @@ def test_service_prefills_final_from_authoritative_issued_sales_order_and_invoic
             "wallet": "CV HB(101)",
             "company": "HOLLA",
         },
-        idempotency_key="service-project-create-0001",
-        actor=ACTOR,
+        "service-project-create-0001",
     )
     sales_order = set_total(
         repository,
@@ -203,7 +214,7 @@ def test_service_prefills_final_from_authoritative_issued_sales_order_and_invoic
     assert issued_final["immutable_snapshot"]["totals"]["total"] == 7_668_400
 
 
-def test_service_final_prefill_fails_closed_without_issued_sales_order(repository):
+def test_service_settlement_without_any_agreed_value_needs_an_amount(repository):
     subject = service(repository)
     created = subject.create_project(
         {
@@ -216,8 +227,9 @@ def test_service_final_prefill_fails_closed_without_issued_sales_order(repositor
         idempotency_key="service-project-create-0002",
         actor=ACTOR,
     )
+    assert created["sales_order"] is None
 
-    with pytest.raises(ProjectDocumentConflict, match="exactly one active issued Sales Order"):
+    with pytest.raises(DocumentCalculationError, match="invoice amount is required"):
         subject.create_invoice(
             created["project"]["id"],
             kind="FINAL",
@@ -353,7 +365,8 @@ def test_issue_replay_does_not_consume_clock_or_recheck_later_project_state(repo
 
 def test_repository_invoice_command_applies_dp_progress_and_final_policy(repository):
     subject = service(repository)
-    created = subject.create_project(
+    created = legacy_project(
+        repository,
         {
             "name": "Invoice Policy",
             "client_name": "Client",
@@ -361,8 +374,7 @@ def test_repository_invoice_command_applies_dp_progress_and_final_policy(reposit
             "wallet": "CV HB(101)",
             "company": "HOLLA",
         },
-        idempotency_key="invoice-policy-project-0001",
-        actor=ACTOR,
+        "invoice-policy-project-0001",
     )
     sales_order = set_total(
         repository,
@@ -386,7 +398,7 @@ def test_repository_invoice_command_applies_dp_progress_and_final_policy(reposit
     assert snapshot["agreement"]["lines"]
     assert snapshot["totals"]["total"] == 500_001
 
-    with pytest.raises(Exception, match="PROGRESS invoice requires explicit lines"):
+    with pytest.raises(Exception, match="invoice amount is required"):
         subject.create_invoice(
             created["project"]["id"],
             kind="PROGRESS",
@@ -394,19 +406,12 @@ def test_repository_invoice_command_applies_dp_progress_and_final_policy(reposit
             idempotency_key="invoice-policy-progress-create-0001",
             actor=ACTOR,
         )
-    with pytest.raises(Exception, match="cannot add discount or tax"):
-        subject.create_invoice(
-            created["project"]["id"],
-            kind="FINAL",
-            values={"tax_percent": "1"},
-            idempotency_key="invoice-policy-final-tax-create-0001",
-            actor=ACTOR,
-        )
 
 
-def test_active_final_blocks_later_invoice_until_void(repository):
+def test_only_one_settlement_invoice_is_active(repository):
     subject = service(repository)
-    created = subject.create_project(
+    created = legacy_project(
+        repository,
         {
             "name": "Final Lifecycle",
             "client_name": "Client",
@@ -414,8 +419,7 @@ def test_active_final_blocks_later_invoice_until_void(repository):
             "wallet": "CV HB(101)",
             "company": "HOLLA",
         },
-        idempotency_key="final-lifecycle-project-0001",
-        actor=ACTOR,
+        "final-lifecycle-project-0001",
     )
     sales_order = set_total(
         repository,
@@ -435,16 +439,19 @@ def test_active_final_blocks_later_invoice_until_void(repository):
     with pytest.raises(ProjectDocumentConflict, match="active FINAL"):
         subject.create_invoice(
             created["project"]["id"],
-            kind="DP",
-            values={"lines": [{
-                "description": "Late DP",
-                "quantity": "1",
-                "unit": "termin",
-                "unit_price": 1,
-            }]},
-            idempotency_key="final-lifecycle-late-dp-create-0001",
+            kind="FINAL",
+            values={},
+            idempotency_key="final-lifecycle-second-final-0001",
             actor=ACTOR,
         )
+    extra = subject.create_invoice(
+        created["project"]["id"],
+        kind="PROGRESS",
+        values={"lines": [{"description": "Tambahan", "quantity": "1", "unit": "termin", "unit_price": 1}]},
+        idempotency_key="final-lifecycle-late-dp-create-0001",
+        actor=ACTOR,
+    )
+    assert extra["status"] == "draft"
     repository.void_document(
         issued_final["id"],
         reason="Commercial correction",

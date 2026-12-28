@@ -1,4 +1,4 @@
-import { ArrowLeft, Ban, Check, ChevronDown, Download, ExternalLink, Link2, Pencil, Plus, RefreshCw, RotateCcw, X } from 'lucide-react'
+import { ArrowLeft, Ban, Check, ChevronDown, Download, ExternalLink, Link2, Pencil, Plus, RefreshCw, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { useModalDialog } from './CanonicalDebtForms'
@@ -6,11 +6,11 @@ import DeleteConfirmationDialog, { type DeleteConfirmation } from './DeleteConfi
 import ModalLayer from './ModalLayer'
 import ProjectDocumentComposer from './ProjectDocumentComposer'
 import ProjectDocumentPreview, { type PreviewAgreement } from './ProjectDocumentPreview'
-import QuotationDealDialog from './QuotationDealDialog'
 import QuotationEditor, { quotationSheet, quotationValues, type QuotationEditorMode } from './QuotationEditor'
-import { acceptedQuotation, dealValue, plannedInvoices, type PlannedInvoice } from './commercialFlow'
+import { billingQuotation, calculateInstallmentSchedule, legacyOrder, plannedInvoices, type PlannedInvoice } from './commercialFlow'
 import { paymentSummaryErrorMessage, type ProjectDocumentApi, type ProjectDocumentCommand, type ProjectDocumentSession } from './projectDocumentApi'
 import {
+  calculateDocumentTotals,
   createEmptyDocumentDraft,
   type InvoicePaymentSummary,
   type ProjectDocumentDraft,
@@ -69,7 +69,7 @@ function saveFile(blob: Blob, name: string) {
 }
 
 const QUOTATION_STATUS: Record<ProjectQuotation['status'], [string, Tone]> = {
-  draft: ['Draf', 'neutral'], sent: ['Terkirim', 'info'], accepted: ['Deal', 'good'], rejected: ['Ditolak', 'bad'], revised: ['Direvisi', 'neutral'],
+  draft: ['Aktif', 'info'], sent: ['Aktif', 'info'], accepted: ['Aktif', 'info'], rejected: ['Ditolak', 'bad'], revised: ['Direvisi', 'neutral'],
 }
 const KIND = { DP: 'DP', PROGRESS: 'Termin', FINAL: 'Pelunasan' } as const
 const TYPE = { sales_order: 'Sales Order', invoice: 'Invoice', receipt: 'Kuitansi' } as const
@@ -119,7 +119,7 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
   const [receiptOptions, setReceiptOptions] = useState<ReceiptOptions | null>(null)
   const [editor, setEditor] = useState<{ mode: QuotationEditorMode; source: ProjectQuotation | null } | null>(null)
   const [viewing, setViewing] = useState<ProjectQuotation | null>(null)
-  const [dealing, setDealing] = useState<ProjectQuotation | null>(null)
+  const [editingIssued, setEditingIssued] = useState<string | null>(null)
   const [reason, setReason] = useState<{ title: string; confirm: string; run: (note: string) => Promise<boolean> } | null>(null)
   const [confirmation, setConfirmation] = useState<DeleteConfirmation | null>(null)
   const [retry, setRetry] = useState<(() => Promise<unknown>) | null>(null)
@@ -158,7 +158,7 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
   }, [load, paymentRevision])
 
   const go = useCallback((next: Partial<ProjectDocumentRoute> = {}) => onRouteChange({ tab: 'documents', projectId: project.id, ...next }), [onRouteChange, project.id])
-  const list = () => { setActive(null); setError(''); setRetry(null); if (onCloseDocument) onCloseDocument(); else go() }
+  const list = () => { setActive(null); setEditingIssued(null); setError(''); setRetry(null); if (onCloseDocument) onCloseDocument(); else go() }
 
   useEffect(() => {
     let cancelled = false
@@ -240,6 +240,13 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
     const record = active && 'status' in active ? active : null
     const command = record ? api.updateDocument(record.id, draft, record.lock_version) : api.createDocument(draft)
     await run(submit(command), async (saved) => {
+      if (record?.status === 'issued') {
+        setEditingIssued(null)
+        setActive(saved)
+        notify(`${TYPE[saved.type]} diperbarui.`)
+        await load()
+        return
+      }
       if (!issue) { notify('Draf tersimpan.'); await load(); list(); return }
       setActive(saved)
       go({ document: saved.id })
@@ -253,14 +260,9 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
     await load()
   })
   const confirmIssue = (document: ProjectDocumentRecord) => setConfirmation({
-    title: `Terbitkan ${TYPE[document.type]}?`, description: `${IDR.format(document.totals.total)}. Setelah terbit tidak bisa diedit.`,
+    title: `Terbitkan ${TYPE[document.type]}?`, description: `${IDR.format(document.totals.total)}. ${document.type === 'receipt' ? 'Setelah terbit tidak bisa diedit.' : 'Setelah terbit masih bisa diedit.'}`,
     confirmLabel: 'Terbitkan', busyLabel: 'Menerbitkan…', icon: <Check size={21} aria-hidden="true" />,
     onConfirm: async () => { await issueNow(document) },
-  })
-  const revise = (document: ProjectDocumentRecord) => run(submit(api.reviseDocument(document.id, document.lock_version)), async (revision) => {
-    setActive(revision)
-    go({ document: revision.id })
-    await load()
   })
   const cancelDocument = (document: ProjectDocumentRecord) => setReason({
     title: `Batalkan ${document.number}?`, confirm: 'Batalkan',
@@ -283,65 +285,37 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
     if (pendingCreate.current?.signature !== signature) pendingCreate.current = { signature, key: crypto.randomUUID().replaceAll('-', '') }
     const { key } = pendingCreate.current!
     await run(() => editor.mode === 'create' ? quotationApi.create(project.id, values, session, key)
-      : editor.mode === 'edit' ? quotationApi.saveDraft(editor.source!, values, session)
-        : quotationApi.revise(editor.source!, values, session), async () => {
+      : quotationApi.saveDraft(editor.source!, values, session), async () => {
       pendingCreate.current = null
       setEditor(null)
       notify('Quotation tersimpan.')
       await load()
     })
   }
-  const markSent = (item: ProjectQuotation) => run(() => quotationApi.transition(item, 'sent', '', session), async () => { notify('Quotation terkirim.'); await load() })
-  const reject = (item: ProjectQuotation) => setReason({
-    title: 'Quotation ditolak?', confirm: 'Tandai ditolak',
-    run: (note) => run(() => quotationApi.transition(item, 'rejected', note, session), async () => { notify('Quotation ditolak.'); await load() }),
-  })
-  const order = documents.find((item) => item.type === 'sales_order' && item.status === 'issued') ?? documents.find((item) => item.type === 'sales_order' && item.status === 'draft') ?? null
-  const deal = (percent: number, installments: number) => {
-    const item = dealing
-    if (!item) return
-    if (order?.status !== 'draft') { setError('Sales Order project ini sudah terbit.'); return }
-    void run(async () => {
-      const result = await quotationApi.deal(item, { sales_order_id: order.id, sales_order_version: order.lock_version, dp_percent: percent, remaining_installments: installments }, session)
-      // The order repeats what was just agreed, so it is issued right away. If that fails it stays a draft with its own button.
-      try {
-        const prepared = await api.getDocument(result.sales_order_id)
-        await api.issueDocument(prepared.id, prepared.lock_version).submit(session)
-        return true
-      } catch { return false }
-    }, async (issued) => {
-      setDealing(null)
-      notify(issued ? 'Deal. Sales Order terbit, invoice DP siap.' : 'Deal. Sales Order belum terbit, terbitkan dari daftar.', issued ? 'success' : 'error')
-      await load()
-    })
-  }
-
-  const accepted = acceptedQuotation(quotations)
-  const contract = summary?.contract_total ?? null
-  const agreed = dealValue(summary, quotations)
-  const planned = plannedInvoices(agreed, documents, accepted?.installment_schedule ?? [])
-  const residual = contract === null ? null : contract - documents.filter((item) => item.type === 'invoice' && item.status === 'issued').reduce((sum, item) => sum + item.totals.total, 0)
-  const agreement: PreviewAgreement | undefined = order?.status === 'issued' ? {
-    order,
-    depositPercent: Number(accepted?.accepted_snapshot?.deposit_percent ?? accepted?.deposit_percent) || undefined,
-    validDays: accepted?.valid_until && accepted.issued_at ? Math.round((Date.parse(accepted.valid_until) - Date.parse(new Date(accepted.issued_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }))) / 86_400_000) : undefined,
-  } : undefined
+  const order = legacyOrder(documents)
+  const billing = billingQuotation(quotations, documents)
+  const agreed = summary?.contract_total ?? billing?.amount ?? null
+  const schedule = billing?.installment_schedule?.length ? billing.installment_schedule
+    : agreed && agreed > 0 ? calculateInstallmentSchedule(agreed, billing?.deposit_percent || 50, 1) : []
+  const planned = project.status === 'cancelled' ? [] : plannedInvoices(agreed, documents, schedule)
+  const residual = agreed === null ? null : agreed - documents.filter((item) => item.type === 'invoice' && item.status === 'issued').reduce((sum, item) => sum + item.totals.total, 0)
+  const agreement = previewAgreement(project, billing, order)
   const payments = new Map(summary?.invoices.map((item) => [item.invoice_id, item]))
-  const dealIds = new Set([accepted?.sales_order_id, accepted?.dp_invoice_id])
+  const dealIds = new Set(quotations.flatMap((item) => [item.sales_order_id, item.dp_invoice_id]))
   const createInvoice = (plan?: PlannedInvoice) => { invoicePlan.current = plan ?? null; go({ type: 'invoice' }) }
   const alert = (error || loadError) && <div role="alert" className="qi-alert"><span>{error || loadError}</span>{retry ? <button type="button" className="secondary-button" disabled={busy} onClick={() => void retry()}>Coba lagi</button> : <button type="button" className="qi-icon" aria-label="Muat ulang" title="Muat ulang" disabled={busy || loading} onClick={() => { setError(''); void load() }}><RefreshCw size={16} /></button>}</div>
   const dialogs = <>
     {confirmation && <DeleteConfirmationDialog confirmation={confirmation} onClose={() => setConfirmation(null)} />}
     {reason && <ReasonDialog {...reason} busy={busy} onClose={() => setReason(null)} />}
-    {dealing && <QuotationDealDialog item={dealing} busy={busy} error={error} onClose={() => { setDealing(null); setError('') }} onConfirm={deal} />}
   </>
 
-  if (editor) return <section className="qi" aria-label="Quotation"><QuotationEditor project={project} mode={editor.mode} source={editor.source} busy={busy} saveError={error} onSave={(values) => void saveQuotation(values)} onClose={() => { setEditor(null); setError(''); if (retry) { setRetry(null); void load() } }} /></section>
+  if (editor) return <section className="qi" aria-label="Quotation"><QuotationEditor project={project} mode={editor.mode} source={editor.source} seedLines={editor.mode === 'create' && !quotations.length ? documents.find((item) => item.type === 'sales_order' && item.totals.total > 0)?.lines : undefined} busy={busy} saveError={error} onSave={(values) => void saveQuotation(values)} onClose={() => { setEditor(null); setError(''); if (retry) { setRetry(null); void load() } }} /></section>
 
   if (viewing) {
     const sheet = quotationSheet(project, quotationValues(project, viewing), viewing)
     return <section className="qi" aria-label="Quotation">
       <Viewer title={viewing.official_number ?? `Quotation v${viewing.version}`} status={QUOTATION_STATUS[viewing.status]} onClose={() => setViewing(null)}>
+        {writable && viewing.status !== 'rejected' && viewing.status !== 'revised' && <IconAction label="Edit quotation" disabled={busy} onClick={() => { setViewing(null); setEditor({ mode: 'edit', source: viewing }) }}><Pencil size={17} /></IconAction>}
         <button type="button" className="secondary-button" disabled={busy} onClick={() => void downloadQuotation(viewing)}><Download size={16} /> PDF</button>
       </Viewer>
       {alert}
@@ -352,9 +326,10 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
   if (active) {
     const record = 'status' in active ? active : null
     const invoiceNumber = documents.find((item) => item.id === active.applies_to_invoice_id)?.number ?? undefined
-    if (!record || record.status === 'draft') return <section className="qi" aria-label={TYPE[active.type]}>
+    const correcting = writable && record?.status === 'issued' && record.type === 'invoice' && editingIssued === record.id
+    if (!record || record.status === 'draft' || correcting) return <section className="qi" aria-label={TYPE[active.type]}>
       <ProjectDocumentComposer project={project} document={active} writesEnabled={writable} saving={busy} saveError={error} receiptOptions={receiptOptions} residual={residual} invoiceNumber={invoiceNumber} agreement={agreement}
-        onSave={(draft, issue) => void saveDocument(draft, issue)} onClose={list} onDiscard={record && !dealIds.has(record.id) && record.type !== 'sales_order' ? () => discard(record) : undefined}
+        onSave={(draft, issue) => void saveDocument(draft, issue)} onClose={correcting ? () => { setEditingIssued(null); setError('') } : list} onDiscard={record && !correcting && !dealIds.has(record.id) && record.type !== 'sales_order' ? () => discard(record) : undefined}
         onRecordPayment={onRecordPayment ? () => { const invoice = summary?.invoices.find((item) => item.invoice_id === active.applies_to_invoice_id); list(); onRecordPayment(invoice) } : undefined} />
       {dialogs}
     </section>
@@ -362,7 +337,7 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
     return <section className="qi" aria-label={TYPE[record.type]}>
       <Viewer title={record.number ?? TYPE[record.type]} status={documentStatus(record, payment)} onClose={list}>
         {writable && record.status === 'issued' && record.type !== 'sales_order' && <IconAction label={`Batalkan ${record.number}`} danger disabled={busy} onClick={() => cancelDocument(record)}><Ban size={18} /></IconAction>}
-        {writable && record.status === 'issued' && record.type !== 'receipt' && <IconAction label={`Revisi ${record.number}`} disabled={busy} onClick={() => void revise(record)}><RotateCcw size={18} /></IconAction>}
+        {writable && record.status === 'issued' && record.type === 'invoice' && <IconAction label={`Edit ${record.number}`} disabled={busy} onClick={() => setEditingIssued(record.id)}><Pencil size={17} /></IconAction>}
         <button type="button" className="secondary-button" disabled={busy} onClick={() => void downloadDocument(record)}><Download size={16} /> PDF</button>
         {payment && payment.outstanding > 0 && record.status === 'issued' && onRecordPayment && <button type="button" className="primary-button" onClick={() => onRecordPayment(payment)}>Catat bayar</button>}
       </Viewer>
@@ -378,17 +353,14 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
   const invoices = documents.filter((item) => item.type === 'invoice' && (item.status === 'draft' || item.status === 'issued')).sort((left, right) => left.created_at.localeCompare(right.created_at))
   const receipts = documents.filter((item) => item.type === 'receipt' && (item.status === 'draft' || item.status === 'issued')).sort((left, right) => left.created_at.localeCompare(right.created_at))
   const pastQuotations = quotations.filter((item) => !openQuotations.includes(item))
-  const pastDocuments = documents.filter((item) => item.status === 'void' || item.status === 'superseded')
-  const showOrder = order && (order.status === 'issued' || accepted || (quotations.length === 0 && order.totals.total > 0)) ? order : null
-  const orderReady = contract !== null
+  const pastDocuments = documents.filter((item) => item.type !== 'sales_order' && (item.status === 'void' || item.status === 'superseded'))
+  const canBill = project.status !== 'cancelled'
   const unpaid = summary?.invoices.find((item) => item.outstanding > 0)
   const looseIncome = !summary?.local_review_needed && unpaid ? summary?.unapplied_total ?? 0 : 0
 
   // Exactly one highlighted button on the page: the step that comes next.
-  const next = !openQuotations.length && !orderReady ? 'quotation'
-    : openQuotations.find((item) => item.status !== 'accepted' && !accepted)?.id
-      ?? (showOrder?.status === 'draft' ? showOrder.id : null)
-      ?? receipts.find((item) => item.status === 'draft')?.id
+  const next = !openQuotations.length && agreed === null ? 'quotation'
+    : receipts.find((item) => item.status === 'draft')?.id
       ?? invoices.find((item) => item.status === 'draft' || (payments.get(item.id)?.outstanding ?? 0) > 0)?.id
       ?? planned[0]?.key ?? ''
   const step = (id: string) => id === next ? 'primary-button' : 'secondary-button'
@@ -396,14 +368,11 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
   const quotationRow = (item: ProjectQuotation) => {
     const name = item.official_number ?? `Quotation v${item.version}`
     const past = item.status === 'rejected' || item.status === 'revised'
-    return <Row key={item.id} title={name} sub={[item.subject, dateLabel(item.sent_at ?? item.created_at)].filter(Boolean).join(' · ')} status={QUOTATION_STATUS[item.status]} amount={item.accepted_snapshot?.amount ?? item.amount} muted={past} onOpen={item.lines?.length ? () => item.status === 'draft' && writable ? setEditor({ mode: 'edit', source: item }) : setViewing(item) : undefined}>
+    const edit = () => setEditor({ mode: 'edit', source: item })
+    return <Row key={item.id} title={name} sub={[item.subject, dateLabel(item.issued_at ?? item.created_at)].filter(Boolean).join(' · ')} status={QUOTATION_STATUS[item.status]} amount={item.amount} muted={past} onOpen={item.lines?.length ? () => !past && writable ? edit() : setViewing(item) : undefined}>
       {item.canva_url && !item.lines?.length && <a className="qi-icon" href={item.canva_url} target="_blank" rel="noreferrer" aria-label={`Buka desain ${name}`} title="Desain"><ExternalLink size={17} /></a>}
-      {writable && item.status === 'sent' && <IconAction label={`Tolak ${name}`} danger disabled={busy} onClick={() => reject(item)}><X size={18} /></IconAction>}
-      {writable && item.status === 'draft' && <IconAction label={`Edit ${name}`} disabled={busy} onClick={() => setEditor({ mode: 'edit', source: item })}><Pencil size={17} /></IconAction>}
-      {writable && item.status === 'sent' && <IconAction label={`Revisi ${name}`} disabled={busy} onClick={() => setEditor({ mode: 'revise', source: item })}><RotateCcw size={17} /></IconAction>}
+      {writable && !past && <IconAction label={`Edit ${name}`} disabled={busy} onClick={edit}><Pencil size={17} /></IconAction>}
       {Boolean(item.lines?.length) && <IconAction label={`PDF ${name}`} disabled={busy} onClick={() => void downloadQuotation(item)}><Download size={17} /></IconAction>}
-      {writable && item.status === 'draft' && <button type="button" className={step(item.id)} disabled={busy} onClick={() => void markSent(item)}>Sudah dikirim</button>}
-      {writable && item.status === 'sent' && Boolean(item.lines?.length) && <button type="button" className={step(item.id)} disabled={busy} onClick={() => { setError(''); setDealing(item) }}>Deal</button>}
     </Row>
   }
   const documentRow = (item: ProjectDocumentRecord) => {
@@ -414,9 +383,9 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
     const sub = item.type === 'invoice'
       ? [item.number && item.invoice_kind ? KIND[item.invoice_kind] : '', payment && payment.paid_total > 0 && payment.outstanding > 0 ? `Sisa ${IDR.format(payment.outstanding)}` : item.due_date && payment?.outstanding !== 0 ? `Tempo ${dateLabel(item.due_date)}` : dateLabel(item.issue_date)]
       : item.type === 'receipt' ? [documents.find((entry) => entry.id === item.applies_to_invoice_id)?.number, dateLabel(item.issue_date)] : [dateLabel(item.issue_date)]
-    const canIssue = writable && item.status === 'draft' && (item.type !== 'invoice' || orderReady)
+    const canIssue = writable && item.status === 'draft'
     return <Row key={item.id} title={name} sub={sub.filter(Boolean).join(' · ')} status={documentStatus(item, payment)} amount={item.totals.total} muted={past} onOpen={() => go({ document: item.id })}>
-      {writable && item.status === 'draft' && <IconAction label={`Edit ${name}`} disabled={busy} onClick={() => go({ document: item.id })}><Pencil size={17} /></IconAction>}
+      {writable && (item.status === 'draft' || (item.status === 'issued' && item.type === 'invoice')) && <IconAction label={`Edit ${name}`} disabled={busy} onClick={() => { if (item.status === 'issued') { setEditingIssued(item.id) } go({ document: item.id }) }}><Pencil size={17} /></IconAction>}
       <IconAction label={`PDF ${name}`} disabled={busy} onClick={() => void downloadDocument(item)}><Download size={17} /></IconAction>
       {canIssue && <button type="button" className={step(item.id)} disabled={busy} onClick={() => confirmIssue(item)}>Terbitkan</button>}
       {writable && item.type === 'invoice' && payment && payment.paid_total > receipted && <button type="button" className={payment.outstanding > 0 ? 'secondary-button' : step(item.id)} onClick={() => openReceipt({ invoiceId: item.id })}>Kuitansi</button>}
@@ -431,7 +400,7 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
     {summary?.local_review_needed && <div role="alert" className="qi-alert"><span>Ada pembayaran yang belum cocok. Cek kuitansinya.</span></div>}
     {agreed !== null && summary && <section className="qi-money" aria-label="Ringkasan pembayaran">
       <dl>
-        <div><dt>Nilai deal</dt><dd>{IDR.format(agreed)}</dd></div>
+        <div><dt>Nilai quotation</dt><dd>{IDR.format(agreed)}</dd></div>
         <div><dt>Ditagih</dt><dd>{IDR.format(summary.invoiced_total)}</dd></div>
         <div className="is-paid"><dt>Dibayar</dt><dd>{IDR.format(paid)}</dd></div>
         <div className="is-left"><dt>{paid > agreed ? 'Lebih bayar' : 'Sisa'}</dt><dd>{IDR.format(Math.abs(agreed - paid))}</dd></div>
@@ -440,17 +409,16 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
     </section>}
     {looseIncome > 0 && writable && <div className="qi-notice"><Link2 size={18} aria-hidden="true" /><span><strong>{IDR.format(looseIncome)}</strong> belum terhubung ke invoice</span><button type="button" className="secondary-button" onClick={() => openReceipt({ invoiceId: unpaid!.invoice_id })}>Hubungkan</button></div>}
 
-    <Section title="Quotation" action={writable && openQuotations.length === 0 && order?.status !== 'issued' ? <button type="button" className={step('quotation')} disabled={busy} onClick={() => setEditor({ mode: 'create', source: null })}><Plus size={16} /> Buat quotation</button> : null}>
+    <Section title="Quotation" action={writable && openQuotations.length === 0 && project.status !== 'completed' && project.status !== 'cancelled' ? <button type="button" className={step('quotation')} disabled={busy} onClick={() => setEditor({ mode: 'create', source: null })}><Plus size={16} /> Buat quotation</button> : null}>
       {openQuotations.map(quotationRow)}
     </Section>
-    {showOrder && <Section title="Sales Order">{documentRow(showOrder)}</Section>}
-    {(orderReady || invoices.length > 0) && <Section title="Invoice" action={writable && orderReady && planned.length > 0 ? <button type="button" className="secondary-button" disabled={busy} onClick={() => createInvoice()}><Plus size={16} /> Buat invoice</button> : null}>
+    <Section title="Invoice" action={writable && canBill ? <button type="button" className="secondary-button" disabled={busy} onClick={() => createInvoice()}><Plus size={16} /> Buat invoice</button> : null}>
       {invoices.map(documentRow)}
       {planned.map((plan, index) => <Row key={plan.key} title={plan.label} status={['Belum ditagih', 'neutral']} amount={plan.amount} muted>
-        {writable && orderReady && index === 0 && <button type="button" className={step(plan.key)} aria-label={`Tagih ${plan.label}`} disabled={busy} onClick={() => createInvoice(plan)}>Tagih</button>}
+        {writable && index === 0 && <button type="button" className={step(plan.key)} aria-label={`Tagih ${plan.label}`} disabled={busy} onClick={() => createInvoice(plan)}>Tagih</button>}
       </Row>)}
-    </Section>}
-    {(orderReady || receipts.length > 0) && <Section title="Kuitansi" action={writable && (summary?.unapplied_total ?? 0) > 0 ? <button type="button" className="secondary-button" disabled={busy} onClick={() => openReceipt()}><Plus size={16} /> Buat kuitansi</button> : null}>
+    </Section>
+    {(invoices.length > 0 || receipts.length > 0) && <Section title="Kuitansi" action={writable && (summary?.unapplied_total ?? 0) > 0 ? <button type="button" className="secondary-button" disabled={busy} onClick={() => openReceipt()}><Plus size={16} /> Buat kuitansi</button> : null}>
       {receipts.map(documentRow)}
     </Section>}
     {pastQuotations.length + pastDocuments.length > 0 && <section className="qi-history">
@@ -459,6 +427,19 @@ export default function ProjectDocumentsWorkspace({ project, api, session, route
     </section>}
     {dialogs}
   </section>
+}
+
+/** The agreed work an instalment invoice lists, from the same source the server prints. */
+function previewAgreement(project: ProjectRecord, quotation: ProjectQuotation | null, order: ProjectDocumentRecord | null): PreviewAgreement | undefined {
+  if (!quotation) return order ? { order } : undefined
+  if (!quotation.lines?.length) return undefined
+  const sheet = quotationSheet(project, quotationValues(project, quotation), quotation).document
+  const sent = quotation.issued_at ? new Date(quotation.issued_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }) : null
+  return {
+    order: { ...sheet, totals: calculateDocumentTotals(sheet) } as ProjectDocumentRecord,
+    depositPercent: quotation.deposit_percent || undefined,
+    validDays: quotation.valid_until && sent ? Math.round((Date.parse(quotation.valid_until) - Date.parse(sent)) / 86_400_000) : undefined,
+  }
 }
 
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {

@@ -1,4 +1,4 @@
-import type { ProjectDocumentRecord, ProjectPaymentSummary, ProjectQuotation, QuotationInstallment } from './projectDocuments'
+import type { ProjectDocumentRecord, ProjectQuotation, QuotationInstallment } from './projectDocuments'
 
 export const MAX_INSTALLMENTS = 24
 
@@ -59,7 +59,7 @@ export interface PlannedInvoice {
   final: boolean
 }
 
-/** What is left to bill, split along the tail of the payment schedule agreed at Deal. */
+/** Suggestions for what is left to bill, following the deposit on the quotation. */
 export function plannedInvoices(dealTotal: number | null, documents: ProjectDocumentRecord[], schedule: QuotationInstallment[]): PlannedInvoice[] {
   if (!dealTotal) return []
   const invoices = activeInvoices(documents)
@@ -76,16 +76,23 @@ export function plannedInvoices(dealTotal: number | null, documents: ProjectDocu
     left -= amount
   }
   if (left > 0) planned.unshift({ key: 'rest', label: 'Sisa tagihan', amount: left, final: false })
-  // The server bills everything that remains on a final invoice, so an open draft must be settled first.
+  // Only the last open instalment is offered as the settlement invoice.
   if (planned.length === 1 && !invoices.some((item) => item.status === 'draft')) planned[0].final = true
   return planned
 }
 
-export function acceptedQuotation(quotations: ProjectQuotation[]) {
-  return quotations.find((item) => item.status === 'accepted') ?? null
+/**
+ * The quotation invoices are billed against. A Sales Order issued before
+ * quotations became editable still counts until a quotation is saved after it.
+ */
+export function billingQuotation(quotations: ProjectQuotation[], documents: ProjectDocumentRecord[]) {
+  const ordered = legacyOrder(documents)?.issued_at
+  return [...quotations]
+    .sort((left, right) => right.version - left.version)
+    .find((item) => (item.status === 'draft' || item.status === 'sent' || item.status === 'accepted') && item.amount > 0
+      && (!ordered || Date.parse(item.updated_at) > Date.parse(ordered))) ?? null
 }
 
-export function dealValue(summary: ProjectPaymentSummary | null, quotations: ProjectQuotation[]) {
-  const accepted = acceptedQuotation(quotations)
-  return summary?.contract_total ?? accepted?.accepted_snapshot?.amount ?? accepted?.amount ?? null
+export function legacyOrder(documents: ProjectDocumentRecord[]) {
+  return documents.find((item) => item.type === 'sales_order' && item.status === 'issued') ?? null
 }

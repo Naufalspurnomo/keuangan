@@ -166,41 +166,26 @@ describe('ProjectDocumentsWorkspace', () => {
     expect(await section('Quotation')).toBeInTheDocument()
   })
 
-  it('moves a draft quotation to sent, and edits it in place', async () => {
-    const quotations = quotationApi([{ ...quotation, status: 'draft' }])
+  it('edits a quotation at any time with one button, and has no Sales Order, send, or deal step', async () => {
+    const quotations = quotationApi([{ ...quotation, status: 'accepted' }])
     render(<Harness api={api()} quotations={quotations} />)
-    await click('Sudah dikirim')
-    await waitFor(() => expect(quotations.transition).toHaveBeenCalledWith(expect.objectContaining({ id: quotation.id }), 'sent', '', session))
+    await section('Quotation')
+    for (const name of ['Sudah dikirim', 'Deal', /^Tolak/, /^Revisi/]) expect(screen.queryByRole('button', { name })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Sales Order' })).toBeNull()
     await click('Edit Quotation v1')
     fireEvent.change(screen.getByLabelText('Harga item 1'), { target: { value: '1200000' } })
     await click('Simpan')
     await waitFor(() => expect(quotations.saveDraft).toHaveBeenCalledWith(expect.objectContaining({ id: quotation.id }), expect.objectContaining({ amount: 1_200_000 }), session))
   })
 
-  it('turns a sent quotation into a deal and issues the Sales Order itself', async () => {
-    const subject = api()
-    const quotations = quotationApi([quotation])
-    const onNotice = vi.fn()
-    render(<Harness api={subject} quotations={quotations} onNotice={onNotice} />)
-    await click('Deal')
-    const dialog = screen.getByRole('dialog', { name: 'Deal' })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Tambah' }))
-    expect(within(dialog).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['DP 40%Rp 400.000', 'Termin 2Rp 300.000', 'PelunasanRp 300.000'].map((text) => text.replace(/Rp /, 'Rp\u00a0')))
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Deal' }))
-    await waitFor(() => expect(quotations.deal).toHaveBeenCalledWith(expect.objectContaining({ id: quotation.id }), { sales_order_id: draft.id, sales_order_version: 1, dp_percent: 40, remaining_installments: 2 }, session))
-    await waitFor(() => expect(subject.issueDocument).toHaveBeenCalledWith(draft.id, 1))
-    await waitFor(() => expect(onNotice).toHaveBeenCalledWith('Deal. Sales Order terbit, invoice DP siap.', 'success'))
-  })
-
-  it('asks why a quotation was rejected', async () => {
-    const quotations = quotationApi([quotation])
-    render(<Harness api={api()} quotations={quotations} />)
-    await click('Tolak Quotation v1')
-    const dialog = screen.getByRole('dialog', { name: 'Quotation ditolak?' })
-    expect(within(dialog).getByRole('button', { name: 'Tandai ditolak' })).toBeDisabled()
-    fireEvent.change(within(dialog).getByLabelText('Alasan'), { target: { value: 'Harga' } })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Tandai ditolak' }))
-    await waitFor(() => expect(quotations.transition).toHaveBeenCalledWith(expect.objectContaining({ id: quotation.id }), 'rejected', 'Harga', session))
+  it('creates an invoice for a project that has no quotation', async () => {
+    const empty = api({ listDocuments: vi.fn(async () => ({ documents: [], capabilities: session.capabilities })), getPaymentSummary: vi.fn(async () => ({ ...paymentSummary, contract_total: null, invoiced_total: 0, paid_total: 0, invoices: [] })) })
+    render(<Harness api={empty} />)
+    await click('Buat invoice')
+    fireEvent.change(await screen.findByLabelText('Deskripsi item 1'), { target: { value: 'Cat tambahan' } })
+    fireEvent.change(screen.getByLabelText('Nominal item 1'), { target: { value: '750000' } })
+    await click('Simpan draf')
+    await waitFor(() => expect(empty.createDocument).toHaveBeenCalledWith(expect.objectContaining({ type: 'invoice', lines: [expect.objectContaining({ unit_price: 750_000 })] })))
   })
 
   it('offers no PDF for an old Canva-only quotation', async () => {
@@ -213,7 +198,7 @@ describe('ProjectDocumentsWorkspace', () => {
     const onRecordPayment = vi.fn()
     render(<Harness api={api()} onRecordPayment={onRecordPayment} />)
     const money = await section('Ringkasan pembayaran')
-    expect(money).toHaveTextContent('Nilai dealRp 1.000.000DitagihRp 400.000DibayarRp 200.000SisaRp 800.000')
+    expect(money).toHaveTextContent('Nilai quotationRp 1.000.000DitagihRp 400.000DibayarRp 200.000SisaRp 800.000')
     const row = screen.getByRole('listitem', { name: issued.number! })
     expect(row).toHaveTextContent('DP · Sisa Rp 200.000Lewat tempo')
     fireEvent.click(within(row).getByRole('button', { name: 'Catat bayar' }))
@@ -260,10 +245,10 @@ describe('ProjectDocumentsWorkspace', () => {
     expect(subject.createDocument).not.toHaveBeenCalled()
   })
 
-  it('downloads, revises and cancels an issued invoice', async () => {
+  it('downloads, edits in place and cancels an issued invoice', async () => {
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:pdf') })
     Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() })
-    const subject = api({ getDocument: vi.fn(async () => issued) })
+    const subject = api({ getDocument: vi.fn(async () => ({ ...issued, lines: [{ id: 'l', description: 'DP', quantity: '1', unit: 'termin', unit_price: 400_000, discount_percent: '0' }] })) })
     render(<Harness api={subject} start={{ document: issued.id }} />)
     await click('PDF')
     await waitFor(() => expect(subject.downloadDocument).toHaveBeenCalledWith(issued.id))
@@ -274,8 +259,11 @@ describe('ProjectDocumentsWorkspace', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Batalkan' }))
     await waitFor(() => expect(subject.voidDocument).toHaveBeenCalledWith(issued.id, 'Salah nominal', 2))
     fireEvent.click(await screen.findByText(issued.number!))
-    await click(`Revisi ${issued.number}`)
-    await waitFor(() => expect(subject.reviseDocument).toHaveBeenCalledWith(issued.id, 2))
+    await click(`Edit ${issued.number}`)
+    fireEvent.change(await screen.findByLabelText('Nominal item 1'), { target: { value: '450000' } })
+    expect(screen.queryByRole('button', { name: 'Terbitkan' })).toBeNull()
+    await click('Simpan perubahan')
+    await waitFor(() => expect(subject.updateDocument).toHaveBeenCalledWith(issued.id, expect.objectContaining({ lines: [expect.objectContaining({ unit_price: 450_000 })] }), 2))
   })
 
   it('discards a draft, but not the one the deal made', async () => {
@@ -294,8 +282,8 @@ describe('ProjectDocumentsWorkspace', () => {
   it('repeats the same command when the outcome is uncertain', async () => {
     const uncertain = failing(Object.assign(new Error('Koneksi putus.'), { uncertain: true, retryable: true }))
     const quotations = quotationApi([{ ...quotation, status: 'accepted' }])
-    const orderDraft = { ...draft, totals: { ...draft.totals, total: 1_000_000 } }
-    const subject = api({ listDocuments: vi.fn(async () => ({ documents: [orderDraft], capabilities: session.capabilities })), issueDocument: vi.fn(() => uncertain) })
+    const invoiceDraft = { ...issued, status: 'draft' as const, number: null, totals: { ...issued.totals, total: 1_000_000 } }
+    const subject = api({ listDocuments: vi.fn(async () => ({ documents: [invoiceDraft], capabilities: session.capabilities })), issueDocument: vi.fn(() => uncertain) })
     render(<Harness api={subject} quotations={quotations} />)
     await click('Terbitkan')
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Terbitkan' }))
@@ -307,9 +295,11 @@ describe('ProjectDocumentsWorkspace', () => {
   })
 
   it('reads again after someone else changed the document', async () => {
-    const subject = api({ getDocument: vi.fn(async () => issued), reviseDocument: vi.fn(() => failing(Object.assign(new Error('Data baru saja diubah.'), { stale: true }))) })
+    const lines = [{ id: 'l', description: 'DP', quantity: '1', unit: 'termin', unit_price: 400_000, discount_percent: '0' }]
+    const subject = api({ getDocument: vi.fn(async () => ({ ...issued, lines })), updateDocument: vi.fn(() => failing(Object.assign(new Error('Data baru saja diubah.'), { stale: true }))) })
     render(<Harness api={subject} start={{ document: issued.id }} />)
-    await click(`Revisi ${issued.number}`)
+    await click(`Edit ${issued.number}`)
+    await click('Simpan perubahan')
     expect(await screen.findByRole('alert')).toHaveTextContent('baru saja diubah')
     expect(subject.listDocuments).toHaveBeenCalledTimes(2)
   })
@@ -317,7 +307,7 @@ describe('ProjectDocumentsWorkspace', () => {
   it('hides every write when documents are read-only', async () => {
     render(<Harness api={api()} quotations={quotationApi([quotation])} session={{ ...session, capabilities: { ...session.capabilities, documentWrites: false } }} />)
     await screen.findByText(issued.number!)
-    for (const name of [/^Buat/, /^Tolak/, /^Revisi/, /^Edit/, 'Deal', 'Terbitkan']) expect(screen.queryByRole('button', { name })).toBeNull()
+    for (const name of [/^Buat/, /^Edit/, 'Terbitkan']) expect(screen.queryByRole('button', { name })).toBeNull()
   })
 
   it('names what could not be loaded and reads it again', async () => {

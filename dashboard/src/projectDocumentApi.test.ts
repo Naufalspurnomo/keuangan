@@ -338,7 +338,7 @@ describe('project/document API', () => {
     expect(JSON.parse(String(request.mock.calls[4][1]?.body))).toEqual({ action: 'revise', document_id: document.id, idempotency_key: 'idem-key-1234567890', expected_version: 4 })
   })
 
-  it('omits repository-derived fields from receipt and FINAL metadata updates', async () => {
+  it('omits lines from receipt updates and sends them for a FINAL invoice', async () => {
     const request = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(async () => json({ api_version: 'dashboard.v1', data: document, meta }))
     const api = createProjectDocumentApi({ request, keyFactory: () => 'idem-key-1234567890' })
     const base = {
@@ -350,14 +350,10 @@ describe('project/document API', () => {
     await api.updateDocument(document.id, { ...base, type: 'receipt', invoice_kind: null }, 4).submit(session)
     await api.updateDocument(document.id, { ...base, type: 'invoice', invoice_kind: 'FINAL' }, 4).submit(session)
 
-    for (const call of request.mock.calls) {
-      const body = JSON.parse(String(call[1]?.body)) as { changes: Record<string, unknown> }
-      expect(body.changes).toMatchObject({ notes: 'Metadata only', prepared_by: 'Naufal', client_signatory: 'PT Client' })
-      expect(body.changes).not.toHaveProperty('lines')
-      expect(body.changes).not.toHaveProperty('document_discount_amount')
-      expect(body.changes).not.toHaveProperty('document_discount_percent')
-      expect(body.changes).not.toHaveProperty('tax_percent')
-    }
+    const [receipt, invoice] = request.mock.calls.map((call) => (JSON.parse(String(call[1]?.body)) as { changes: Record<string, unknown> }).changes)
+    for (const changes of [receipt, invoice]) expect(changes).toMatchObject({ notes: 'Metadata only', prepared_by: 'Naufal', client_signatory: 'PT Client' })
+    for (const field of ['lines', 'document_discount_amount', 'document_discount_percent', 'tax_percent']) expect(receipt).not.toHaveProperty(field)
+    expect(invoice).toHaveProperty('lines')
   })
 
   it('does not misclassify non-version domain conflicts as stale', async () => {

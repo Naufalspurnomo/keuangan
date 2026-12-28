@@ -478,7 +478,7 @@ function documentValues(document: ProjectDocumentDraft) {
     template_version: document.template_version,
     payment_profile_key: document.payment_profile_key,
   }
-  if (document.type === 'receipt' || (document.type === 'invoice' && document.invoice_kind === 'FINAL')) {
+  if (document.type === 'receipt') {
     return metadata
   }
   const fixed = document.discount_mode === 'fixed' ? Number(document.discount_value) : 0

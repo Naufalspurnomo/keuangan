@@ -85,12 +85,15 @@ def environment(dsn):
 
     from dashboard_api import register_dashboard
     from scripts.activate_canonical_finance import activate
+    from services.project_document_repository import ensure_project_document_schema
     from services.financial_schema import (
         apply_financial_migrations,
         load_production_bootstrap_migrations,
     )
 
     apply_financial_migrations(dsn, migrations=load_production_bootstrap_migrations())
+    # main.py replays the project-document migrations at startup.
+    ensure_project_document_schema(dsn)
     activate()
     app = Flask(__name__)
     app.secret_key = "test"
@@ -307,10 +310,29 @@ def test_receipt_is_drafted_from_income_recorded_in_the_same_plan(admin, project
 def test_impossible_steps_go_back_to_the_model_with_a_reason(admin, project):
     run = admin.say(
         "buat invoice",
-        plan("Invoice", {"jenis": "buat_invoice", "project": project, "jenis_invoice": "DP", "jumlah": 100}),
-        "Belum bisa, Sales Order belum terbit.", fresh=True)
+        plan("Invoice", {"jenis": "buat_invoice", "project": project, "jenis_invoice": "DP"}),
+        "Berapa nilainya?", fresh=True)
     assert run["status"] == "done" and run["plans"] == []
-    assert "Sales Order" in admin.model.seen[-1][-1]["content"]
+    assert "Berapa nilai invoice-nya" in admin.model.seen[-1][-1]["content"]
+
+
+def test_invoice_without_quotation_is_drafted_issued_and_still_editable(admin, project):
+    run = admin.say("buat invoice 100", plan(
+        "Invoice", {"jenis": "buat_invoice", "project": project, "jenis_invoice": "DP", "jumlah": 100}), fresh=True)
+    admin.confirm(run, "Draf invoice siap.")
+    documents = admin.runner.services.documents
+    project_id = admin.snapshot().project(project)["id"]
+    draft = next(item for item in documents.list_documents(project_id) if item["document_type"] == "invoice")
+    documents.issue_document(draft["id"], expected_version=draft["lock_version"],
+                             idempotency_key=uuid.uuid4().hex, actor={"email": "owner@example.test"})
+    ref = "D-" + draft["id"].replace("-", "")[:8]
+    run = admin.say("ubah jadi 150", plan(
+        "Ubah", {"jenis": "ubah_draf_dokumen", "project": project, "dokumen": ref,
+                 "baris": [{"keterangan": "Uang muka", "harga": 150}]}), fresh=True)
+    run = admin.confirm(run, "Sudah diubah.")
+    assert [step["status"] for step in run["plans"][0]["aksi"]] == ["berhasil"], run["plans"]
+    edited = documents.get_document(draft["id"])
+    assert edited["status"] == "issued" and edited["immutable_snapshot"]["totals"]["total"] == 150
 
 
 def test_failed_step_stops_the_rest_and_is_reported(admin, project):

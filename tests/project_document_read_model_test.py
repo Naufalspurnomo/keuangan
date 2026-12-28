@@ -102,6 +102,8 @@ class _Cursor:
     def fetchone(self):
         if self.query.startswith("SELECT 1 FROM projects"):
             return (1,)
+        if "FROM project_quotation_handoffs" in self.query:
+            return None
         if "FROM finance_authority_state authority" in self.query:
             return ("google_sheets", 0)
         raise AssertionError(f"unexpected fetchone query: {self.query}")
@@ -198,7 +200,7 @@ def test_payment_summary_uses_one_pipeline_round_trip_and_preserves_totals() -> 
     assert connection.pipeline_entries == 1
     assert connection.autocommit is False
     assert connection.calls[0] == "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
-    assert len(connection.calls) == 5
+    assert len(connection.calls) == 6
     assert summary["contract_total"] == 1_000_000
     assert summary["invoiced_total"] == 400_000
     assert summary["paid_total"] == 100_000

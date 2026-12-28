@@ -1,4 +1,4 @@
-import { calculateInstallmentSchedule } from './commercialFlow'
+import { billingQuotation, calculateInstallmentSchedule, legacyOrder } from './commercialFlow'
 import type { ExpenseClassification, IdealBasis, ProjectDocumentApi, ProjectDocumentCommand, ProjectDocumentSession } from './projectDocumentApi'
 import type { ProjectQuotationApi } from './projectQuotationApi'
 import {
@@ -203,7 +203,9 @@ function paymentSummary(projectId: string, workspace: Readonly<FinanceWorkspace>
   })
   const activeContracts = documents.filter((item) => item.type === 'sales_order' && item.status === 'issued')
   if (activeContracts.length > 1) localReviewNeeded = true
-  const contractTotal = activeContracts.length === 1 ? activeContracts[0].totals.total : null
+  const state = readState()
+  const billing = billingQuotation(state.quotations.filter((item) => item.project_id === projectId), documents)
+  const contractTotal = billing?.amount ?? (activeContracts.length === 1 ? activeContracts[0].totals.total : null)
   const outstanding = contractTotal === null ? null : Math.max(0, contractTotal - paidTotal)
   const unappliedTotal = Math.max(0, paidTotal - invoiceRows.reduce((sum, item) => sum + item.paid_total, 0))
   return {
@@ -221,17 +223,14 @@ function paymentSummary(projectId: string, workspace: Readonly<FinanceWorkspace>
   }
 }
 
-/** Same precedence as the server: issued Sales Order, accepted quotation, then the latest open quotation. */
+/** Same precedence as the server: the quotation, then an older issued Sales Order. */
 function localIdealBasis(projectId: string): IdealBasis | null {
   const state = readState()
-  const order = state.documents.find((item) => item.project_id === projectId && item.type === 'sales_order' && item.status === 'issued' && item.totals.total > 0)
-  if (order) return { source: 'sales_order', amount: order.totals.total, version: null, number: order.number ?? null }
-  const quotations = state.quotations.filter((item) => item.project_id === projectId).sort((a, b) => b.version - a.version)
-  for (const status of ['accepted', 'sent', 'draft'] as const) {
-    const quotation = quotations.find((item) => item.status === status && item.amount > 0)
-    if (quotation) return { source: `quotation_${status}`, amount: quotation.amount, version: quotation.version, number: quotation.official_number ?? null }
-  }
-  return null
+  const documents = state.documents.filter((item) => item.project_id === projectId)
+  const quotation = billingQuotation(state.quotations.filter((item) => item.project_id === projectId), documents)
+  if (quotation) return { source: `quotation_${quotation.status as 'draft' | 'sent' | 'accepted'}`, amount: quotation.amount, version: quotation.version, number: quotation.official_number ?? null }
+  const order = legacyOrder(documents)
+  return order && order.totals.total > 0 ? { source: 'sales_order', amount: order.totals.total, version: null, number: order.number ?? null } : null
 }
 
 export function createLocalProjectDocumentApis(getWorkspace: () => Readonly<FinanceWorkspace>): {
@@ -239,23 +238,6 @@ export function createLocalProjectDocumentApis(getWorkspace: () => Readonly<Fina
   quotationApi: ProjectQuotationApi
   session: ProjectDocumentSession
 } {
-  const ensureSalesOrder = (projectId: string) => {
-    const state = readState()
-    if (state.documents.some((item) => item.project_id === projectId && item.type === 'sales_order' && (item.status === 'draft' || item.status === 'issued'))) return state
-    const project = getWorkspace().projects.find((item) => item.id === projectId)
-    if (!project) return state
-    const draft = createEmptyDocumentDraft(projectId, 'sales_order', new Date().toISOString().slice(0, 10))
-    draft.client_signatory = project.client
-    draft.lines = [{
-      ...draft.lines[0],
-      description: project.name,
-      quantity: '1',
-      unit: 'kontrak',
-      unit_price: project.contract_value ?? 0,
-    }]
-    const salesOrder = documentRecord(draft)
-    return writeState({ ...state, documents: [salesOrder, ...state.documents] })
-  }
   const documentApi = {
     async listProjects() { return { projects: [], capabilities: CAPABILITIES } },
     async getProject() { throw new Error('Project dikelola dari ruang kerja lokal.') },
@@ -264,7 +246,7 @@ export function createLocalProjectDocumentApis(getWorkspace: () => Readonly<Fina
     setProjectStatus() { throw new Error('Project dikelola dari ruang kerja lokal.') },
     deleteProject() { throw new Error('Project dikelola dari ruang kerja lokal.') },
     async listDocuments(projectId: string) {
-      return { documents: ensureSalesOrder(projectId).documents.filter((item) => item.project_id === projectId), capabilities: CAPABILITIES }
+      return { documents: readState().documents.filter((item) => item.project_id === projectId), capabilities: CAPABILITIES }
     },
     async getPaymentSummary(projectId: string) { return paymentSummary(projectId, getWorkspace()) },
     async listExpenseClassifications(projectId: string) {
@@ -314,9 +296,14 @@ export function createLocalProjectDocumentApis(getWorkspace: () => Readonly<Fina
         const state = readState()
         const current = state.documents.find((item) => item.id === documentId)
         if (!current) throw new Error('Dokumen tidak ditemukan.')
-        if (current.status !== 'draft') throw new Error('Hanya draf yang bisa diubah.')
+        const issuedInvoice = current.status === 'issued' && current.type === 'invoice'
+        if (current.status !== 'draft' && !issuedInvoice) throw new Error('Hanya draf atau invoice terbit yang bisa diubah.')
         validateReceipt({ ...draft, id: current.id }, state, getWorkspace())
         const saved = documentRecord(draft, current)
+        if (issuedInvoice) {
+          const paid = paymentSummary(current.project_id, getWorkspace()).invoices.find((item) => item.invoice_id === current.id)?.paid_total ?? 0
+          if (saved.totals.total <= 0 || saved.totals.total < paid) throw new Error('Nilainya lebih kecil dari yang sudah dibayar.')
+        }
         writeState({ ...state, documents: state.documents.map((item) => item.id === documentId ? saved : item) })
         return saved
       })
@@ -389,7 +376,7 @@ export function createLocalProjectDocumentApis(getWorkspace: () => Readonly<Fina
     },
     async saveDraft(item, values) {
       const state = readState()
-      const saved = { ...item, ...values, updated_at: new Date().toISOString(), lock_version: item.lock_version + 1 }
+      const saved = { ...item, ...values, status: 'draft' as const, sent_at: null, decided_at: null, updated_at: new Date().toISOString(), lock_version: item.lock_version + 1 }
       writeState({ ...state, quotations: state.quotations.map((entry) => entry.id === item.id ? saved : entry) })
       return saved
     },

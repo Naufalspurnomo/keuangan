@@ -11,7 +11,7 @@ import { newCommercialLine } from './commercialLines'
 import { calculateDocumentTotals, type ProjectDocumentDraft, type ProjectQuotation, type ProjectQuotationValues, type ProjectRecord } from './projectDocuments'
 import { jakartaToday } from './transactionApi'
 
-export type QuotationEditorMode = 'create' | 'edit' | 'revise'
+export type QuotationEditorMode = 'create' | 'edit'
 
 export function quotationValues(project: ProjectRecord, item?: ProjectQuotation | null): ProjectQuotationValues {
   const policy = commercialPolicy(item?.template_key || projectTemplateKey(project))
@@ -48,7 +48,7 @@ function jakartaDate(timestamp?: string | null) {
   return timestamp ? new Date(timestamp).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }) : undefined
 }
 
-/** A quotation prints on the same sheet as a Sales Order. */
+/** A quotation prints on the offer sheet (the old Sales Order layout). */
 export function quotationSheet(project: ProjectRecord, values: ProjectQuotationValues, issued?: ProjectQuotation) {
   const policy = commercialPolicy(values.template_key || projectTemplateKey(project))
   const document: ProjectDocumentDraft & { number: string | null } = {
@@ -70,16 +70,21 @@ export function quotationSheet(project: ProjectRecord, values: ProjectQuotationV
   }
 }
 
-export default function QuotationEditor({ project, mode, source, busy, saveError, onSave, onClose }: {
+export default function QuotationEditor({ project, mode, source, seedLines, busy, saveError, onSave, onClose }: {
   project: ProjectRecord
   mode: QuotationEditorMode
   source: ProjectQuotation | null
+  /** Work already written on an older Sales Order, so it is not typed twice. */
+  seedLines?: ProjectQuotationValues['lines']
   busy: boolean
   saveError: string
   onSave: (values: ProjectQuotationValues) => void
   onClose: () => void
 }) {
-  const [values, setValues] = useState(() => quotationValues(project, source))
+  const [values, setValues] = useState(() => {
+    const initial = quotationValues(project, source)
+    return seedLines?.length ? { ...initial, lines: seedLines.map((line) => ({ ...line })) } : initial
+  })
   const [dirty, setDirty] = useState(false)
   const [error, setError] = useState('')
   const template = values.template_key || projectTemplateKey(project)
@@ -101,7 +106,7 @@ export default function QuotationEditor({ project, mode, source, busy, saveError
   }
 
   return <DocumentEditorShell
-    title={mode === 'create' ? 'Quotation baru' : mode === 'edit' ? 'Edit quotation' : 'Revisi quotation'}
+    title={mode === 'create' ? 'Quotation baru' : 'Edit quotation'}
     label="Editor quotation" total={total} dirty={dirty} busy={busy} error={error || saveError} onClose={onClose} onSubmit={submit}
     preview={<ProjectDocumentPreview project={sheet.project} document={sheet.document} title="Quotation" />}
     actions={<button type="submit" className="primary-button" disabled={busy}>{busy ? 'Menyimpan…' : 'Simpan'}</button>}
