@@ -325,7 +325,7 @@
     show(notice, 'Memuat lokasi kerja dan status presensi…', 'info')
     updateCameraAvailability(); updateSubmit()
     try {
-      const payload = await requestJson('/presensi/api/destinations.php', { timeoutMs: 10_000 })
+      const payload = await requestJson('/presensi/api/destinations.php', { timeoutMs: 25_000 })
       const destinations = Array.isArray(payload.destinations)
         ? payload.destinations
         : (payload.projects || []).map((row) => ({ ...row, type: 'project' }))
@@ -390,7 +390,7 @@
   }
   async function fetchStatus(exactSubmissionId = null, exactAction = '', destinationType = '', destinationId = '') {
     const query = exactSubmissionId ? `?submission_id=${encodeURIComponent(exactSubmissionId)}&submission_action=${encodeURIComponent(exactAction)}&submission_destination_type=${encodeURIComponent(destinationType)}&submission_destination_id=${encodeURIComponent(destinationId)}` : ''
-    return requestJson(`/presensi/api/status.php${query}`)
+    return requestJson(`/presensi/api/status.php${query}`, { timeoutMs: 30_000 })
   }
   async function loadStatus(preserveNotice = false, background = false) {
     if (!authenticated) return
@@ -570,7 +570,7 @@
     body.set('csrf', csrf); body.set('capture_token', captureToken); body.set('submission_id', submitted.submissionId); body.set('destination_type', submitted.destinationType); body.set('destination_id', submitted.destinationId); body.set('action', submitted.action)
     body.set('latitude', String(position.latitude)); body.set('longitude', String(position.longitude)); body.set('accuracy_m', String(position.accuracy)); body.set('location_observed_at_ms', String(locationObservedAtMs)); body.set('selfie_observed_at_ms', String(selfieObservedAtMs)); body.set('selfie', selfieBlob, 'selfie.jpg')
     try {
-      const payload = await requestJson('/presensi/api/submit.php', { method: 'POST', body })
+      const payload = await requestJson('/presensi/api/submit.php', { method: 'POST', body, timeoutMs: 30_000 })
       csrf = payload.csrf; captureToken = payload.capture_token; submissionId = null
       show(notice, `Berhasil ${payload.record.action === 'check_in' ? 'Check-in' : 'Check-out'} di ${payload.record.destination_name || payload.record.project_name}.`, 'success'); await loadStatus(true)
     } catch (error) {
