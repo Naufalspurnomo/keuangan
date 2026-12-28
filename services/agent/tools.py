@@ -108,7 +108,7 @@ SCHEMAS: list[dict[str, Any]] = [
                             **_FILTERS, "banding_dari": _TEXT, "banding_sampai": _TEXT}, ["kelompok"])},
     {"name": "daftar_hutang", "description": "Hutang antar dompet beserta sisa dan jatuh tempo.",
      "parameters": _object({"status": _enum("belum lunas", "lunas"), "dompet": _FILTERS["dompet"]})},
-    {"name": "dokumen_project", "description": "Penawaran, Sales Order, invoice, dan kuitansi satu project, plus pemasukan yang belum dibuatkan kuitansi.",
+    {"name": "dokumen_project", "description": "Quotation, invoice, dan kuitansi satu project, plus pemasukan yang belum dibuatkan kuitansi.",
      "parameters": _object({"project": _FILTERS["project"]}, ["project"])},
     {"name": "hitung", "description": "Kalkulator pasti untuk + - * / ( ) dan %. Pakai untuk setiap hitungan sendiri.",
      "parameters": _object({"ekspresi": _text("Contoh: (12500000-3400000)*5/100")}, ["ekspresi"])},
@@ -267,7 +267,7 @@ class Toolbox:
             # Missing or inconsistent documents must not hide the project's cash.
             return "belum bisa dihitung; dokumen dan pemasukan perlu dicocokkan di halaman Project"
         if summary["contract_total"] is None:
-            return "belum ada Sales Order terbit"
+            return "belum ada quotation"
         return {"nilai_kontrak": summary["contract_total"], "sudah_ditagih": summary["invoiced_total"],
                 "belum_ditagih": summary["unbilled_total"], "sudah_dibayar": summary["paid_total"],
                 "sisa_kontrak": summary["contract_outstanding"]}
@@ -357,7 +357,8 @@ class Toolbox:
 
     def _dokumen_project(self, args):
         item = self.ledger.project(args.get("project"))
-        documents = [document_view(entry) for entry in self.services.documents.list_documents(item["id"])]
+        documents = [document_view(entry) for entry in self.services.documents.list_documents(item["id"])
+                     if entry["document_type"] != "sales_order"]
         quotations = [
             {"versi": entry.get("version"), "status": entry.get("status"), "nilai": entry.get("amount")}
             for entry in self.services.documents.list_project_quotations(item["id"])

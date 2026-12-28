@@ -799,11 +799,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
     ? productionIntegrity.ok
       ? <ProjectCashSummary key={productionFinance.id} project={productionFinance} rows={productionRows} api={projectApi} simulationStorage="shared" session={projectSession} onRefresh={onRefreshSnapshot}
           onReviewDocuments={() => setProjectDetailRoute({ projectId: productionFinance.id, tab: 'documents' })}
-          onOpenContract={() => { void projectApi.listDocuments(productionFinance.id).then(({ documents }) => {
-            const contract = documents.find((item) => item.type === 'sales_order' && item.status === 'issued')
-            if (contract) { contractReturnProject.current = productionFinance.id; setProjectDetailRoute({ projectId: productionFinance.id, tab: 'documents', document: contract.id }) }
-            else setProjectDetailRoute({ projectId: productionFinance.id, tab: 'documents' })
-          }).catch(() => notify('Kontrak belum bisa dibuka. Coba lagi.', 'error')) }} />
+          onOpenContract={() => setProjectDetailRoute({ projectId: productionFinance.id, tab: 'documents' })} />
       : productionIntegrity.pending
         ? <section className="application-state" role="status"><div><h2>Memuat rincian kas</h2><p>Sebentar, data terbaru sedang diambil.</p></div></section>
         : <section className="application-state application-state-error" role="alert"><div><h2>Ada angka yang belum cocok</h2><p>{productionIntegrity.message}</p><button type="button" className="secondary-button" onClick={() => setProjectDetailRoute({ projectId: productionFinance.id, tab: 'transactions' })}>Lihat transaksi</button>{onRefreshSnapshot && <button type="button" className="secondary-button" onClick={() => void onRefreshSnapshot().catch(() => undefined)}>Muat ulang data</button>}</div></section>
@@ -902,11 +898,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
                   onRouteChange={({ tab }) => { contractReturnProject.current = null; setProjectDetailRoute({ projectId: selectedProject.id, tab }) }}
                   onBack={backToProjects}
                   transactions={localTransactions}
-                  overview={<ProjectCashSummary key={selectedProject.id} project={selectedProject} rows={finance.workspace.transactions.filter((row) => row.project_id === selectedProject.id)} api={localDocuments.documentApi} onReviewDocuments={() => setProjectDetailRoute({ projectId: selectedProject.id, tab: 'documents' })} onOpenContract={() => { void localDocuments.documentApi.listDocuments(selectedProject.id).then(({ documents }) => {
-                    const contract = documents.find((item) => item.type === 'sales_order' && item.status === 'issued')
-                    if (contract) { contractReturnProject.current = selectedProject.id; setProjectDetailRoute({ projectId: selectedProject.id, tab: 'documents', document: contract.id }) }
-                    else setProjectDetailRoute({ projectId: selectedProject.id, tab: 'documents' })
-                  }).catch(() => notify('Kontrak belum bisa dibuka. Coba lagi.', 'error')) }} />}
+                  overview={<ProjectCashSummary key={selectedProject.id} project={selectedProject} rows={finance.workspace.transactions.filter((row) => row.project_id === selectedProject.id)} api={localDocuments.documentApi} onReviewDocuments={() => setProjectDetailRoute({ projectId: selectedProject.id, tab: 'documents' })} onOpenContract={() => setProjectDetailRoute({ projectId: selectedProject.id, tab: 'documents' })} />}
                   debts={<ProjectDebtPanel project={selectedProject} workspace={finance.workspace} />}
                   showProfitabilityInOverview={false}
                   presensi={<LocalProjectPresensiPanel project={selectedProject} />}

@@ -104,26 +104,24 @@ describe('local Project production parity adapters', () => {
     vi.unstubAllGlobals()
   })
 
-  it('prepares a persistent local Sales Order draft for the Quotation & Invoice flow', async () => {
+  it('starts a local Project with no documents and no Sales Order', async () => {
     const workspace = seedFinanceWorkspace()
     const project = workspace.projects[0]
     const { documentApi, session } = createLocalProjectDocumentApis(() => workspace)
 
-    const first = await documentApi.listDocuments(project.id)
-    const second = await documentApi.listDocuments(project.id)
-
     expect(session.capabilities).toMatchObject({ projectWrites: true, documentWrites: true })
-    expect(first.documents).toHaveLength(1)
-    expect(first.documents[0]).toMatchObject({ project_id: project.id, type: 'sales_order', status: 'draft' })
-    expect(second.documents.map((item) => item.id)).toEqual(first.documents.map((item) => item.id))
+    expect((await documentApi.listDocuments(project.id)).documents).toEqual([])
   })
 
   it('downloads a readable local PDF containing the saved document details', async () => {
     const workspace = seedFinanceWorkspace()
     const project = workspace.projects[0]
     const { documentApi } = createLocalProjectDocumentApis(() => workspace)
-    const { documents } = await documentApi.listDocuments(project.id)
-    const blob = await documentApi.downloadDocument(documents[0].id)
+    const draft = createEmptyDocumentDraft(project.id, 'invoice', '2026-07-01')
+    draft.invoice_kind = 'DP'
+    draft.lines = [{ ...draft.lines[0], description: project.name, quantity: '1', unit: 'termin', unit_price: 1_000_000 }]
+    const saved = await documentApi.createDocument(draft).submit(createLocalProjectDocumentApis(() => workspace).session)
+    const blob = await documentApi.downloadDocument(saved.id)
     const contents = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader()
       reader.onload = () => resolve(String(reader.result))

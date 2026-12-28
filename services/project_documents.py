@@ -209,6 +209,7 @@ class ProjectDocumentService:
             command,
             idempotency_key=idempotency_key,
             actor=_actor(actor),
+            with_sales_order=False,
         )
 
     def create_invoice(
@@ -226,33 +227,7 @@ class ProjectDocumentService:
         command = dict(values)
         command["invoice_kind"] = kind
         command.setdefault("tax_percent", "0")
-        if kind == "FINAL":
-            if command.get("lines"):
-                raise DocumentCalculationError("FINAL invoice lines are repository-generated")
-            discount_amount = integer_rupiah(
-                command.get("document_discount_amount", 0),
-                field="document_discount_amount",
-            )
-            discount_percent = decimal_value(
-                command.get("document_discount_percent", "0"),
-                field="document_discount_percent",
-                maximum=PERCENT_MAX,
-                max_fractional_digits=4,
-            )
-            tax_percent = decimal_value(
-                command.get("tax_percent", "0"),
-                field="tax_percent",
-                maximum=PERCENT_MAX,
-                max_fractional_digits=4,
-            )
-            if discount_amount or discount_percent or tax_percent:
-                raise DocumentCalculationError(
-                    "FINAL invoice cannot add discount or tax to the residual"
-                )
-            command["document_discount_amount"] = discount_amount
-            command["document_discount_percent"] = decimal_text(discount_percent)
-            command["tax_percent"] = decimal_text(tax_percent)
-        elif command.get("lines"):
+        if command.get("lines"):
             totals = calculate_document_totals(
                 command["lines"],
                 document_discount_amount=command.get("document_discount_amount", 0),
@@ -261,8 +236,16 @@ class ProjectDocumentService:
             )
             command["lines"] = totals["lines"]
             command["totals"] = {key: value for key, value in totals.items() if key != "lines"}
-        elif kind == "PROGRESS":
-            raise DocumentCalculationError("PROGRESS invoice requires explicit lines")
+        else:
+            # Reject malformed numbers here, before the repository suggests an amount.
+            command["document_discount_amount"] = integer_rupiah(
+                command.get("document_discount_amount", 0), field="document_discount_amount",
+            )
+            for field in ("document_discount_percent", "tax_percent"):
+                command[field] = decimal_text(decimal_value(
+                    command.get(field, "0"), field=field,
+                    maximum=PERCENT_MAX, max_fractional_digits=4,
+                ))
         return self._repository.create_invoice_draft(
             project_id,
             values=command,

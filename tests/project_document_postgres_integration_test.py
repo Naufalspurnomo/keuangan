@@ -30,6 +30,7 @@ from services.canonical_dashboard_repository import CanonicalDashboardRepository
 from services.finance_write_authority import read_finance_authority
 from services.financial_debt_repository import PostgresInterwalletDebtRepository
 from services.financial_transaction_repository import PostgresFinancialTransactionRepository
+from services.project_document_models import DocumentCalculationError
 from services.project_documents import ProjectDocumentService
 
 
@@ -1869,13 +1870,13 @@ def test_project_creation_defaults_and_invoice_status_restrictions(repository):
     )
     assert corrected_completion["completion_date"] == "2027-01-02"
     completed = corrected_completion
-    with pytest.raises(ProjectDocumentConflict, match="only allow a FINAL"):
-        repository.create_invoice_draft(
-            completed["id"],
-            values={"invoice_kind": "PROGRESS", "lines": [{"description": "Terlambat", "quantity": 1, "unit": "unit", "unit_price": 1}]},
-            idempotency_key="invoice-progress-after-complete-0001",
-            actor=ACTOR,
-        )
+    late = repository.create_invoice_draft(
+        completed["id"],
+        values={"invoice_kind": "PROGRESS", "lines": [{"description": "Terlambat", "quantity": 1, "unit": "unit", "unit_price": 1}]},
+        idempotency_key="invoice-progress-after-complete-0001",
+        actor=ACTOR,
+    )
+    assert late["invoice_kind"] == "PROGRESS"
     final_invoice = repository.create_invoice_draft(
         completed["id"],
         values={"invoice_kind": "FINAL"},
@@ -2625,20 +2626,18 @@ def test_allocation_locks_are_deterministic_and_issue_blocks_source_mutation(rep
     ]
 
 
-def test_final_command_requires_one_active_issued_sales_order(repository):
+def test_invoices_need_an_amount_but_no_quotation_or_sales_order(repository):
     created = project(repository)
     project_id = created["project"]["id"]
 
-    with pytest.raises(
-        ProjectDocumentConflict,
-        match="exactly one active issued Sales Order",
-    ):
+    with pytest.raises(DocumentCalculationError, match="invoice amount is required"):
         repository.create_invoice_draft(
-            project_id,
-            values={"invoice_kind": "FINAL"},
-            idempotency_key="final-no-sales-order-0001",
-            actor=ACTOR,
+            project_id, values={"invoice_kind": "FINAL"},
+            idempotency_key="invoice-no-amount-0001", actor=ACTOR,
         )
+    free = invoice_with_total(repository, project_id, "PROGRESS", 250_000, "invoice-free-0001")
+    assert issue(repository, free, "invoice-free-issue-0001")["status"] == "issued"
+    assert repository.get_project_payment_summary(project_id)["contract_total"] is None
 
     first_sales_order = issue_sales_order(
         repository, created, key="multiple-sales-order-first-0001"
@@ -2828,49 +2827,6 @@ def test_project_issuer_is_immutable_after_any_document_is_issued(repository):
         )
 
 
-def test_invoice_draft_requires_active_sales_order_issuer_to_match_project(repository, dsn):
-    import psycopg
-
-    created = project(repository, key="invoice-draft-issuer-project-0001")
-    alternate = issuer(
-        repository,
-        issuer_key="alternate",
-        number_code="ALT",
-        key="invoice-draft-issuer-alternate-0001",
-    )
-    issue_sales_order(
-        repository,
-        created,
-        1_000_000,
-        "invoice-draft-issuer-sales-order-0001",
-    )
-    with psycopg.connect(dsn) as connection:
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "UPDATE projects SET issuer_key = %s WHERE id = %s",
-                (alternate["issuer_key"], created["project"]["id"]),
-            )
-
-    with pytest.raises(
-        ProjectDocumentConflict,
-        match="active issued Sales Order issuer must match project issuer",
-    ):
-        repository.create_invoice_draft(
-            created["project"]["id"],
-            values={
-                "invoice_kind": "DP",
-                "lines": [{
-                    "description": "DP",
-                    "quantity": "1",
-                    "unit": "termin",
-                    "unit_price": 100_000,
-                }],
-            },
-            idempotency_key="invoice-draft-issuer-create-0001",
-            actor=ACTOR,
-        )
-
-
 def test_invoice_issue_revalidates_active_sales_order_project_and_document_issuer(
     repository,
     dsn,
@@ -2913,7 +2869,7 @@ def test_invoice_issue_revalidates_active_sales_order_project_and_document_issue
 
     with pytest.raises(
         ProjectDocumentConflict,
-        match="active issued Sales Order issuer must match project and invoice issuer",
+        match="document issuer does not match",
     ):
         issue(repository, invoice, "invoice-issue-issuer-command-0001")
 
@@ -2953,9 +2909,7 @@ def test_final_issue_equals_residual_after_dp_and_progress(repository):
     assert issued["immutable_snapshot"]["totals"]["total"] == 500_000
 
 
-def test_final_rejects_monetary_draft_updates_and_issue_revalidates_shape(repository, dsn):
-    import psycopg
-
+def test_settlement_amount_is_a_suggestion_that_can_be_changed(repository):
     created = project(repository)
     project_id = created["project"]["id"]
     issue_sales_order(repository, created, 1_000, "final-shape-sales-order-0001")
@@ -2965,114 +2919,13 @@ def test_final_rejects_monetary_draft_updates_and_issue_revalidates_shape(reposi
         idempotency_key="final-shape-create-0001",
         actor=ACTOR,
     )
-
-    with pytest.raises(ProjectDocumentConflict, match="FINAL monetary fields"):
-        repository.update_draft(
-            final["id"],
-            {"tax_percent": "10"},
-            expected_version=final["lock_version"],
-            idempotency_key="final-shape-update-0001",
-            actor=ACTOR,
-        )
-
-    with psycopg.connect(dsn) as connection:
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "UPDATE project_documents SET tax_percent = 10 WHERE id = %s",
-                (final["id"],),
-            )
-            cursor.execute(
-                """
-                UPDATE project_document_lines
-                SET unit_price = 909, line_gross = 909,
-                    line_discount = 0, line_total = 909
-                WHERE document_id = %s
-                """,
-                (final["id"],),
-            )
-
-    with pytest.raises(ProjectDocumentConflict, match="FINAL invoice cannot add"):
-        issue(repository, final, "final-shape-issue-0001")
+    assert final["lines"][0]["line_total"] == 1_000
+    changed = set_document_total(repository, final, 1_250, "final-shape-update-0001")
+    issued = issue(repository, changed, "final-shape-issue-0001")
+    assert issued["immutable_snapshot"]["totals"]["total"] == 1_250
 
 
-def test_concurrent_dp_and_stale_final_issue_serialize_without_overbilling(repository, dsn):
-    created = project(repository)
-    project_id = created["project"]["id"]
-    sales_order = set_document_total(
-        repository,
-        created["sales_order"],
-        1_000_000,
-        "concurrent-commercial-so-update-0001",
-    )
-    issue(repository, sales_order, "concurrent-commercial-so-issue-0001")
-    subject = ProjectDocumentService(repository)
-    dp = subject.create_invoice(
-        project_id,
-        kind="DP",
-        values={
-            "lines": [
-                {
-                    "description": "DP",
-                    "quantity": "1",
-                    "unit": "termin",
-                    "unit_price": 500_000,
-                }
-            ]
-        },
-        idempotency_key="concurrent-commercial-dp-create-0001",
-        actor=ACTOR,
-    )
-    stale_final = subject.create_invoice(
-        project_id,
-        kind="FINAL",
-        values={},
-        idempotency_key="concurrent-commercial-final-create-0001",
-        actor=ACTOR,
-    )
-    barrier = threading.Barrier(2)
-
-    def issue_local(document, key):
-        local = ProjectDocumentRepository(
-            dsn,
-            now=lambda: FIXED_NOW,
-            renderer=deterministic_renderer,
-        )
-        barrier.wait(timeout=5)
-        return issue(local, document, key)
-
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        futures = (
-            executor.submit(
-                issue_local,
-                dp,
-                "concurrent-commercial-dp-issue-0001",
-            ),
-            executor.submit(
-                issue_local,
-                stale_final,
-                "concurrent-commercial-final-issue-0001",
-            ),
-        )
-        outcomes = []
-        for future in futures:
-            try:
-                outcomes.append(future.result())
-            except ProjectDocumentConflict as exc:
-                outcomes.append(exc)
-
-    assert sum(isinstance(item, dict) for item in outcomes) == 1
-    assert sum(isinstance(item, ProjectDocumentConflict) for item in outcomes) == 1
-    documents = repository.list_documents(project_id)
-    issued_invoices = [
-        item
-        for item in documents
-        if item["document_type"] == "invoice" and item["status"] == "issued"
-    ]
-    assert len(issued_invoices) == 1
-    assert issued_invoices[0]["immutable_snapshot"]["totals"]["total"] <= 1_000_000
-
-
-def test_progress_issue_rejects_overbilling_immediately(repository):
+def test_invoices_may_exceed_the_agreed_value(repository):
     created = project(repository)
     project_id = created["project"]["id"]
     issue_sales_order(repository, created, 1_000_000, "overbilled-sales-order-0001")
@@ -3081,12 +2934,9 @@ def test_progress_issue_rejects_overbilling_immediately(repository):
         repository, project_id, "PROGRESS", 400_000, "overbilled-progress-0001"
     )
     issue(repository, dp, "overbilled-dp-issue-0001")
-
-    with pytest.raises(
-        ProjectDocumentConflict,
-        match="invoice total exceeds residual commercial amount 300000",
-    ):
-        issue(repository, progress, "overbilled-progress-issue-0001")
+    issue(repository, progress, "overbilled-progress-issue-0001")
+    summary = repository.get_project_payment_summary(project_id)
+    assert (summary["contract_total"], summary["invoiced_total"], summary["unbilled_total"]) == (1_000_000, 1_100_000, 0)
 
 
 def test_final_residual_excludes_void_invoices_and_requires_non_void_sales_order(repository):
@@ -3132,88 +2982,13 @@ def test_final_residual_excludes_void_invoices_and_requires_non_void_sales_order
         idempotency_key="void-residual-sales-order-void-0001",
         actor=ACTOR,
     )
-    with pytest.raises(
-        ProjectDocumentConflict,
-        match="exactly one active issued Sales Order",
-    ):
+    with pytest.raises(DocumentCalculationError, match="invoice amount is required"):
         repository.create_invoice_draft(
             project_id,
             values={"invoice_kind": "FINAL"},
             idempotency_key="void-residual-replacement-0001",
             actor=ACTOR,
         )
-
-
-@pytest.mark.parametrize("invoice_kind", ["DP", "PROGRESS"])
-def test_dp_and_progress_cannot_be_voided_until_active_final_is_voided(
-    repository,
-    invoice_kind,
-):
-    created = project(
-        repository,
-        key=f"final-blocks-{invoice_kind.lower()}-void-project-0001",
-    )
-    project_id = created["project"]["id"]
-    issue_sales_order(
-        repository,
-        created,
-        1_000_000,
-        f"final-blocks-{invoice_kind.lower()}-void-sales-order-0001",
-    )
-    earlier = invoice_with_total(
-        repository,
-        project_id,
-        invoice_kind,
-        300_000,
-        f"final-blocks-{invoice_kind.lower()}-void-earlier-0001",
-    )
-    issued_earlier = issue(
-        repository,
-        earlier,
-        f"final-blocks-{invoice_kind.lower()}-void-earlier-issue-0001",
-    )
-    final = invoice_with_total(
-        repository,
-        project_id,
-        "FINAL",
-        700_000,
-        f"final-blocks-{invoice_kind.lower()}-void-final-0001",
-    )
-    issued_final = issue(
-        repository,
-        final,
-        f"final-blocks-{invoice_kind.lower()}-void-final-issue-0001",
-    )
-
-    with pytest.raises(
-        ProjectDocumentConflict,
-        match="active FINAL invoice must be voided first",
-    ):
-        repository.void_document(
-            issued_earlier["id"],
-            reason="Commercial correction",
-            expected_version=issued_earlier["lock_version"],
-            idempotency_key=f"final-blocks-{invoice_kind.lower()}-void-blocked-0001",
-            actor=ACTOR,
-        )
-
-    assert repository.get_document(issued_earlier["id"])["status"] == "issued"
-    repository.void_document(
-        issued_final["id"],
-        reason="Commercial correction",
-        expected_version=issued_final["lock_version"],
-        idempotency_key=f"final-blocks-{invoice_kind.lower()}-void-final-void-0001",
-        actor=ACTOR,
-    )
-    voided = repository.void_document(
-        issued_earlier["id"],
-        reason="Commercial correction",
-        expected_version=issued_earlier["lock_version"],
-        idempotency_key=f"final-blocks-{invoice_kind.lower()}-void-after-final-0001",
-        actor=ACTOR,
-    )
-
-    assert voided["status"] == "void"
 
 
 def test_final_residual_counts_only_active_invoice_revision(repository):
@@ -4400,7 +4175,7 @@ def test_structured_quotation_rejects_invalid_project_image_and_wrong_sales_orde
         )
 
 
-def test_database_trigger_rejects_sent_rollback_and_legacy_acceptance(repository):
+def test_database_trigger_rejects_legacy_acceptance(repository):
     import psycopg
 
     created = project(repository, key="structured-trigger-project-0001", quotation_required=True)
@@ -4416,14 +4191,6 @@ def test_database_trigger_rejects_sent_rollback_and_legacy_acceptance(repository
 
     with psycopg.connect(repository._dsn, autocommit=True) as connection:
         with connection.cursor() as cursor:
-            with pytest.raises(psycopg.errors.RaiseException, match="sent quotation transition"):
-                cursor.execute(
-                    """UPDATE project_quotation_handoffs
-                       SET status = 'draft', sent_at = NULL, decided_at = NULL,
-                           lock_version = lock_version + 1
-                       WHERE id = %s""",
-                    (sent["id"],),
-                )
             with pytest.raises(psycopg.errors.RaiseException, match="structured immutable artifacts"):
                 cursor.execute(
                     """UPDATE project_quotation_handoffs
@@ -4724,3 +4491,107 @@ def test_draft_invoice_can_be_discarded_without_touching_deal_documents(reposito
     assert {dealt["sales_order_id"], dealt["dp_invoice_id"]} <= remaining
     events = repository.replay_audit(project_id=project_id)
     assert any(item["event_type"] == "document.discarded" for item in events)
+
+
+def _priced_quotation(amount, description="Mural utama"):
+    return {
+        "template_key": "HOLLAWALL",
+        "template_version": "commercial-v3",
+        "payment_profile_key": "hollawall",
+        "lines": [{"description": description, "quantity": "1", "unit": "unit", "unit_price": amount}],
+        "deposit_percent": 30,
+    }
+
+
+def test_quotation_stays_editable_and_the_invoice_value_follows_it(repository, dsn):
+    import psycopg
+
+    created = project(repository, key="editable-quotation-project-0001", quotation_required=True)
+    project_id = created["project"]["id"]
+    quotation = repository.create_project_quotation(
+        project_id, values=_priced_quotation(1_000_000),
+        idempotency_key="editable-quotation-create-0001", actor=ACTOR,
+    )
+    number = quotation["official_number"]
+    assert number.startswith("QTN/HOLLAWALL/")
+    first_pdf = repository.render_project_quotation(quotation["id"])["bytes"]
+
+    # A copy marked "sent" by the old flow can still be edited, keeping its number.
+    sent = repository.transition_project_quotation(
+        quotation["id"], status="sent", note="", expected_version=quotation["lock_version"],
+        idempotency_key="editable-quotation-sent-0001", actor=ACTOR,
+    )
+    edited = repository.update_project_quotation(
+        quotation["id"], changes=_priced_quotation(2_000_000, "Mural diperluas"),
+        expected_version=sent["lock_version"],
+        idempotency_key="editable-quotation-edit-0001", actor=ACTOR,
+    )
+    assert (edited["status"], edited["official_number"], edited["amount"]) == ("draft", number, 2_000_000)
+    second_pdf = repository.render_project_quotation(quotation["id"])["bytes"]
+    assert b"Mural diperluas" in second_pdf and second_pdf != first_pdf
+    assert repository.get_project_payment_summary(project_id)["contract_total"] == 2_000_000
+
+    dp = repository.create_invoice_draft(
+        project_id, values={"invoice_kind": "DP"},
+        idempotency_key="editable-quotation-dp-0001", actor=ACTOR,
+    )
+    assert (dp["lines"][0]["description"], dp["lines"][0]["line_total"]) == ("Uang muka 30%", 600_000)
+    snapshot = issue(repository, dp, "editable-quotation-dp-issue-0001")["immutable_snapshot"]
+    assert snapshot["agreement"]["totals"]["total"] == 2_000_000
+
+    with psycopg.connect(dsn) as connection, connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT data->>'previous_status', data->>'previous_amount' FROM project_quotation_events "
+            "WHERE quotation_id = %s AND event_type = 'quotation.updated'", (quotation["id"],),
+        )
+        assert cursor.fetchone() == ("sent", "1000000")
+
+
+def test_issued_invoice_is_edited_in_place_and_keeps_its_payments(repository, dsn):
+    import psycopg
+
+    created = project(repository, key="editable-invoice-project-0001")
+    project_id = created["project"]["id"]
+    draft = invoice_with_total(repository, project_id, "PROGRESS", 500_000, "editable-invoice-0001")
+    issued = issue(repository, draft, "editable-invoice-issue-0001")
+    source_key = insert_income(repository._dsn, project_id, amount=300_000)
+    receipt_draft = repository.create_receipt_draft(
+        project_id, values={"applies_to_invoice_id": issued["id"]},
+        allocations=[{"ledger_source_key": source_key, "amount": 300_000}],
+        idempotency_key="editable-invoice-receipt-0001", actor=ACTOR,
+    )
+    issue(repository, receipt_draft, "editable-invoice-receipt-issue-0001")
+
+    edited = set_document_total(repository, issued, 800_000, "editable-invoice-edit-0001")
+    assert (edited["id"], edited["status"], edited["official_number"]) == (
+        issued["id"], "issued", issued["official_number"],
+    )
+    assert edited["immutable_snapshot"]["totals"]["total"] == 800_000
+    assert b"800000" in repository.get_artifact(issued["id"])["bytes"]
+    row = repository.get_project_payment_summary(project_id)["invoices"][0]
+    assert (row["invoice_total"], row["paid_total"], row["outstanding"]) == (800_000, 300_000, 500_000)
+
+    with pytest.raises(ProjectDocumentConflict, match="below the amount already paid"):
+        set_document_total(repository, edited, 299_999, "editable-invoice-edit-0002")
+    assert repository.get_document(issued["id"])["immutable_snapshot"]["totals"]["total"] == 800_000
+
+    # Outside that one command an issued invoice is still locked in the database.
+    with psycopg.connect(dsn, autocommit=True) as connection, connection.cursor() as cursor:
+        for statement in (
+            "UPDATE project_documents SET tax_percent = 1 WHERE id = %s",
+            "UPDATE project_document_lines SET description = 'x' WHERE document_id = %s",
+            "DELETE FROM project_document_artifacts WHERE document_id = %s",
+        ):
+            with pytest.raises(psycopg.errors.RaiseException):
+                cursor.execute(statement, (issued["id"],))
+
+    # A receipt stays final: it is the proof of money received.
+    receipt_id = next(
+        item["id"] for item in repository.list_documents(project_id) if item["document_type"] == "receipt"
+    )
+    with pytest.raises(ProjectDocumentConflict, match="only a draft"):
+        repository.update_draft(
+            receipt_id, {"notes": "ubah"},
+            expected_version=repository.get_document(receipt_id)["lock_version"],
+            idempotency_key="editable-invoice-receipt-edit-0001", actor=ACTOR,
+        )

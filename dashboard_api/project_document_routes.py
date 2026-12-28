@@ -244,6 +244,7 @@ _CONFLICT_MESSAGES = (
     ("invoice residual commercial amount", "Semua nilai Project sudah ditagih."),
     ("active FINAL invoice must be voided first", "Batalkan invoice pelunasan dulu."),
     ("active FINAL invoice already exists", "Invoice pelunasan sudah ada."),
+    ("below the amount already paid", "Nilainya lebih kecil dari yang sudah dibayar."),
     ("cannot be voided while issued invoices exist", "Batalkan invoice yang sudah terbit dulu."),
     ("requires an accepted quotation", "Quotation harus Deal dulu."),
     ("must equal the accepted quotation", "Nilai Sales Order harus sama dengan Quotation yang Deal."),
@@ -256,7 +257,7 @@ _CONFLICT_MESSAGES = (
     ("draft Sales Order is required", "Sales Order Project ini sudah terbit. Revisi Sales Order kalau nilainya berubah."),
     ("Deal draft cannot be discarded", "Draf ini bagian dari Deal. Ubah saja isinya."),
     ("payment profile", "Rekening untuk dokumen ini belum diatur."),
-    ("completed projects only allow", "Project sudah selesai, hanya bisa membuat invoice pelunasan."),
+    ("cancelled project", "Project ini sudah dibatalkan."),
     ("planned or active project", "Aktifkan Project ini dulu."),
 )
 

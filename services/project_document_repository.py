@@ -600,7 +600,7 @@ SELECT
             SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
             WHERE n.nspname = 'public'
               AND p.proname = 'guard_project_quotation_transition'
-              AND MD5(p.prosrc) = 'a2143052f62b998a61160d9c06a0d036'
+              AND MD5(p.prosrc) = '2fb79c48f1edd79f95fa4a20f78478a6'
         )
         AND EXISTS (
             SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -824,6 +824,18 @@ SELECT
     ) AS completion_constraint_ready
 """
 
+# The open quotation, unless a Sales Order was issued after it was last saved.
+_BILLING_QUOTATION_QUERY = (
+    "SELECT " + _SELECT_QUOTATION +  # nosec B608 -- internal column constant
+    """ FROM project_quotation_handoffs
+        WHERE project_id = %s AND status IN ('accepted', 'sent', 'draft') AND amount > 0
+          AND updated_at > COALESCE((
+              SELECT MAX(issued_at) FROM project_documents
+              WHERE project_id = %s AND document_type = 'sales_order' AND status = 'issued'
+          ), '-infinity'::timestamptz)
+        ORDER BY version DESC LIMIT 1"""
+)
+
 _CANONICAL_ISSUER_HEALTH_QUERY = """
 SELECT EXISTS (
     SELECT 1
@@ -946,6 +958,8 @@ def ensure_project_document_schema(dsn: str | None = None) -> dict[str, bool]:
         "000_project_expense_classification.sql",
         "000_project_transaction_evidence_lifecycle.sql",
         "000_project_transaction_evidence_single_active.sql",
+        # Last: overrides the immutability triggers recreated above.
+        "000_flexible_quotation_invoice.sql",
     ]
     # Migration 031 is a numbered contract migration owned by the canonical
     # ledger runner. Startup only verifies its constraint when the feature flag
@@ -1284,6 +1298,7 @@ class ProjectDocumentRepository:
         *,
         idempotency_key: str,
         actor: Mapping[str, Any],
+        with_sales_order: bool = True,
     ) -> dict[str, Any]:
         command = dict(values)
         name = str(command.get("name") or "").strip()
@@ -1351,33 +1366,6 @@ class ProjectDocumentRepository:
                         ),
                     )
                     project = _row_dict(cursor, _PROJECT_COLUMNS, cursor.fetchone()) or {}
-                    sales_order_values = self._numeric_document_values(
-                        self._with_document_defaults(
-                            "sales_order",
-                            {
-                                "valid_until": command.get("sales_order_valid_until"),
-                                "tax_percent": command.get("tax_percent", 0),
-                            },
-                        )
-                    )
-                    template_key, template_version, payment_profile_key = self._document_identity(
-                        sales_order_values, company=company, issuer_key=issuer_key,
-                    )
-                    sales_order_values.update({
-                        "template_key": template_key,
-                        "template_version": template_version,
-                        "payment_profile_key": payment_profile_key,
-                    })
-                    sales_order = self._insert_document(
-                        cursor,
-                        document_id=document_id,
-                        project_id=project_id,
-                        issuer_key=issuer_key,
-                        document_type="sales_order",
-                        invoice_kind=None,
-                        values=sales_order_values,
-                        actor_json=actor_json,
-                    )
                     self._event(
                         cursor,
                         project_id=project_id,
@@ -1385,14 +1373,43 @@ class ProjectDocumentRepository:
                         actor_json=actor_json,
                         data={"project": project},
                     )
-                    self._event(
-                        cursor,
-                        project_id=project_id,
-                        document_id=document_id,
-                        event_type="document.created",
-                        actor_json=actor_json,
-                        data={"document_type": "sales_order", "automatic": True},
-                    )
+                    sales_order = None
+                    if with_sales_order:
+                        sales_order_values = self._numeric_document_values(
+                            self._with_document_defaults(
+                                "sales_order",
+                                {
+                                    "valid_until": command.get("sales_order_valid_until"),
+                                    "tax_percent": command.get("tax_percent", 0),
+                                },
+                            )
+                        )
+                        template_key, template_version, payment_profile_key = self._document_identity(
+                            sales_order_values, company=company, issuer_key=issuer_key,
+                        )
+                        sales_order_values.update({
+                            "template_key": template_key,
+                            "template_version": template_version,
+                            "payment_profile_key": payment_profile_key,
+                        })
+                        sales_order = self._insert_document(
+                            cursor,
+                            document_id=document_id,
+                            project_id=project_id,
+                            issuer_key=issuer_key,
+                            document_type="sales_order",
+                            invoice_kind=None,
+                            values=sales_order_values,
+                            actor_json=actor_json,
+                        )
+                        self._event(
+                            cursor,
+                            project_id=project_id,
+                            document_id=document_id,
+                            event_type="document.created",
+                            actor_json=actor_json,
+                            data={"document_type": "sales_order", "automatic": True},
+                        )
                     return self._complete(
                         cursor,
                         key_hash,
@@ -1457,25 +1474,10 @@ class ProjectDocumentRepository:
                     cursor.execute("SELECT 1 FROM projects WHERE id = %s", (project_id,))
                     if not cursor.fetchone():
                         raise ProjectDocumentNotFound("project not found")
-                    cursor.execute(
-                        """
-                        SELECT immutable_snapshot
-                        FROM project_documents
-                        WHERE project_id = %s
-                          AND document_type = 'sales_order'
-                          AND status = 'issued'
-                        ORDER BY id
-                        """,
-                        (project_id,),
-                    )
-                    sales_orders = cursor.fetchall()
-                    if len(sales_orders) != 1:
-                        raise ProjectDocumentConflict(
-                            "FINAL invoice requires exactly one active issued Sales Order"
-                        )
-                    contract_total = self._issued_snapshot_total(
-                        sales_orders[0][0], label="Sales Order"
-                    )
+                    agreed = self._agreed_value(cursor, project_id)
+                    if not agreed:
+                        raise ProjectDocumentConflict("project has no quotation value yet")
+                    contract_total = agreed["total"]
                     cursor.execute(
                         """
                         SELECT invoice_kind, immutable_snapshot
@@ -1904,6 +1906,7 @@ class ProjectDocumentRepository:
     def _insert_quotation(
         cursor: Any, *, quotation_id: str, project_id: str, version: int,
         values: Mapping[str, Any], actor_json: str, revision_of_id: str | None = None,
+        official_number: str | None = None, issued_at: datetime | None = None,
     ) -> dict[str, Any]:
         cursor.execute(
             """INSERT INTO project_quotation_handoffs (
@@ -1913,12 +1916,13 @@ class ProjectDocumentRepository:
                    recipient_contact, project_name,
                    project_image_url, lines, discount_mode, discount_value,
                    tax_percent, deposit_percent, payment_terms, content_notes, revision_of_id,
-                   template_version, payment_profile_key, created_by, updated_by
+                   template_version, payment_profile_key, created_by, updated_by,
+                   official_number, issued_at
                ) VALUES (
                    %s, %s, %s, %s, %s, %s, NULLIF(%s, ''), %s, NULLIF(%s, ''), %s,
                    NULLIF(%s, ''), NULLIF(%s, ''), NULLIF(%s, ''), NULLIF(%s, ''), NULLIF(%s, ''),
                    %s, %s::jsonb, %s, %s, %s, %s, NULLIF(%s, ''), NULLIF(%s, ''), %s,
-                   %s, NULLIF(%s, ''), %s::jsonb, %s::jsonb
+                   %s, NULLIF(%s, ''), %s::jsonb, %s::jsonb, %s, %s
                ) RETURNING """ + _SELECT_QUOTATION,  # nosec B608 -- internal column constant
             (
                 quotation_id, project_id, version, values["canva_url"], values["amount"],
@@ -1930,7 +1934,7 @@ class ProjectDocumentRepository:
                 values["tax_percent"], values["deposit_percent"],
                 values["payment_terms"], values["content_notes"],
                 revision_of_id, values["template_version"], values.get("payment_profile_key"),
-                actor_json, actor_json,
+                actor_json, actor_json, official_number, issued_at,
             ),
         )
         return ProjectDocumentRepository._quotation_metadata(cursor.fetchone()) or {}
@@ -2034,6 +2038,33 @@ class ProjectDocumentRepository:
             raise ProjectDocumentUnavailable("document renderer returned invalid PDF bytes")
         return snapshot, pdf, str(renderer_version)
 
+    def _quotation_number(self, cursor: Any, template_key: str) -> tuple[str, datetime]:
+        instant = _instant(self._now())
+        key, year = str(template_key).upper(), instant.astimezone(JAKARTA).year
+        cursor.execute(
+            """INSERT INTO project_quotation_number_counters (
+                   template_key, calendar_year, last_value
+               ) VALUES (%s, %s, 1)
+               ON CONFLICT (template_key, calendar_year)
+               DO UPDATE SET last_value = project_quotation_number_counters.last_value + 1,
+                             updated_at = NOW()
+               RETURNING last_value""",
+            (key, year),
+        )
+        counter = cursor.fetchone()
+        if not counter:
+            raise ProjectDocumentUnavailable("quotation number allocation failed")
+        return f"QTN/{key}/{year}/{int(counter[0]):06d}", instant
+
+    def _number_quotation(self, cursor: Any, quotation_id: str, template_key: str) -> dict[str, Any]:
+        number, instant = self._quotation_number(cursor, template_key)
+        cursor.execute(
+            "UPDATE project_quotation_handoffs SET official_number = %s, issued_at = %s, "
+            "lock_version = lock_version + 1 WHERE id = %s RETURNING " + _SELECT_QUOTATION,  # nosec B608 -- internal column constant
+            (number, instant, quotation_id),
+        )
+        return self._quotation_metadata(cursor.fetchone()) or {}
+
     @staticmethod
     def _quotation_artifact(cursor: Any, quotation_id: str) -> dict[str, Any] | None:
         cursor.execute(
@@ -2060,7 +2091,12 @@ class ProjectDocumentRepository:
             with self._connect() as connection:
                 with connection.cursor() as cursor:
                     quotation = self._load_quotation(cursor, quotation_id)
-                    artifact = self._quotation_artifact(cursor, quotation_id)
+                    # A draft is still being edited, so an earlier "sent" copy
+                    # is history rather than the current PDF.
+                    artifact = (
+                        None if quotation.get("status") == "draft"
+                        else self._quotation_artifact(cursor, quotation_id)
+                    )
                     if artifact is None:
                         _, pdf, renderer_version = self._render_quotation_snapshot(
                             cursor, quotation, instant=_instant(self._now()),
@@ -2117,9 +2153,14 @@ class ProjectDocumentRepository:
                             "latest quotation must be rejected or revised before creating a new version"
                         )
                     version = int(latest[1]) + 1 if latest else 1
+                    number, instant = (
+                        self._quotation_number(cursor, prepared["template_key"])
+                        if prepared["lines"] else (None, None)
+                    )
                     quotation = self._insert_quotation(
                         cursor, quotation_id=quotation_id, project_id=project_id,
                         version=version, values=prepared, actor_json=actor_json,
+                        official_number=number, issued_at=instant,
                     )
                     cursor.execute(
                         """INSERT INTO project_quotation_events (quotation_id, event_type, actor, data)
@@ -2157,8 +2198,8 @@ class ProjectDocumentRepository:
                         raise ProjectDocumentNotFound("quotation not found")
                     if int(current["lock_version"]) != expected_version:
                         raise ProjectDocumentConflict("quotation version is stale")
-                    if current["status"] != "draft":
-                        raise ProjectDocumentConflict("only draft quotation may be edited")
+                    if current["status"] not in {"draft", "sent", "accepted"}:
+                        raise ProjectDocumentConflict("quotation cannot be edited from its current status")
                     cursor.execute("SELECT company FROM projects WHERE id = %s FOR SHARE", (current["project_id"],))
                     company = cursor.fetchone()
                     if not company:
@@ -2166,6 +2207,19 @@ class ProjectDocumentRepository:
                     merged = self._quotation_input(current)
                     merged.update(dict(changes))
                     prepared = self._quotation_values(merged, company=str(company[0]))
+                    reopened = current["status"] != "draft"
+                    if reopened:
+                        cursor.execute(
+                            """UPDATE project_quotation_handoffs SET
+                                   status = 'draft', sent_at = NULL, decided_at = NULL,
+                                   sales_order_id = NULL, dp_invoice_id = NULL,
+                                   accepted_snapshot = NULL, installment_schedule = '[]'::jsonb,
+                                   updated_by = %s::jsonb, lock_version = lock_version + 1
+                               WHERE id = %s AND lock_version = %s""",
+                            (actor_json, quotation_id, expected_version),
+                        )
+                        if cursor.rowcount != 1:
+                            raise ProjectDocumentConflict("quotation version is stale")
                     cursor.execute(
                         """UPDATE project_quotation_handoffs SET
                                canva_url = %s, amount = %s, channel = %s,
@@ -2192,16 +2246,21 @@ class ProjectDocumentRepository:
                             prepared["discount_mode"], prepared["discount_value"], prepared["tax_percent"],
                             prepared["deposit_percent"],
                             prepared["payment_terms"], prepared["content_notes"], actor_json,
-                            quotation_id, expected_version,
+                            quotation_id, expected_version + 1 if reopened else expected_version,
                         ),
                     )
                     updated = self._quotation_metadata(cursor.fetchone())
                     if not updated:
                         raise ProjectDocumentConflict("quotation version is stale")
+                    if not updated.get("official_number") and updated.get("lines"):
+                        updated = self._number_quotation(cursor, quotation_id, prepared["template_key"])
                     cursor.execute(
                         """INSERT INTO project_quotation_events (quotation_id, event_type, actor, data)
                            VALUES (%s, 'quotation.updated', %s::jsonb, %s::jsonb)""",
-                        (quotation_id, actor_json, json.dumps({"amount": prepared["amount"]})),
+                        (quotation_id, actor_json, json.dumps({
+                            "amount": prepared["amount"], "previous_amount": int(current["amount"]),
+                            "previous_status": current["status"],
+                        })),
                     )
                     return self._complete(cursor, key_hash, updated)
         except (ProjectDocumentError, DocumentCalculationError, ValueError, TypeError):
@@ -2549,22 +2608,9 @@ class ProjectDocumentRepository:
                         instant = sent_at
                         local_date = instant.astimezone(JAKARTA).date()
                         template_key = str(current["template_key"]).upper()
-                        cursor.execute(
-                            """INSERT INTO project_quotation_number_counters (
-                                   template_key, calendar_year, last_value
-                               ) VALUES (%s, %s, 1)
-                               ON CONFLICT (template_key, calendar_year)
-                               DO UPDATE SET last_value = project_quotation_number_counters.last_value + 1,
-                                             updated_at = NOW()
-                               RETURNING last_value""",
-                            (template_key, local_date.year),
-                        )
-                        counter = cursor.fetchone()
-                        if not counter:
-                            raise ProjectDocumentUnavailable("quotation number allocation failed")
-                        sequence = int(counter[0])
-                        official_number = f"QTN/{template_key}/{local_date.year}/{sequence:06d}"
-                        issued_at = instant
+                        if not official_number:
+                            official_number, _ = self._quotation_number(cursor, template_key)
+                        issued_at = issued_at or instant
                         if not valid_until:
                             days = int(commercial_policy(template_key)["default_validity_days"])
                             valid_until = local_date + timedelta(days=days)
@@ -2832,14 +2878,22 @@ class ProjectDocumentRepository:
         return result
 
     @classmethod
-    def _ideal_basis(cls, cursor: Any, project_id: str) -> dict[str, Any] | None:
-        """Agreed deal value the simulation starts from; never cash received.
+    def _agreed_value(cls, cursor: Any, project_id: str) -> dict[str, Any] | None:
+        """The value the client is billed against; never cash received.
 
-        An issued Sales Order wins, then the accepted quotation, then the latest
-        quotation still open (sent before draft). Rejected and superseded
-        quotations never count.
+        The quotation the owner keeps editing. A Sales Order issued before
+        quotations became editable still counts until a quotation is saved
+        after it.
         """
 
+        cursor.execute(_BILLING_QUOTATION_QUERY, (project_id, project_id))
+        quotation = cls._quotation_metadata(cursor.fetchone())
+        if quotation:
+            return {
+                "total": int(quotation["amount"]), "source": f"quotation_{quotation['status']}",
+                "version": int(quotation["version"]), "number": quotation.get("official_number"),
+                "quotation": quotation,
+            }
         cursor.execute(
             """SELECT immutable_snapshot, official_number FROM project_documents
                WHERE project_id = %s AND document_type = 'sales_order' AND status = 'issued'
@@ -2847,21 +2901,22 @@ class ProjectDocumentRepository:
             (project_id,),
         )
         order = cursor.fetchone()
-        if order:
-            total = cls._issued_snapshot_total(order[0], label="Sales Order")
-            if total > 0:
-                return {"source": "sales_order", "amount": total, "version": None, "number": str(order[1] or "") or None}
-        cursor.execute(
-            """SELECT status, amount, version, official_number FROM project_quotation_handoffs
-               WHERE project_id = %s AND status IN ('accepted', 'sent', 'draft')
-               ORDER BY CASE status WHEN 'accepted' THEN 0 WHEN 'sent' THEN 1 ELSE 2 END, version DESC LIMIT 1""",
-            (project_id,),
-        )
-        quotation = cursor.fetchone()
-        if not quotation:
+        if not order:
             return None
-        return {"source": f"quotation_{quotation[0]}", "amount": int(quotation[1]),
-                "version": int(quotation[2]), "number": str(quotation[3] or "") or None}
+        return {
+            "total": cls._issued_snapshot_total(order[0], label="Sales Order"), "source": "sales_order",
+            "version": None, "number": str(order[1] or "") or None, "quotation": None,
+        }
+
+    @classmethod
+    def _ideal_basis(cls, cursor: Any, project_id: str) -> dict[str, Any] | None:
+        """Agreed deal value the simulation starts from; never cash received."""
+
+        agreed = cls._agreed_value(cursor, project_id)
+        if not agreed or agreed["total"] <= 0:
+            return None
+        return {"source": agreed["source"], "amount": agreed["total"],
+                "version": agreed["version"], "number": agreed["number"]}
 
     def get_project_ideal_targets(self, project_id: str) -> dict[str, Any]:
         try:
@@ -3400,6 +3455,8 @@ class ProjectDocumentRepository:
                         """,
                         (project_id,),
                     )
+                    quotation_cursor = connection.cursor()
+                    quotation_cursor.execute(_BILLING_QUOTATION_QUERY, (project_id, project_id))
                     canonical_cursor = connection.cursor()
                     canonical_cursor.execute(
                         """
@@ -3430,17 +3487,13 @@ class ProjectDocumentRepository:
                 if not project_cursor.fetchone():
                     raise ProjectDocumentNotFound("project not found")
                 commercial_documents = documents_cursor.fetchall()
-                sales_orders = [
-                    row for row in commercial_documents
-                    if str(row[1]) == "sales_order"
-                ]
-                if len(sales_orders) > 1:
-                    raise ProjectDocumentConflict(
-                        "payment summary requires at most one active issued Sales Order"
-                    )
+                quotation = self._quotation_metadata(quotation_cursor.fetchone())
+                sales_order = next(
+                    (row for row in commercial_documents if str(row[1]) == "sales_order"), None
+                )
                 contract_total = (
-                    self._issued_snapshot_total(sales_orders[0][5], label="Sales Order")
-                    if sales_orders
+                    int(quotation["amount"]) if quotation
+                    else self._issued_snapshot_total(sales_order[5], label="Sales Order") if sales_order
                     else None
                 )
                 paid_by_invoice = {
@@ -4075,79 +4128,6 @@ class ProjectDocumentRepository:
             prepared["due_date"] = issue_date + timedelta(days=7)
         return prepared
 
-    @classmethod
-    def _locked_commercial_state(
-        cls,
-        cursor: Any,
-        project_id: str,
-        *,
-        excluding_document_id: str | None = None,
-        expected_issuer_key: str | None = None,
-    ) -> dict[str, Any]:
-        cursor.execute(
-            """
-            SELECT id, issuer_key, immutable_snapshot
-            FROM project_documents
-            WHERE project_id = %s
-              AND document_type = 'sales_order'
-              AND status = 'issued'
-            ORDER BY id
-            FOR UPDATE
-            """,
-            (project_id,),
-        )
-        sales_orders = cursor.fetchall()
-        if len(sales_orders) != 1:
-            raise ProjectDocumentConflict(
-                "invoice requires exactly one active issued Sales Order"
-            )
-        if (
-            expected_issuer_key is not None
-            and str(sales_orders[0][1]) != str(expected_issuer_key)
-        ):
-            raise ProjectDocumentConflict(
-                "active issued Sales Order issuer must match project issuer"
-            )
-        contract_total = cls._issued_snapshot_total(
-            sales_orders[0][2], label="Sales Order"
-        )
-        cursor.execute(
-            """
-            SELECT id, invoice_kind, immutable_snapshot
-            FROM project_documents
-            WHERE project_id = %s
-              AND document_type = 'invoice'
-              AND status = 'issued'
-            ORDER BY id
-            FOR UPDATE
-            """,
-            (project_id,),
-        )
-        invoices = [
-            row for row in cursor.fetchall()
-            if excluding_document_id is None or str(row[0]) != excluding_document_id
-        ]
-        active_final = next(
-            (row for row in invoices if str(row[1]) == "FINAL"), None
-        )
-        prior_total = 0
-        for invoice_id, _kind, snapshot in invoices:
-            prior_total = bounded_idr(
-                prior_total
-                + cls._issued_snapshot_total(snapshot, label="prior invoice"),
-                field="prior invoice total",
-            )
-        if prior_total > contract_total:
-            raise ProjectDocumentConflict(
-                f"commercial amount is overbilled by {prior_total - contract_total}"
-            )
-        return {
-            "contract_total": contract_total,
-            "prior_total": prior_total,
-            "residual": contract_total - prior_total,
-            "active_final_id": str(active_final[0]) if active_final else None,
-        }
-
     def create_invoice_draft(
         self,
         project_id: str,
@@ -4186,67 +4166,45 @@ class ProjectDocumentRepository:
                         raise ProjectDocumentConflict(
                             "invoices cannot be created for a cancelled project"
                         )
-                    if project_status == "completed" and invoice_kind != "FINAL":
-                        raise ProjectDocumentConflict(
-                            "completed projects only allow a FINAL settlement invoice"
-                        )
-                    commercial = self._locked_commercial_state(
-                        cursor,
-                        project_id,
-                        expected_issuer_key=str(project[0]),
+                    agreed = self._agreed_value(cursor, project_id)
+                    cursor.execute(
+                        """SELECT invoice_kind, immutable_snapshot FROM project_documents
+                           WHERE project_id = %s AND document_type = 'invoice' AND status = 'issued'
+                           ORDER BY id FOR UPDATE""",
+                        (project_id,),
                     )
-                    if commercial["active_final_id"]:
+                    issued = cursor.fetchall()
+                    if invoice_kind == "FINAL" and any(str(kind) == "FINAL" for kind, _ in issued):
                         raise ProjectDocumentConflict("an active FINAL invoice already exists")
-                    residual = int(commercial["residual"])
-                    if residual <= 0:
-                        raise ProjectDocumentConflict(
-                            "invoice residual commercial amount must be positive"
-                        )
+                    prior_total = sum(
+                        self._issued_snapshot_total(snapshot, label="prior invoice")
+                        for _, snapshot in issued
+                    )
+                    contract_total = agreed["total"] if agreed else None
+                    residual = contract_total - prior_total if agreed else None
                     command = dict(supplied)
                     lines = list(command.get("lines") or [])
-                    if invoice_kind == "FINAL":
-                        if lines:
-                            raise DocumentCalculationError(
-                                "FINAL invoice lines are repository-generated"
-                            )
-                        numeric = self._numeric_document_values(command)
-                        if (
-                            numeric["document_discount_amount"]
-                            or Decimal(numeric["document_discount_percent"])
-                            or Decimal(numeric["tax_percent"])
-                        ):
-                            raise DocumentCalculationError(
-                                "FINAL invoice cannot add discount or tax to the residual"
-                            )
-                        command.update(numeric)
-                        lines = [{
-                            "description": "Pelunasan akhir",
-                            "quantity": "1",
-                            "unit": "termin",
-                            "unit_price": residual,
-                            "line_discount_percent": "0",
-                        }]
-                    elif invoice_kind == "DP" and not lines:
-                        suggestion = int(
-                            (Decimal(residual) * Decimal("0.5")).quantize(
+                    if not lines:
+                        # Suggestions only: every amount can be changed afterwards.
+                        if invoice_kind == "FINAL" and residual and residual > 0:
+                            description, amount = "Pelunasan akhir", residual
+                        elif invoice_kind == "DP" and agreed:
+                            quotation = agreed["quotation"] or {}
+                            percent = int(quotation.get("deposit_percent") or 50)
+                            base = residual if residual > 0 else contract_total
+                            description = f"Uang muka {percent}%"
+                            amount = int((Decimal(base) * percent / 100).quantize(
                                 Decimal("1"), rounding=ROUND_HALF_UP
-                            )
-                        )
-                        if suggestion <= 0:
-                            raise ProjectDocumentConflict(
-                                "DP suggestion must be positive"
-                            )
+                            ))
+                        else:
+                            raise DocumentCalculationError("invoice amount is required")
                         lines = [{
-                            "description": "Uang muka 50%",
+                            "description": description,
                             "quantity": "1",
                             "unit": "termin",
-                            "unit_price": suggestion,
+                            "unit_price": amount,
                             "line_discount_percent": "0",
                         }]
-                    elif invoice_kind == "PROGRESS" and not lines:
-                        raise DocumentCalculationError(
-                            "PROGRESS invoice requires explicit lines"
-                        )
                     command["lines"] = lines
                     prepared = self._numeric_document_values(
                         self._with_document_defaults("invoice", command)
@@ -4272,14 +4230,8 @@ class ProjectDocumentRepository:
                     self._replace_lines(cursor, document_id, lines)
                     document = self._load_document(cursor, document_id)
                     total = int(self._calculate_totals(document)["total"])
-                    if total > residual:
-                        raise ProjectDocumentConflict(
-                            f"invoice total exceeds residual commercial amount {residual}"
-                        )
-                    if invoice_kind == "FINAL" and total != residual:
-                        raise ProjectDocumentConflict(
-                            f"FINAL invoice total must equal residual commercial amount {residual}"
-                        )
+                    if total <= 0:
+                        raise DocumentCalculationError("invoice total must be positive")
                     self._event(
                         cursor,
                         project_id=project_id,
@@ -4289,8 +4241,8 @@ class ProjectDocumentRepository:
                         data={
                             "document_type": "invoice",
                             "invoice_kind": invoice_kind,
-                            "contract_total": commercial["contract_total"],
-                            "prior_invoice_total": commercial["prior_total"],
+                            "contract_total": contract_total,
+                            "prior_invoice_total": prior_total,
                             "residual_before_draft": residual,
                             "draft_total": total,
                         },
@@ -4871,7 +4823,11 @@ class ProjectDocumentRepository:
                         document_id,
                         for_update=True,
                     )
-                    if existing["status"] != "draft":
+                    issued_edit = (
+                        existing["status"] == "issued"
+                        and existing["document_type"] == "invoice"
+                    )
+                    if existing["status"] != "draft" and not issued_edit:
                         raise ProjectDocumentConflict(
                             "only a draft document may be changed"
                         )
@@ -4888,14 +4844,12 @@ class ProjectDocumentRepository:
                         raise ProjectDocumentConflict(
                             "receipt amount is derived from authoritative allocations"
                         )
-                    if (
-                        existing["document_type"] == "invoice"
-                        and existing.get("invoice_kind") == "FINAL"
-                        and monetary_fields.intersection(supplied)
-                    ):
-                        raise ProjectDocumentConflict(
-                            "FINAL monetary fields are repository-generated"
+                    if issued_edit:
+                        document = self._edit_issued_invoice(
+                            cursor, existing, supplied,
+                            expected_version=expected_version, actor_json=actor_json,
                         )
+                        return self._complete(cursor, key_hash, document)
                     cursor.execute(
                         f"UPDATE project_documents SET {', '.join(assignments)} "  # nosec B608 -- assignments come from a field allowlist
                         "WHERE id = %s AND lock_version = %s AND status = 'draft' RETURNING project_id",
@@ -4923,6 +4877,162 @@ class ProjectDocumentRepository:
             raise ProjectDocumentUnavailable(
                 f"Project document database unavailable: {type(exc).__name__}"
             ) from exc
+
+    def _edit_issued_invoice(
+        self,
+        cursor: Any,
+        existing: Mapping[str, Any],
+        changes: Mapping[str, Any],
+        *,
+        expected_version: int,
+        actor_json: str,
+    ) -> dict[str, Any]:
+        """Correct an issued invoice and reprint it under the same number.
+
+        Receipts point at this row, so they stay attached. The only limit is
+        money already received against it.
+        """
+        if int(existing["lock_version"]) != int(expected_version):
+            raise ProjectDocumentConflict("optimistic lock version conflict")
+        if self._renderer is None:
+            raise ProjectDocumentUnavailable("document renderer is not configured")
+        document_id, project_id = str(existing["id"]), str(existing["project_id"])
+        cursor.execute(
+            "SELECT " + _SELECT_PROJECT + " FROM projects WHERE id = %s FOR UPDATE",  # nosec B608 -- selected columns are module constants
+            (project_id,),
+        )
+        project = _row_dict(cursor, _PROJECT_COLUMNS, cursor.fetchone())
+        if not project or project["status"] == "cancelled":
+            raise ProjectDocumentConflict("invoices cannot be changed for a cancelled project")
+        project["created_by"] = _safe_json_object(project.get("created_by"))
+        project["updated_by"] = _safe_json_object(project.get("updated_by"))
+        previous = _safe_json_object(existing.get("immutable_snapshot")) or {}
+
+        # The database only lets this one row, and its lines, change.
+        cursor.execute(
+            "SELECT set_config('hollawall.document_edit_target', %s, true)", (document_id,)
+        )
+        fields = {key: value for key, value in changes.items() if key != "lines"}
+        if fields:
+            cursor.execute(
+                "UPDATE project_documents SET "  # nosec B608 -- names come from update_draft's allowlist
+                + ", ".join(f"{key} = %s" for key in fields) + " WHERE id = %s",
+                (*fields.values(), document_id),
+            )
+        if "lines" in changes:
+            self._replace_lines(cursor, document_id, changes["lines"])
+        document = self._load_document(cursor, document_id)
+        if not document.get("lines"):
+            raise ProjectDocumentConflict("sales_order and invoice require at least one line")
+        total = int(self._calculate_totals(document)["total"])
+        if total <= 0:
+            raise DocumentCalculationError("invoice total must be positive")
+        cursor.execute(
+            """SELECT COALESCE(SUM(allocation.amount), 0)
+               FROM project_documents receipt
+               JOIN project_document_allocations allocation ON allocation.document_id = receipt.id
+               WHERE receipt.document_type = 'receipt' AND receipt.status = 'issued'
+                 AND receipt.applies_to_invoice_id = %s""",
+            (document_id,),
+        )
+        paid = int(cursor.fetchone()[0] or 0)
+        if total < paid:
+            raise ProjectDocumentConflict("invoice total cannot be below the amount already paid")
+
+        issuer_columns = [
+            "issuer_key", "legal_name", "display_name", "number_code",
+            "address", "phone", "email", "tax_identity", "bank_details",
+            "logo_path", "profile_version",
+        ]
+        cursor.execute(
+            "SELECT " + ", ".join(issuer_columns) +  # nosec B608 -- issuer columns are internal constants
+            " FROM project_issuer_profiles WHERE issuer_key = %s",
+            (document["issuer_key"],),
+        )
+        issuer = _row_dict(cursor, issuer_columns, cursor.fetchone())
+        if not issuer:
+            raise ProjectDocumentConflict("issuer profile is missing")
+        issuer["bank_details"] = _safe_json_object(issuer.get("bank_details")) or {}
+        self._require_payment_profile(
+            cursor, project_id=project_id,
+            payment_profile_key=document.get("payment_profile_key"),
+        )
+        issued_at = existing.get("issued_at")
+        instant = _instant(
+            datetime.fromisoformat(issued_at) if isinstance(issued_at, str) else issued_at
+        )
+        issue_date = document.get("issue_date") or instant.astimezone(JAKARTA).date()
+        snapshot = self._canonical_snapshot(
+            document=document,
+            project=project,
+            issuer=issuer,
+            official_number=str(existing["official_number"]),
+            issue_date=date.fromisoformat(issue_date) if isinstance(issue_date, str) else issue_date,
+            instant=instant,
+        )
+        agreement = self._invoice_agreement(cursor, project_id)
+        if agreement:
+            snapshot["agreement"] = agreement
+        snapshot_json, canonical_snapshot = _json(snapshot, label="snapshot")
+        snapshot_hash = hashlib.sha256(snapshot_json.encode("utf-8")).hexdigest()
+        pdf_bytes, renderer_version = self._rendered_pdf(canonical_snapshot)
+        cursor.execute(
+            """UPDATE project_documents
+               SET immutable_snapshot = %s::jsonb, snapshot_sha256 = %s, renderer_version = %s,
+                   lock_version = lock_version + 1, updated_by = %s::jsonb, updated_at = NOW()
+               WHERE id = %s AND status = 'issued'""",
+            (snapshot_json, snapshot_hash, renderer_version, actor_json, document_id),
+        )
+        cursor.execute(
+            "DELETE FROM project_document_artifacts WHERE document_id = %s", (document_id,)
+        )
+        cursor.execute(
+            """INSERT INTO project_document_artifacts (
+                   document_id, byte_size, sha256, renderer_version, pdf_bytes
+               ) VALUES (%s, %s, %s, %s, %s)""",
+            (document_id, len(pdf_bytes), hashlib.sha256(pdf_bytes).hexdigest(),
+             renderer_version, pdf_bytes),
+        )
+        cursor.execute("SELECT set_config('hollawall.document_edit_target', '', true)")
+        self._event(
+            cursor,
+            project_id=project_id,
+            document_id=document_id,
+            event_type="document.edited",
+            actor_json=actor_json,
+            data={
+                "fields": sorted(changes),
+                "official_number": str(existing["official_number"]),
+                "snapshot_sha256": snapshot_hash,
+                # What the client may already hold, kept for the audit trail.
+                "previous": {
+                    "snapshot_sha256": existing.get("snapshot_sha256"),
+                    "totals": previous.get("totals"),
+                    "lines": previous.get("lines"),
+                },
+            },
+        )
+        return self._load_document(cursor, document_id)
+
+    def _rendered_pdf(self, snapshot: Mapping[str, Any]) -> tuple[bytes, str]:
+        rendered = self._renderer(snapshot)
+        if (
+            not isinstance(rendered, tuple)
+            or len(rendered) != 2
+            or not isinstance(rendered[0], bytes)
+        ):
+            raise ProjectDocumentUnavailable(
+                "document renderer must return (pdf_bytes, renderer_version)"
+            )
+        pdf_bytes, renderer_version = rendered
+        renderer_version = str(renderer_version or "").strip()
+        if (
+            not pdf_bytes.startswith(b"%PDF-")
+            or len(pdf_bytes) > 10 * 1024 * 1024
+            or not renderer_version
+        ):
+            raise ProjectDocumentUnavailable("document renderer returned an invalid PDF")
+        return pdf_bytes, renderer_version
 
     @staticmethod
     def _raise_document_draft_conflict(cursor: Any, document_id: str, expected_version: int) -> None:
@@ -5663,136 +5773,17 @@ class ProjectDocumentRepository:
                 "Sales Order total cannot be below issued invoice total"
             )
 
-    @classmethod
+    @staticmethod
     def _validate_invoice_commercial_state(
-        cls,
-        cursor: Any,
         document: Mapping[str, Any],
         *,
         project_issuer_key: str,
     ) -> None:
-        if document.get("document_type") != "invoice":
-            return
-        cursor.execute(
-            """
-            SELECT id, issuer_key, immutable_snapshot
-            FROM project_documents
-            WHERE project_id = %s
-              AND document_type = 'sales_order'
-              AND status = 'issued'
-            ORDER BY id
-            FOR UPDATE
-            """,
-            (document["project_id"],),
-        )
-        sales_orders = cursor.fetchall()
-        if len(sales_orders) != 1:
-            raise ProjectDocumentConflict(
-                "invoice requires exactly one active issued Sales Order"
-            )
-        sales_order_issuer = str(sales_orders[0][1])
         if (
-            sales_order_issuer != str(project_issuer_key)
-            or sales_order_issuer != str(document["issuer_key"])
+            document.get("document_type") == "invoice"
+            and str(document["issuer_key"]) != str(project_issuer_key)
         ):
-            raise ProjectDocumentConflict(
-                "active issued Sales Order issuer must match project and invoice issuer"
-            )
-        contract_total = cls._issued_snapshot_total(
-            sales_orders[0][2], label="Sales Order"
-        )
-        cursor.execute(
-            """
-            WITH RECURSIVE revision_chain(id, revision_of_id) AS (
-                SELECT id, revision_of_id
-                FROM project_documents
-                WHERE id = %s
-              UNION ALL
-                SELECT parent.id, parent.revision_of_id
-                FROM project_documents parent
-                JOIN revision_chain child ON parent.id = child.revision_of_id
-            )
-            SELECT d.id, d.invoice_kind, d.immutable_snapshot
-            FROM project_documents d
-            WHERE d.project_id = %s
-              AND d.document_type = 'invoice'
-              AND d.status = 'issued'
-              AND NOT EXISTS (
-                  SELECT 1 FROM revision_chain chain WHERE chain.id = d.id
-              )
-            ORDER BY d.id
-            FOR UPDATE
-            """,
-            (document["id"], document["project_id"]),
-        )
-        issued = cursor.fetchall()
-        if any(str(kind) == "FINAL" for _invoice_id, kind, _snapshot in issued):
-            raise ProjectDocumentConflict("an active FINAL invoice already exists")
-        prior_invoice_total = 0
-        for _invoice_id, _kind, snapshot in issued:
-            prior_invoice_total = bounded_idr(
-                prior_invoice_total
-                + cls._issued_snapshot_total(snapshot, label="prior invoice"),
-                field="prior invoice total",
-            )
-        residual = contract_total - prior_invoice_total
-        if residual < 0:
-            raise ProjectDocumentConflict(
-                f"commercial amount is overbilled by {-residual}"
-            )
-        invoice_total = int(cls._calculate_totals(document)["total"])
-        if invoice_total > residual:
-            raise ProjectDocumentConflict(
-                f"invoice total exceeds residual commercial amount {residual}"
-            )
-        if document.get("invoice_kind") == "FINAL":
-            numeric = cls._numeric_document_values(document)
-            if (
-                numeric["document_discount_amount"]
-                or Decimal(numeric["document_discount_percent"])
-                or Decimal(numeric["tax_percent"])
-            ):
-                raise ProjectDocumentConflict(
-                    "FINAL invoice cannot add discount or tax to the residual"
-                )
-            lines = list(document.get("lines") or [])
-            canonical_line = lines[0] if len(lines) == 1 else {}
-            if (
-                len(lines) != 1
-                or str(canonical_line.get("description") or "") != "Pelunasan akhir"
-                or decimal_value(
-                    canonical_line.get("quantity"),
-                    field="FINAL quantity",
-                    maximum=QUANTITY_MAX,
-                    max_fractional_digits=4,
-                ) != Decimal("1")
-                or str(canonical_line.get("unit") or "") != "termin"
-                or integer_rupiah(
-                    canonical_line.get("unit_price"), field="FINAL unit_price"
-                ) != residual
-                or decimal_value(
-                    canonical_line.get("line_discount_percent", "0"),
-                    field="FINAL line_discount_percent",
-                    maximum=PERCENT_MAX,
-                    max_fractional_digits=4,
-                )
-                or integer_rupiah(
-                    canonical_line.get("line_gross"), field="FINAL line_gross"
-                ) != residual
-                or integer_rupiah(
-                    canonical_line.get("line_discount"), field="FINAL line_discount"
-                )
-                or integer_rupiah(
-                    canonical_line.get("line_total"), field="FINAL line_total"
-                ) != residual
-            ):
-                raise ProjectDocumentConflict(
-                    "FINAL invoice line must be the repository-generated residual"
-                )
-            if invoice_total != residual:
-                raise ProjectDocumentConflict(
-                    f"FINAL invoice total must equal residual commercial amount {residual}"
-                )
+            raise ProjectDocumentConflict("document issuer does not match the current project issuer")
 
     @staticmethod
     def _canonical_snapshot(
@@ -5840,9 +5831,28 @@ class ProjectDocumentRepository:
             }
         )
 
-    @staticmethod
-    def _invoice_agreement(cursor: Any, project_id: str) -> dict[str, Any] | None:
-        """The ordered work an instalment belongs to, so its sheet can list it."""
+    @classmethod
+    def _invoice_agreement(cls, cursor: Any, project_id: str) -> dict[str, Any] | None:
+        """The agreed work an instalment belongs to, so its sheet can list it."""
+        agreed = cls._agreed_value(cursor, project_id)
+        quotation = (agreed or {}).get("quotation")
+        if quotation:
+            if not quotation.get("lines"):
+                return None
+            totals = cls._quotation_totals(quotation)
+            issued_at, valid_until = quotation.get("issued_at"), quotation.get("valid_until")
+            sent_on = (
+                datetime.fromisoformat(str(issued_at)).astimezone(JAKARTA).date()
+                if issued_at else None
+            )
+            return {
+                "lines": totals["lines"],
+                "totals": {key: value for key, value in totals.items() if key != "lines"},
+                "deposit_percent": str(quotation["deposit_percent"]) if quotation.get("deposit_percent") else None,
+                "tax_percent": str(quotation.get("tax_percent") or "0"),
+                "valid_days": (date.fromisoformat(str(valid_until)) - sent_on).days
+                if sent_on and valid_until else None,
+            }
         cursor.execute(
             """
             SELECT orders.immutable_snapshot,
@@ -5927,11 +5937,9 @@ class ProjectDocumentRepository:
                         raise ProjectDocumentConflict(
                             "document issuer does not match the current project issuer"
                         )
-                    if document["document_type"] == "invoice" and project["status"] not in {
-                        "planned", "active"
-                    } and not (project["status"] == "completed" and document.get("invoice_kind") == "FINAL"):
+                    if document["document_type"] == "invoice" and project["status"] == "cancelled":
                         raise ProjectDocumentConflict(
-                            "invoices require a planned or active project"
+                            "invoices cannot be created for a cancelled project"
                         )
                     if (
                         document["document_type"] in {"sales_order", "invoice"}
@@ -5975,7 +5983,6 @@ class ProjectDocumentRepository:
                             document["deposit_percent"] = format(Decimal(str(agreed[0])).normalize(), "f")
                     self._validate_sales_order_commercial_state(cursor, document)
                     self._validate_invoice_commercial_state(
-                        cursor,
                         document,
                         project_issuer_key=str(project["issuer_key"]),
                     )
@@ -6037,23 +6044,7 @@ class ProjectDocumentRepository:
                         snapshot["agreement"] = agreement
                     snapshot_json, canonical_snapshot = _json(snapshot, label="snapshot")
                     snapshot_hash = hashlib.sha256(snapshot_json.encode("utf-8")).hexdigest()
-                    rendered = self._renderer(canonical_snapshot)
-                    if (
-                        not isinstance(rendered, tuple)
-                        or len(rendered) != 2
-                        or not isinstance(rendered[0], bytes)
-                    ):
-                        raise ProjectDocumentUnavailable(
-                            "document renderer must return (pdf_bytes, renderer_version)"
-                        )
-                    pdf_bytes, renderer_version = rendered
-                    renderer_version = str(renderer_version or "").strip()
-                    if (
-                        not pdf_bytes.startswith(b"%PDF-")
-                        or len(pdf_bytes) > 10 * 1024 * 1024
-                        or not renderer_version
-                    ):
-                        raise ProjectDocumentUnavailable("document renderer returned an invalid PDF")
+                    pdf_bytes, renderer_version = self._rendered_pdf(canonical_snapshot)
                     pdf_hash = hashlib.sha256(pdf_bytes).hexdigest()
                     original_number = None
                     if document.get("revision_of_id"):
@@ -6136,6 +6127,10 @@ class ProjectDocumentRepository:
         except (ProjectDocumentError, ValueError, TypeError):
             raise
         except Exception as exc:
+            if _constraint_name(exc) == "uq_project_active_final_invoice":
+                raise ProjectDocumentConflict(
+                    "an active FINAL invoice already exists"
+                ) from exc
             if _constraint_name(exc) == "uq_project_active_sales_order":
                 raise ProjectDocumentConflict(
                     "an active issued Sales Order already exists"
@@ -6282,15 +6277,6 @@ class ProjectDocumentRepository:
                         if issued_invoices["count"]:
                             raise ProjectDocumentConflict(
                                 "Sales Order cannot be voided while issued invoices exist"
-                            )
-                    elif current.get("invoice_kind") in {"DP", "PROGRESS"}:
-                        issued_invoices = self._locked_issued_invoice_state(
-                            cursor,
-                            str(current["project_id"]),
-                        )
-                        if issued_invoices["active_final_count"]:
-                            raise ProjectDocumentConflict(
-                                "active FINAL invoice must be voided first"
                             )
                     cursor.execute(
                         """

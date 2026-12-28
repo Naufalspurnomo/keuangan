@@ -557,29 +557,23 @@ class PlanBuilder:
         if kind not in {"DP", "PROGRESS", "FINAL"}:
             raise DataError("jenis_invoice harus DP, TERMIN, atau PELUNASAN.")
         summary = self.services.documents.get_project_payment_summary(found["id"])
-        if summary["contract_total"] is None:
-            raise DataError(
-                f"Project {found['nama']} belum punya Sales Order terbit, jadi invoice belum bisa dibuat. "
-                "Quotation, Deal, dan Sales Order dikerjakan di tab Quotation & Invoice pada Project."
-            )
-        residual = int(summary["unbilled_total"])
-        if residual <= 0:
-            raise DataError(f"Seluruh nilai kontrak {rupiah(summary['contract_total'])} sudah ditagih.")
+        # None when there is no quotation yet; an invoice does not need one.
+        residual = None if summary["contract_total"] is None else int(summary["unbilled_total"])
         values: dict[str, Any] = {}
-        if kind == "FINAL":
-            total, shown = residual, "Pelunasan akhir"
-        elif data.get("baris"):
+        if data.get("baris"):
             values["lines"], total = self._lines(data["baris"])
             shown = "; ".join(f"{line['description']} {rupiah(line['unit_price'])}" for line in values["lines"][:5])
         elif data.get("jumlah") is not None:
             total = _money(data["jumlah"], "jumlah")
-            shown = _clean(data.get("keterangan") or ("Uang muka" if kind == "DP" else "Termin"), "keterangan", 500)
+            default = {"DP": "Uang muka", "PROGRESS": "Termin", "FINAL": "Pelunasan akhir"}[kind]
+            shown = _clean(data.get("keterangan") or default, "keterangan", 500)
             values["lines"] = [{"description": shown, "quantity": "1", "unit": "termin", "unit_price": total,
                                 "line_discount_percent": "0"}]
+        elif kind == "FINAL" and residual:
+            total, shown = residual, "Pelunasan akhir"
         else:
-            raise DataError(f"Berapa nilai invoice-nya? Sisa yang belum ditagih {rupiah(residual)}.")
-        if total > residual:
-            raise DataError(f"Nilai {rupiah(total)} melebihi sisa yang belum ditagih {rupiah(residual)}.")
+            hint = f" Sisa yang belum ditagih {rupiah(residual)}." if residual else ""
+            raise DataError(f"Berapa nilai invoice-nya?{hint}")
         due = parse_day(data.get("jatuh_tempo"), "jatuh_tempo")
         if due:
             values["due_date"] = due
@@ -587,8 +581,11 @@ class PlanBuilder:
             values["notes"] = _clean(data["catatan"], "catatan", 2000)
         label = {"DP": "Invoice DP", "PROGRESS": "Invoice termin", "FINAL": "Invoice pelunasan"}[kind]
         fields = [["Project", found["nama"]], ["Isi", shown], ["Nilai", rupiah(total)],
-                  ["Sisa belum ditagih", f"{rupiah(residual)} → {rupiah(residual - total)}"],
                   ["Jatuh tempo", due or "7 hari dari sekarang"]]
+        if residual is not None:
+            left = residual - total
+            fields.insert(3, ["Sisa belum ditagih", f"{rupiah(residual)} → {rupiah(max(left, 0))}"
+                              + (f" (lebih {rupiah(-left)} dari quotation)" if left < 0 else "")])
         return self._draft(f"Buat draf {label}", label, found["nama"], fields, {
             "op": "create_invoice", "key": key, "id": found["id"], "kind": kind, "values": values})
 
@@ -631,8 +628,9 @@ class PlanBuilder:
 
     def update_draft(self, data: Mapping[str, Any], key: str) -> dict[str, Any]:
         document = self._document(data.get("dokumen"), data.get("project"))
-        if document["status"] != "draf" or not document["raw"]:
-            raise DataError("Hanya dokumen berstatus draf yang bisa diubah.")
+        issued_invoice = document["status"] == "terbit" and (document["raw"] or {}).get("document_type") == "invoice"
+        if not document["raw"] or (document["status"] != "draf" and not issued_invoice):
+            raise DataError("Yang bisa diubah hanya dokumen draf atau invoice terbit.")
         self._touch(document["id"])
         fields = [["Dokumen", f"{document['jenis']} {document['nomor']}"], ["Project", document["project"]]]
         changes: dict[str, Any] = {}
@@ -648,7 +646,8 @@ class PlanBuilder:
             fields.append(["Catatan", changes["notes"]])
         if not changes:
             raise DataError("Isi baris, jatuh_tempo, atau catatan yang baru.")
-        return self._result("Ubah draf dokumen", fields, [], {
+        warnings = ["Nomor tetap sama dan PDF dicetak ulang."] if issued_invoice else []
+        return self._result("Ubah invoice" if issued_invoice else "Ubah draf dokumen", fields, warnings, {
             "op": "update_draft", "key": key, "id": document["id"], "changes": changes,
             "expected_version": document["version"]})
 
@@ -659,7 +658,7 @@ class PlanBuilder:
         if document["id"]:
             self._touch(document["id"])
         fields = [["Dokumen", document["jenis"]], ["Project", document["project"]], ["Nilai", document["nilai"]]]
-        return self._result("Terbitkan dokumen", fields, ["Nomor resmi dibuat dan dokumen terkunci, tidak bisa kembali ke draf."], {
+        return self._result("Terbitkan dokumen", fields, ["Nomor resmi dibuat. Invoice masih bisa diubah, kuitansi terkunci."], {
             "op": "issue_document", "key": key, "id": document["target"], "expected_version": document["version"]})
 
     def void_document(self, data: Mapping[str, Any], key: str) -> dict[str, Any]:

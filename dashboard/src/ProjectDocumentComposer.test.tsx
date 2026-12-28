@@ -84,13 +84,14 @@ describe('ProjectDocumentComposer', () => {
     expect(screen.queryByLabelText('Deskripsi item 2')).toBeNull()
   })
 
-  it('bills everything that remains on a final invoice', () => {
+  it('suggests what remains on a final invoice and lets the amount change', () => {
     const { onSave } = setup({ residual: 7_500_000 })
     fireEvent.click(screen.getByRole('radio', { name: 'Pelunasan' }))
-    expect(screen.queryByLabelText('Deskripsi item 1')).toBeNull()
+    expect(screen.getByLabelText('Deskripsi item 1')).toHaveValue('Pelunasan akhir')
     expect(screen.getByRole('article')).toHaveTextContent('Rp 7.500.000')
+    fill('Nominal item 1', '7000000')
     click('Terbitkan')
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ invoice_kind: 'FINAL' }), true)
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ invoice_kind: 'FINAL', lines: [expect.objectContaining({ unit_price: 7_000_000 })] }), true)
   })
 
   it('stops an incomplete document before it is sent', async () => {

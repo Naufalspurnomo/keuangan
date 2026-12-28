@@ -63,12 +63,18 @@ export default function ProjectDocumentComposer({ project, document, writesEnabl
   const policy = commercialPolicy(draft.template_key || projectTemplateKey(project))
   const disabled = saving || !writesEnabled
   const receipt = draft.type === 'receipt'
-  const final = draft.type === 'invoice' && draft.invoice_kind === 'FINAL'
+  const issuedEdit = 'status' in document && document.status === 'issued'
   const name = draft.type === 'sales_order' ? 'Sales Order' : receipt ? 'Kuitansi' : 'Invoice'
-  const shown = final && residual ? { ...draft, lines: [{ id: 'final', description: 'Pelunasan akhir', quantity: '1', unit: 'termin', unit_price: residual, discount_percent: '0' }] } : draft
+  const shown = draft
   const amountOnly = draft.type === 'invoice' && draft.lines.every((line) => Number(line.quantity) === 1 && line.unit !== 'artwork' && !Number(line.discount_percent))
   const total = previewTotals(shown, policy.template_key).total
   const change = (next: Partial<ProjectDocumentDraft>) => { setDraft((current) => ({ ...current, ...next })); setDirty(true); setError('') }
+
+  // Choosing "Pelunasan" on an empty invoice suggests what is left; the amount stays editable.
+  const chooseKind = (kind: InvoiceKind) => {
+    const empty = draft.lines.every((line) => !Number(line.unit_price))
+    change({ invoice_kind: kind, ...(kind === 'FINAL' && empty && residual && residual > 0 ? { lines: [{ id: 'final', description: 'Pelunasan akhir', quantity: '1', unit: 'termin', unit_price: residual, discount_percent: '0' }] } : {}) })
+  }
 
   const submit = (issue: boolean) => {
     try {
@@ -102,8 +108,10 @@ export default function ProjectDocumentComposer({ project, document, writesEnabl
   return <DocumentEditorShell
     title={document.id ? `Edit ${name}` : `${name} baru`} label={`Editor ${name}`} total={total} dirty={dirty} busy={saving} error={error || saveError}
     onClose={onClose} onDiscard={writesEnabled ? onDiscard : undefined} onSubmit={submit}
-    preview={<ProjectDocumentPreview project={project} document={shown} invoiceNumber={invoiceNumber ?? target?.official_number} agreement={agreement} />}
-    actions={<><button type="submit" className="secondary-button" disabled={disabled}>Simpan draf</button><button type="submit" data-action="issue" className="primary-button" disabled={disabled}>{issueLabel}</button></>}
+    preview={<ProjectDocumentPreview project={project} document={issuedEdit ? { ...shown, number: (document as ProjectDocumentRecord).number } : shown} status={issuedEdit ? 'issued' : undefined} invoiceNumber={invoiceNumber ?? target?.official_number} agreement={agreement} />}
+    actions={issuedEdit
+      ? <button type="submit" className="primary-button" disabled={disabled}>{saving ? 'Menyimpan…' : 'Simpan perubahan'}</button>
+      : <><button type="submit" className="secondary-button" disabled={disabled}>Simpan draf</button><button type="submit" data-action="issue" className="primary-button" disabled={disabled}>{issueLabel}</button></>}
   >
     {receipt ? <>
       {document.id ? <ul className="qi-picks">{draft.allocations.map((item) => <li key={item.source_key} className="is-static"><span><strong>{item.description || 'Pemasukan'}</strong>{item.transaction_date && <small>{DATE.format(new Date(`${item.transaction_date}T00:00:00Z`))}</small>}</span><b>{IDR.format(item.amount)}</b></li>)}</ul> : <>
@@ -122,8 +130,8 @@ export default function ProjectDocumentComposer({ project, document, writesEnabl
         })}</ul>
       </>}
     </> : <>
-      {draft.type === 'invoice' && <div className="qi-segment" role="radiogroup" aria-label="Tahap invoice">{KINDS.map(([kind, label]) => <button key={kind} type="button" role="radio" aria-checked={draft.invoice_kind === kind} disabled={disabled || Boolean(document.id) || (kind === 'FINAL' && !residual)} onClick={() => change({ invoice_kind: kind, ...(kind === 'FINAL' ? { discount_mode: 'none', discount_value: '0', tax_percent: '0' } : {}) })}>{label}</button>)}</div>}
-      {!final && <CommercialLinesEditor lines={draft.lines} templateKey={policy.template_key} disabled={disabled} amountOnly={amountOnly} onChange={(lines) => change({ lines })} />}
+      {draft.type === 'invoice' && <div className="qi-segment" role="radiogroup" aria-label="Tahap invoice">{KINDS.map(([kind, label]) => <button key={kind} type="button" role="radio" aria-checked={draft.invoice_kind === kind} disabled={disabled || Boolean(document.id)} onClick={() => chooseKind(kind)}>{label}</button>)}</div>}
+      <CommercialLinesEditor lines={draft.lines} templateKey={policy.template_key} disabled={disabled} amountOnly={amountOnly} onChange={(lines) => change({ lines })} />
     </>}
     <fieldset className="qi-group" disabled={disabled}>
       <div className="qi-fields">
@@ -133,7 +141,7 @@ export default function ProjectDocumentComposer({ project, document, writesEnabl
       <details className="qi-details">
         <summary><span>Opsi lain</span></summary>
         <div className="qi-fields">
-          {!receipt && !final && <>
+          {!receipt && <>
             <label><span>Pajak %</span><input aria-label="Pajak %" inputMode="decimal" value={draft.tax_percent} onChange={(event) => change({ tax_percent: event.target.value })} /></label>
             <DiscountField mode={draft.discount_mode} value={draft.discount_value} disabled={disabled} onChange={(discount_mode, discount_value) => change({ discount_mode, discount_value })} />
           </>}
