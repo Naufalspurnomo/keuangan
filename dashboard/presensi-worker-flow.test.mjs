@@ -59,9 +59,9 @@ describe('worker attendance page state sync', () => {
     dom = undefined
   })
 
-  function startPage(fetchMock) {
+  function startPage(fetchMock, search = '') {
     dom = new JSDOM(`<!doctype html><html lang="id"><body>${body}</body></html>`, {
-      url: 'http://localhost/presensi/',
+      url: `http://localhost/presensi/${search}`,
       runScripts: 'outside-only',
     })
     Object.defineProperty(dom.window.document, 'hidden', { configurable: true, value: false })
@@ -106,6 +106,19 @@ describe('worker attendance page state sync', () => {
     expect(pageWindow.document.getElementById('project').disabled).toBe(true)
     expect(pageWindow.document.getElementById('action-badge').textContent).toBe('CHECK-OUT')
     expect(pageWindow.document.getElementById('submit-presensi').querySelector('span').textContent).toBe('Kirim Check-out')
+  })
+
+  it('preselects Kantor when the office QR was scanned', async () => {
+    const window = startPage(vi.fn(async (url) => lifecycleResponse(url)
+      || response({ version: 'presensi.status.v1', next_action: 'check_in', active_project: null, active_destination: null })), '?destination=office')
+    await waitFor(() => expect(window.document.getElementById('project').value).toBe('office'))
+    expect(window.document.body.textContent).toContain('Dipilih dari QR.')
+  })
+
+  it('does not ask to switch when the office QR is scanned to check out of the office', async () => {
+    const window = startPage(vi.fn(async (url) => lifecycleResponse(url) || response(activeStatus(office))), '?destination=office')
+    await waitFor(() => expect(window.document.getElementById('action').value).toBe('check_out'))
+    expect(window.document.body.textContent).not.toContain('dipilih setelahnya')
   })
 
   it('offers Kantor as an attendance destination without treating it as a finance project', async () => {

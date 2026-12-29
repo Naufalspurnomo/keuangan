@@ -58,7 +58,9 @@
   let proofBusy = false
   let refreshQueued = false
   let activeDestination = null
-  let requestedProjectId = new URLSearchParams(window.location.search).get('project_id') || ''
+  const qrQuery = new URLSearchParams(window.location.search)
+  // A QR code preselects its destination: ?project_id=… for a Project, ?destination=office for Kantor.
+  let requestedProjectId = qrQuery.get('destination') === 'office' ? 'office' : qrQuery.get('project_id') || ''
   let submissionId = null
   let hasDestinations = false
   let authenticated = false
@@ -426,12 +428,13 @@
           historical.dataset.historical = 'true'; historical.dataset.destinationType = activeDestination.type; project.append(historical)
         }
         project.value = activeDestination.id
-        if (requestedProjectId && (activeDestination.type !== 'project' || requestedProjectId !== activeDestination.id)) {
-          projectContext.textContent = `Check-out di ${activeDestination.name} dulu. Project QR dipilih setelahnya.`
+        const requestedType = requestedProjectId === 'office' ? 'office' : 'project'
+        if (requestedProjectId && (activeDestination.type !== requestedType || requestedProjectId !== activeDestination.id)) {
+          projectContext.textContent = `Check-out di ${activeDestination.name} dulu. ${requestedType === 'office' ? 'Kantor' : 'Project QR'} dipilih setelahnya.`
           projectContext.hidden = false
         } else if (!preserveNotice || background && stateChanged) show(notice, 'Selesaikan sesi ini sebelum pindah tujuan.', 'info')
       } else if (requestedProjectId) {
-        const requestedOption = [...project.options].find((option) => option.value === requestedProjectId && option.dataset.destinationType === 'project')
+        const requestedOption = [...project.options].find((option) => option.value === requestedProjectId && option.dataset.destinationType === (requestedProjectId === 'office' ? 'office' : 'project'))
         if (requestedOption) {
           project.value = requestedProjectId
           projectContext.textContent = 'Dipilih dari QR. Pastikan sesuai lokasi kerja.'
