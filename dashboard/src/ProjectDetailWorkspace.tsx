@@ -180,7 +180,7 @@ export default function ProjectDetailWorkspace({
     </div>
     <p className="project-tabs-hint">Geser tab untuk melihat bagian lainnya <span aria-hidden="true">→</span></p>
     <div id={`project-${activeTab}-panel`} role="tabpanel" aria-labelledby={`project-${activeTab}-tab`} tabIndex={0} className={activeTab === 'transactions' ? 'project-transaction-detail' : undefined}>{panel}</div>
-    {presensiQrOpen && project.status === 'active' && <ProjectPresensiQrDialog projectName={project.name} projectId={project.id} onClose={() => setPresensiQrOpen(false)} />}
+    {presensiQrOpen && project.status === 'active' && <ProjectPresensiQrDialog projectName={project.name} company={project.company} projectId={project.id} onClose={() => setPresensiQrOpen(false)} />}
     {confirmCancel && <DeleteConfirmationDialog confirmation={{ title: 'Batalkan Project?', description: 'Status Project jadi Dibatalkan.', details: [{ label: 'Project', value: project.name }], consequence: 'Bisa diaktifkan lagi kapan saja.', confirmLabel: 'Batalkan Project', busyLabel: 'Memproses…', icon: <Ban size={21} aria-hidden="true" />, onConfirm: () => onStatusChange?.('cancelled') }} onClose={() => setConfirmCancel(false)} />}
   </section>
 }

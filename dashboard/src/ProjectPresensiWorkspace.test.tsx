@@ -4,6 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ProjectPresensiPanel from './ProjectPresensiPanel'
 import ProjectTransactionsWorkspace from './ProjectTransactionsWorkspace'
 import { seedFinanceWorkspace } from './financeWorkspace'
+import { drawPresensiPoster } from './presensiPoster'
+
+// jsdom cannot draw on a canvas or load images; the drawing itself is checked in a real browser.
+vi.mock('./presensiPoster', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./presensiPoster')>(),
+  drawPresensiPoster: vi.fn().mockResolvedValue(undefined),
+}))
+
+const pdf = vi.hoisted(() => ({ addImage: vi.fn(), save: vi.fn() }))
+vi.mock('jspdf', () => ({ jsPDF: vi.fn(function () { return pdf }) }))
 
 vi.mock('qrcode.react', async () => {
   const React = await import('react')
@@ -60,7 +70,7 @@ describe('project presensi detail', () => {
     expect(fetch).toHaveBeenCalledWith('/admin/api/presensi.php?project_id=p26-griya', expect.objectContaining({ credentials: 'same-origin', cache: 'no-store' }))
   })
 
-  it('opens a project QR that keeps login and proof requirements', async () => {
+  it('opens a project QR poster for its company and downloads it as image or PDF', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,cWEtcXI=')
     let downloadedName = ''
     let downloadedData = ''
@@ -71,20 +81,22 @@ describe('project presensi detail', () => {
     renderWorkspace()
     fireEvent.click(screen.getByRole('button', { name: 'QR Presensi' }))
     const dialog = await screen.findByRole('dialog', { name: 'QR Presensi Project' })
-    const canvas = dialog.querySelector('canvas')
-    expect(canvas).toBeTruthy()
-    expect(canvas?.width).toBe(1024)
-    expect(canvas?.height).toBe(1024)
-    expect(canvas?.style.width).toBe('100%')
-    expect(canvas?.style.maxWidth).toBe('240px')
-    expect(canvas?.style.height).toBe('auto')
-    expect(canvas?.dataset.value).toBe(`${window.location.origin}/presensi/?project_id=p26-griya`)
+    const project = seedFinanceWorkspace().projects.find((item) => item.id === 'p26-griya')!
+    const poster = screen.getByRole('img', { name: `Poster QR presensi ${project.name}` })
+    const qr = dialog.querySelector<HTMLCanvasElement>('canvas[data-value]')!
+    expect(qr.dataset.value).toBe(`${window.location.origin}/presensi/?project_id=p26-griya`)
     expect(dialog.textContent).toContain(`${window.location.origin}/presensi/?project_id=p26-griya`)
-    expect(dialog.textContent).toContain('login, selfie, dan kirim lokasi.')
-    fireEvent.click(screen.getByRole('button', { name: 'Unduh QR' }))
-    expect(HTMLCanvasElement.prototype.toDataURL).toHaveBeenCalledWith('image/png')
+    expect(drawPresensiPoster).toHaveBeenCalledWith(poster, qr, { company: project.company, projectName: project.name })
+
+    const imageButton = screen.getByRole('button', { name: 'Unduh gambar' }) as HTMLButtonElement
+    await waitFor(() => expect(imageButton.disabled).toBe(false))
+    fireEvent.click(imageButton)
     expect(downloadedName).toBe('qr-presensi-griya-wellness-center.png')
     expect(downloadedData).toContain('data:image/png;base64,cWEtcXI=')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unduh PDF' }))
+    await waitFor(() => expect(pdf.save).toHaveBeenCalledWith('qr-presensi-griya-wellness-center.pdf'))
+    expect(pdf.addImage).toHaveBeenCalledWith('data:image/png;base64,cWEtcXI=', 'JPEG', 0, 0, 210, 297)
     fireEvent.keyDown(dialog, { key: 'Escape' })
     expect(screen.queryByRole('dialog', { name: 'QR Presensi Project' })).toBeNull()
   })
