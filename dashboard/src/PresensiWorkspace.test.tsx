@@ -74,6 +74,7 @@ describe('global presensi workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'QR Kantor' }))
     const dialog = await screen.findByRole('dialog', { name: 'QR Presensi Kantor' })
     expect(dialog.textContent).toContain(`${window.location.origin}/presensi/?destination=office`)
+    expect(screen.getByRole('img', { name: 'Poster QR presensi Kantor' }).getAttribute('data-brand')).toBe('holla')
     fireEvent.keyDown(dialog, { key: 'Escape' })
     expect(screen.queryByRole('dialog', { name: 'QR Presensi Kantor' })).toBeNull()
   })

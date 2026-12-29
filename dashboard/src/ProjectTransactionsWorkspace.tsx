@@ -87,6 +87,6 @@ export default function ProjectTransactionsWorkspace({ workspace, project: sourc
           ? <TransactionRows projectContext showWallet={false} rows={rows} projects={workspace.projects} onEdit={readOnly ? undefined : onEdit} onDelete={readOnly ? undefined : onDelete} />
           : <div className="project-detail-empty"><strong>Belum ada transaksi untuk {project.name}</strong><span>Catat transaksi pertama Project ini.</span></div>}
       </div>}
-    {presensiQrOpen && presensiProjectId && <ProjectPresensiQrDialog projectName={project.name} projectId={presensiProjectId} onClose={() => setPresensiQrOpen(false)} />}
+    {presensiQrOpen && presensiProjectId && <ProjectPresensiQrDialog projectName={project.name} company={project.company} projectId={presensiProjectId} onClose={() => setPresensiQrOpen(false)} />}
   </section>
 }
