@@ -69,6 +69,15 @@ describe('global presensi workspace', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('destination_id=project-a'))).toBe(true))
   })
 
+  it('opens the office QR that preselects Kantor', async () => {
+    render(<NotificationProvider><PresensiWorkspace localProjects={[]} /></NotificationProvider>)
+    fireEvent.click(screen.getByRole('button', { name: 'QR Kantor' }))
+    const dialog = await screen.findByRole('dialog', { name: 'QR Presensi Kantor' })
+    expect(dialog.textContent).toContain(`${window.location.origin}/presensi/?destination=office`)
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'QR Presensi Kantor' })).toBeNull()
+  })
+
   it('preserves the employee directory after switching back to the attendance feed', () => {
     render(<PresensiWorkspace localProjects={[]} />)
 

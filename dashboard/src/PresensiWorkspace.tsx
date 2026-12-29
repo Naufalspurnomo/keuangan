@@ -1,4 +1,4 @@
-import { Search } from 'lucide-react'
+import { QrCode, Search } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { localAttendance, type LocalDestination } from './localAttendance'
@@ -10,6 +10,7 @@ import PresensiExportActions from './PresensiExportActions'
 import DeleteConfirmationDialog from './DeleteConfirmationDialog'
 import { useNotification } from './Notifications'
 import RefreshButton from './RefreshButton'
+import ProjectPresensiQrDialog from './ProjectPresensiQrDialog'
 import { RouteActivityProvider } from './RouteActivity'
 
 interface PresensiFeed {
@@ -64,6 +65,7 @@ export default function PresensiWorkspace({ localProjects, csrfToken = '' }: { l
 }
 
 function AttendanceFeed({ localProjects, historyTarget, csrfToken = '' }: { localProjects?: readonly LocalDestination[]; historyTarget?: { id: string; name: string } | null; csrfToken?: string }) {
+  const [officeQrOpen, setOfficeQrOpen] = useState(false)
   const [destination, setDestination] = useState<DestinationFilter>('all')
   const [period, setPeriod] = useState<PeriodFilter>('today')
   const [fromDate, setFromDate] = useState('')
@@ -263,8 +265,12 @@ function AttendanceFeed({ localProjects, historyTarget, csrfToken = '' }: { loca
   return <section ref={panel} className="project-presensi-panel global-presensi-workspace" aria-label="Presensi seluruh pegawai" aria-busy={loading || loadingMore}>
     <div className="presensi-panel-actions">
       <span role="status" aria-live="polite">{loading ? 'Memuat data…' : loadingMore ? 'Memuat data berikutnya…' : error ? 'Pembaruan gagal' : localProjects ? 'Data contoh lokal' : 'Data presensi terbaru'}</span>
-      <RefreshButton label="Perbarui presensi" loading={loading || loadingMore} onClick={retry} />
+      <div className="presensi-top-buttons">
+        <button type="button" className="secondary-button" onClick={() => setOfficeQrOpen(true)}><QrCode size={16} /> QR Kantor</button>
+        <RefreshButton label="Perbarui presensi" loading={loading || loadingMore} onClick={retry} />
+      </div>
     </div>
+    {officeQrOpen && <ProjectPresensiQrDialog projectName="Kantor" onClose={() => setOfficeQrOpen(false)} />}
     {error && <div className="project-detail-empty presensi-error" role="alert">
       <strong>Presensi belum bisa dimuat.</strong>
       <span>Cek internet, lalu coba lagi.</span>
