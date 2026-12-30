@@ -17,6 +17,7 @@ from services.agent.crypto import AgentSecretUnavailable, decrypt_key, encrypt_k
 from services.agent.llm import API_TYPES, LLMClient, LLMError, Provider, normalize_base_url
 from services.agent.runner import AgentRunner, public_plan
 from services.agent.store import AgentBusy, AgentConflict, AgentNotFound, AgentStore
+from services.agent.verification import UNVERIFIED_MESSAGE, can_deliver, verification_blocked
 
 LOGGER = logging.getLogger(__name__)
 MAX_BODY_BYTES = 32 * 1024
@@ -79,10 +80,21 @@ def public_run(run: Mapping[str, Any], live: str | None = None) -> dict[str, Any
     current = public_plan(run["plan"])
     if current and current["status"] not in {"selesai", "gagal"}:
         plans.append(current)
+    blocked = verification_blocked(run)
+    delivered = can_deliver(run)
+    status = "failed" if blocked and run["status"] == "done" else run["status"]
+    # Display tool progress, never streamed model drafts or generated file names
+    # before verification. Keep confirmation cards and completed write history.
+    steps = [
+        {**step, "detail": ""} if blocked or not step.get("ok", True) or step.get("kind") in {"buat_file", "hitung", "ingat", "lupakan", "ajukan_rencana"} else step
+        for step in run["steps"] if step.get("kind") != "catatan"
+    ]
     return {
-        "id": run["id"], "conversation_id": run["conversation_id"], "prompt": run["prompt"], "status": run["status"],
-        "steps": run["steps"], "plans": plans, "files": run["files"], "answer": run["answer"], "error": run["error"],
-        "unverified": state.get("unverified") or [], "live": live, "model": run["model"],
+        "id": run["id"], "conversation_id": run["conversation_id"], "prompt": run["prompt"], "status": status,
+        "steps": steps, "plans": plans, "files": run["files"] if delivered else [],
+        "answer": run["answer"] if delivered else None,
+        "error": UNVERIFIED_MESSAGE if blocked and status == "failed" else run["error"],
+        "unverified": [], "live": None, "model": run["model"],
         "created_at": run["created_at"], "updated_at": run["updated_at"],
     }
 
@@ -173,6 +185,9 @@ def create_agent_blueprint(
     @blueprint.get("/runs/<uuid:run_id>/files/<int:position>")
     @read
     def run_file(run_id: uuid.UUID, position: int):
+        run = store.run(str(run_id))
+        if not can_deliver(run) or not any(file["position"] == position for file in run["files"]):
+            raise AgentNotFound("file")
         return _ok(store.file(str(run_id), position))
 
     # ---- conversation --------------------------------------------------
@@ -243,13 +258,16 @@ def create_agent_blueprint(
     @write
     def retry(_actor, run_id: uuid.UUID):
         def change(run):
+            if run["status"] == "done" and not verification_blocked(run):
+                raise AgentConflict(run["status"])
             # A half-saved plan resumes where it stopped; its keys prevent double saves.
             run["status"] = "executing" if (run["plan"] or {}).get("status") == "disimpan" else "queued"
             run["error"] = None
             run["state"].pop("empty", None)
+            run["state"].pop("rechecked", None)
             run["state"]["calls"] = 0
 
-        run = store.transition(str(run_id), allowed=("failed", "stopped"), change=change)
+        run = store.transition(str(run_id), allowed=("failed", "stopped", "done"), change=change)
         runner.kick()
         return _ok(public_run(run))
 

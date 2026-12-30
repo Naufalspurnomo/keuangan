@@ -24,6 +24,7 @@ from dashboard_api.write_contracts import DASHBOARD_TIMEZONE
 from security import secure_log
 from services import holly_brain
 from services.agent.store import ACTIVE, AgentBusy
+from services.agent.verification import UNVERIFIED_MESSAGE, verification_blocked
 from services.state_store import PostgresStateStore
 from utils.amounts import has_amount_pattern
 from utils.parsers import should_respond_in_group
@@ -580,13 +581,14 @@ class Holly:
         if run is None:
             explain(question, "Yang ini mikirnya kelamaan 😅 Cek hasilnya di dashboard menu Agent ya.")
             return
+        # Also protect old completed runs written before the fail-closed guard.
+        if verification_blocked(run):
+            explain(question, UNVERIFIED_MESSAGE)
+            return
         if run["status"] != "done":
             explain(question, run.get("error") or "Hmm, yang ini belum ketemu jawabannya. Coba tanya lagi ya.")
             return
         text = for_whatsapp(run.get("answer") or "")
-        unverified = (run.get("state") or {}).get("unverified")
-        if unverified:
-            text += f"\n\n⚠️ Angka ini belum cocok dengan data, cek lagi: {', '.join(unverified)}"
         if text:
             self.say(question, text)
             self._following[(question.chat, question.sender)] = self._clock() + FOLLOWUP_SECONDS
