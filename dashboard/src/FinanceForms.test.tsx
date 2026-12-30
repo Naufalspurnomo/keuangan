@@ -1,9 +1,12 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { TransactionForm } from './FinanceForms'
+import { NotificationProvider } from './Notifications'
 import { seedFinanceWorkspace } from './financeWorkspace'
 import { localProjectTransactionContext } from './localProjectParity'
+import type { ProjectDocumentSession } from './projectDocumentApi'
+import type { ProjectEvidenceApi } from './projectEvidenceApi'
 
 afterEach(cleanup)
 
@@ -243,5 +246,70 @@ describe('TransactionForm project lock', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tambah Transaksi' }))
     expect(screen.getByRole('alert').textContent).toContain('Project ini tidak bisa dicatat')
     expect(onSave).not.toHaveBeenCalled()
+  })
+})
+
+describe('TransactionForm new transaction photo', () => {
+  const session = { capabilities: { documentWrites: true }, csrfToken: 'x'.repeat(20) } as unknown as ProjectDocumentSession
+  const pick = (name = 'nota.png') => fireEvent.change(screen.getByLabelText('Pilih foto bukti transaksi'), { target: { files: [new File(['nota'], name, { type: 'image/png' })] } })
+  const fill = () => {
+    fireEvent.change(screen.getByLabelText('Jumlah *'), { target: { value: '15000' } })
+    fireEvent.change(screen.getByLabelText('Keterangan *'), { target: { value: 'Beli kabel' } })
+  }
+
+  it('uploads the chosen photo after the local transaction is saved and closes once', async () => {
+    const workspace = seedFinanceWorkspace()
+    const project = localProjectTransactionContext(workspace.projects.find((item) => item.status === 'active')!)
+    const onSave = vi.fn(async () => 'tx-new')
+    const upload = vi.fn(async () => ({}))
+    const onClose = vi.fn()
+    render(<TransactionForm projects={[project]} lockedProjectId={project.id} canonicalProjectContext evidenceApi={{ upload } as unknown as ProjectEvidenceApi} evidenceSession={session} onSave={onSave} onClose={onClose} />)
+    pick()
+    expect(await screen.findByText('nota.png')).toBeTruthy()
+    fill()
+    fireEvent.click(screen.getByRole('button', { name: 'Tambah Transaksi' }))
+    await waitFor(() => expect(upload).toHaveBeenCalledWith(project.id, 'tx-new', expect.any(File), session))
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(onSave).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses the canonical evidence key for a live project transaction', async () => {
+    const workspace = seedFinanceWorkspace()
+    const project = localProjectTransactionContext(workspace.projects.find((item) => item.status === 'active')!)
+    const onSave = vi.fn(async () => 'ABCDEF12-3456-4789-8ABC-DEF123456789')
+    const upload = vi.fn(async () => ({}))
+    render(<TransactionForm projects={[project]} lockedProjectId={project.id} liveWrite canonicalProjectContext currentDate="2026-11-10" evidenceApi={{ upload } as unknown as ProjectEvidenceApi} evidenceSession={session} onSave={onSave} onClose={vi.fn()} />)
+    pick()
+    expect(await screen.findByText('nota.png')).toBeTruthy()
+    fill()
+    fireEvent.click(screen.getByRole('button', { name: 'Tambah Transaksi' }))
+    await waitFor(() => expect(upload).toHaveBeenCalledWith(project.id, 'canonical:abcdef12-3456-4789-8abc-def123456789', expect.any(File), session))
+  })
+
+  it('says the transaction was saved when the photo upload fails and does not retry the save', async () => {
+    const workspace = seedFinanceWorkspace()
+    const project = localProjectTransactionContext(workspace.projects.find((item) => item.status === 'active')!)
+    const onSave = vi.fn(async () => 'tx-new')
+    const upload = vi.fn(async () => { throw new Error('offline') })
+    const onClose = vi.fn()
+    render(<NotificationProvider><TransactionForm projects={[project]} lockedProjectId={project.id} canonicalProjectContext evidenceApi={{ upload } as unknown as ProjectEvidenceApi} evidenceSession={session} onSave={onSave} onClose={onClose} /></NotificationProvider>)
+    pick()
+    expect(await screen.findByText('nota.png')).toBeTruthy()
+    fill()
+    fireEvent.click(screen.getByRole('button', { name: 'Tambah Transaksi' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    const alerts = await screen.findAllByText(/Transaksi sudah tersimpan, tetapi foto bukti gagal diunggah/)
+    expect(alerts.some((node) => node.textContent?.includes('jangan catat ulang transaksi'))).toBe(true)
+    expect(onSave).toHaveBeenCalledTimes(1)
+  })
+
+  it('hides the photo picker for office transactions and when the session cannot write evidence', () => {
+    const workspace = seedFinanceWorkspace()
+    const project = localProjectTransactionContext(workspace.projects.find((item) => item.status === 'active')!)
+    render(<TransactionForm projects={[project]} initialScope="office" evidenceApi={{ upload: vi.fn() } as unknown as ProjectEvidenceApi} evidenceSession={session} onSave={vi.fn()} onClose={vi.fn()} />)
+    expect(screen.queryByLabelText('Pilih foto bukti transaksi')).toBeNull()
+    cleanup()
+    render(<TransactionForm projects={[project]} lockedProjectId={project.id} canonicalProjectContext evidenceApi={{ upload: vi.fn() } as unknown as ProjectEvidenceApi} evidenceSession={{ ...session, capabilities: { ...session.capabilities, documentWrites: false } } as unknown as ProjectDocumentSession} onSave={vi.fn()} onClose={vi.fn()} />)
+    expect(screen.queryByLabelText('Pilih foto bukti transaksi')).toBeNull()
   })
 })

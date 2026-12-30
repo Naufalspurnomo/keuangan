@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ProjectTransactionTable from './ProjectTransactionTable'
 import { seedFinanceWorkspace } from './financeWorkspace'
@@ -48,6 +48,32 @@ describe('Project transaction evidence', () => {
     expect(await screen.findByRole('button', { name: 'Lihat foto bukti transaksi' })).toBeInTheDocument()
     expect(screen.queryByLabelText('Ganti foto bukti transaksi')).toBeNull()
     expect(screen.queryByLabelText('Tambah foto bukti transaksi')).toBeNull()
+  })
+
+  it('uploads a photo for a transaction without one when the session can write evidence', async () => {
+    const workspace = seedFinanceWorkspace()
+    const row = workspace.transactions.find((item) => item.project_id)!
+    const project = workspace.projects.find((item) => item.id === row.project_id)!
+    const evidence = { list: vi.fn(async () => []), upload: vi.fn(async () => evidenceItem(project.id, row.id)), download: vi.fn() } as unknown as ProjectEvidenceApi
+    render(<ProjectTransactionTable project={project} rows={[row]} projects={[project]} evidenceApi={evidence} session={session} canWriteEvidence />)
+    const input = await screen.findByLabelText('Tambah foto bukti transaksi')
+    const file = new File(['nota'], 'nota.png', { type: 'image/png' })
+    fireEvent.change(input, { target: { files: [file] } })
+    await waitFor(() => expect(evidence.upload).toHaveBeenCalledWith(project.id, row.id, expect.any(File), session))
+    await waitFor(() => expect(evidence.list).toHaveBeenCalledTimes(2))
+  })
+
+  it('replaces an existing photo when the session can write evidence', async () => {
+    const workspace = seedFinanceWorkspace()
+    const row = workspace.transactions.find((item) => item.project_id)!
+    const project = workspace.projects.find((item) => item.id === row.project_id)!
+    const item = evidenceItem(project.id, row.id)
+    const evidence = { list: vi.fn(async () => [item]), replace: vi.fn(async () => item), download: vi.fn() } as unknown as ProjectEvidenceApi
+    render(<ProjectTransactionTable project={project} rows={[row]} projects={[project]} evidenceApi={evidence} session={session} canWriteEvidence />)
+    const input = await screen.findByLabelText('Ganti foto bukti transaksi')
+    const file = new File(['nota'], 'nota.png', { type: 'image/png' })
+    fireEvent.change(input, { target: { files: [file] } })
+    await waitFor(() => expect(evidence.replace).toHaveBeenCalledWith(item, expect.any(File), 'Ganti foto bukti transaksi', session))
   })
 
   it('fails closed when the evidence list is unavailable', async () => {

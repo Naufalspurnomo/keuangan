@@ -528,6 +528,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
         if (result.readback) {
           void result.readback.catch(() => notify('Transaksi sudah tersimpan, tapi angkanya belum diperbarui. Muat ulang halaman, jangan catat dua kali.', 'error', { persistent: true, source: 'transaction-readback' }))
         }
+        return result.transactionId
       })
     }
     if (modal?.kind === 'transaction' && modal.paymentShortcut && !modal.value) {
@@ -543,15 +544,19 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
         const created = next.transactions.at(-1)
         if (created?.contract_payment && created.direction === 'income' && created.project_id) setRecentPayment({ projectId: created.project_id, transactionId: created.id, invoiceId: created.contract_payment.invoice_id ?? undefined, amount: created.amount, receiptAmount: created.contract_payment.invoice_amount })
         setNotice('Transaksi ditambahkan.')
+        return created?.id
       }
       return savePayment()
     }
     if (modal?.kind === 'transaction' && modal.value?.project_id && localTransactionHasReceipt(modal.value.project_id, modal.value.id)) {
       throw new Error('Transaksi ini sudah dipakai di kuitansi. Batalkan kuitansinya dulu sebelum mengubah.')
     }
-    return modal?.kind === 'transaction' && modal.value
-      ? commit(() => finance.editTransaction(modal.value!.id, input as TransactionInput), 'Transaksi diperbarui.')
-      : commit(() => finance.addTransaction(input as TransactionInput), 'Transaksi ditambahkan.')
+    if (modal?.kind === 'transaction' && modal.value) return commit(() => finance.editTransaction(modal.value!.id, input as TransactionInput), 'Transaksi diperbarui.')
+    if (readOnly) throw new Error('Data ini hanya bisa dilihat.')
+    const next = finance.addTransaction(input as TransactionInput)
+    const created = next.transactions.at(-1)
+    setNotice('Transaksi ditambahkan.')
+    return created?.id
   }
   const openTransactionMutation = (row: FinanceTransaction, action: 'correction' | 'reversal') => {
     if (!canMutateTransactions || !onMutateLiveTransaction || !row.canonical_transaction_id || !row.transaction_version) return
@@ -789,6 +794,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
         projects={transactionProjects}
         evidenceApi={productionEvidence}
         session={projectSession}
+        canWriteEvidence={projectCapabilities.documentWrites}
         onCorrect={canMutateTransactions ? (row) => openTransactionMutation(row, 'correction') : undefined}
         onReverse={canMutateTransactions ? (row) => openTransactionMutation(row, 'reversal') : undefined}
         lifecycleBusyId={transactionLifecycleBusyId}
@@ -812,6 +818,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
         projects={transactionProjects}
         evidenceApi={localEvidence}
         session={localDocuments.session}
+        canWriteEvidence={localDocuments.session.capabilities.documentWrites}
         onEdit={(value) => setModal({ kind: 'transaction', value, projectId: selectedProject.id })}
         onDelete={confirmDeleteTransaction}
         onCorrect={undefined}
@@ -972,7 +979,7 @@ function DemoAppContent({ suppliedWorkspace, liveSnapshot, liveSnapshotError, on
       </main>
       {!readOnly && modal?.kind === 'project' && <ProjectRecordForm localDemo project={modal.value ? localProjectRecord(modal.value) : undefined} clients={localProjectRecords} onSave={saveLocalProject} onClose={() => setModal(null)} />}
       {!readOnly && modal?.kind === 'complete-project' && <ProjectCompleteDialog project={modal.value} onSave={completeProject} onClose={() => setModal(null)} />}
-      {(!readOnly || canCreateTransactions) && modal?.kind === 'transaction' && <TransactionForm projects={transactionProjects} transaction={modal.value} initialScope={modal.scope} initialDirection={modal.paymentShortcut ? 'income' : undefined} initialAmount={modal.paymentShortcut?.amount} initialNotes={modal.paymentShortcut?.invoiceNumber ? `Pembayaran ${modal.paymentShortcut.invoiceNumber}` : undefined} initialPaymentInvoiceId={modal.paymentShortcut?.invoiceId} lockedProjectId={modal.projectId} onSave={saveTransaction} onClose={() => setModal(null)} liveWrite={readOnly} canonicalProjectContext={!readOnly && (Boolean(modal.projectId) || modal.value?.scope === 'project' || modal.scope === 'project')} currentDate={readOnly ? jakartaToday() : undefined} evidenceApi={modal?.value?.project_id ? (readOnly ? productionEvidence : localEvidence) : undefined} evidenceSession={modal?.value?.project_id ? (readOnly ? projectSession : localDocuments.session) : undefined} />}
+      {(!readOnly || canCreateTransactions) && modal?.kind === 'transaction' && <TransactionForm projects={transactionProjects} transaction={modal.value} initialScope={modal.scope} initialDirection={modal.paymentShortcut ? 'income' : undefined} initialAmount={modal.paymentShortcut?.amount} initialNotes={modal.paymentShortcut?.invoiceNumber ? `Pembayaran ${modal.paymentShortcut.invoiceNumber}` : undefined} initialPaymentInvoiceId={modal.paymentShortcut?.invoiceId} lockedProjectId={modal.projectId} onSave={saveTransaction} onClose={() => setModal(null)} liveWrite={readOnly} canonicalProjectContext={!readOnly && (Boolean(modal.projectId) || modal.value?.scope === 'project' || modal.scope === 'project')} currentDate={readOnly ? jakartaToday() : undefined} evidenceApi={readOnly ? productionEvidence : localEvidence} evidenceSession={readOnly ? projectSession : localDocuments.session} />}
       {!readOnly && modal?.kind === 'debt' && <DebtForm debt={modal.value} project={finance.workspace.projects.find((project) => project.id === modal.projectId)} onSave={saveDebt} onClose={() => setModal(null)} />}
       {readOnly && modal?.kind === 'debt' && !modal.value && <CanonicalDebtCreateForm projects={transactionProjects} initialProjectId={modal.projectId} initialBorrower={modal.borrower} saving={debtBusy} onSave={saveLiveDebt} onClose={() => setModal(null)} />}
       {readOnly && modal?.kind === 'debt' && modal.value && <CanonicalDebtRepaymentForm debt={modal.value} saving={debtBusy} onSave={(amount, occurredOn, description) => repayLiveDebt(modal.value!, amount, occurredOn, description)} onClose={() => setModal(null)} />}
