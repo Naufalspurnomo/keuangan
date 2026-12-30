@@ -19,6 +19,7 @@ from services.agent.data import (
     Row,
     company_label,
     group,
+    parse_day,
     resolve_company,
     resolve_wallet,
     totals,
@@ -94,12 +95,13 @@ _ACTION = _object({
 }, ["jenis"])
 
 SCHEMAS: list[dict[str, Any]] = [
-    {"name": "ringkasan_keuangan", "description": "Saldo dompet, total masuk/keluar, biaya kantor, hutang terbuka, dan tren bulanan. Untuk pertanyaan umum kondisi keuangan.",
+    {"name": "ringkasan_keuangan", "description": "Total arus kas sesuai tanggal, cakupan bulan, saldo dompet dan status project saat ini (bukan historis), biaya kantor, hutang terbuka. Untuk evaluasi tahunan wajib isi dari dan sampai.",
      "parameters": _object({key: _FILTERS[key] for key in ("dari", "sampai")})},
-    {"name": "cari_project", "description": "Daftar project beserta pemasukan, pengeluaran, dan selisihnya. Kosongkan kata untuk semua.",
+    {"name": "cari_project", "description": "Daftar project beserta pemasukan, pengeluaran, dan selisih kas. Isi dari/sampai untuk project yang bertransaksi dalam periode itu dan ranking arus kas periode tersebut. Tanpa tanggal: seumur project. Status selalu status saat ini, bukan status historis.",
      "parameters": _object({"kata": _TEXT, "status": _enum("aktif", "selesai", "dibatalkan"), "unit": _FILTERS["unit"],
+                            "dari": _FILTERS["dari"], "sampai": _FILTERS["sampai"],
                             "urut": _enum("nama", "selisih", "pemasukan", "pengeluaran", "terbaru", "terlama")})},
-    {"name": "detail_project", "description": "Kabar lengkap satu project: status, umur, uang masuk/keluar, biaya per kategori, pembayaran kontrak, dokumen, transaksi terakhir.",
+    {"name": "detail_project", "description": "Kabar lengkap satu project: status saat ini, umur, uang masuk/keluar sepanjang project, biaya per kategori, pembayaran kontrak, dokumen, transaksi terakhir. Untuk periode tertentu gunakan cari_project atau analisis_transaksi dengan tanggal.",
      "parameters": _object({"project": _FILTERS["project"]}, ["project"])},
     {"name": "cari_transaksi", "description": "Transaksi yang cocok beserta total semuanya. Hasilnya juga jadi dataset untuk file.",
      "parameters": _object({**_FILTERS, "urut": _enum("terbaru", "terlama", "terbesar", "terkecil")})},
@@ -192,6 +194,41 @@ class Toolbox:
         return key
 
     # ---- reads ---------------------------------------------------------
+    def _coverage(self, rows: list[Row], args: Mapping[str, Any]) -> dict[str, Any]:
+        """Report observed coverage, never infer full books from zero rows."""
+        start = parse_day(args.get("dari"), "dari")
+        end = parse_day(args.get("sampai"), "sampai")
+        counts: dict[str, int] = {}
+        for row in rows:
+            month = row.day[:7]
+            counts[month] = counts.get(month, 0) + 1
+        coverage: dict[str, Any] = {
+            "data_sampai": self.ledger.data_through,
+            "transaksi_pertama": min((row.day for row in rows), default=None),
+            "transaksi_terakhir": max((row.day for row in rows), default=None),
+            "jumlah_transaksi": len(rows),
+            "bulan_bertransaksi": sorted(counts),
+            "kelengkapan_buku": "Tidak dapat dipastikan hanya dari transaksi yang tercatat.",
+        }
+        if start and end:
+            first = int(start[:4]) * 12 + int(start[5:7]) - 1
+            last = int(end[:4]) * 12 + int(end[5:7]) - 1
+            if 0 <= last - first < 120:
+                coverage["jumlah_transaksi_per_bulan"] = [
+                    {"bulan": f"{month // 12:04d}-{month % 12 + 1:02d}", "jumlah": counts.get(f"{month // 12:04d}-{month % 12 + 1:02d}", 0)}
+                    for month in range(first, last + 1)
+                ]
+        return coverage
+
+    def _period_project_totals(self, args: Mapping[str, Any]) -> dict[str, dict[str, int]] | None:
+        if not (args.get("dari") or args.get("sampai")):
+            return None
+        grouped: dict[str, list[Row]] = {}
+        for row in self.ledger.filter({key: args[key] for key in ("dari", "sampai", "unit") if args.get(key)}):
+            if row.project_id and row.scope == "project":
+                grouped.setdefault(row.project_id, []).append(row)
+        return {key: totals(rows) for key, rows in grouped.items()}
+
     def _ringkasan_keuangan(self, args):
         ledger = self.ledger
         rows = ledger.filter(args)
@@ -206,15 +243,20 @@ class Toolbox:
             "saldo_dompet_sekarang": ledger.wallets,
             "total_saldo": sum(item["saldo"] for item in ledger.wallets),
             "total_periode": totals(rows),
+            "cakupan": self._coverage(rows, args),
+            "makna_selisih": "Pemasukan dikurangi pengeluaran kas, bukan otomatis laba bersih.",
             "biaya_kantor": totals(row for row in rows if row.scope == "kantor")["pengeluaran"],
             "per_bulan": [{"bulan": key[0], **value} for key, value in months],
+            "cakupan_per_bulan": "Maksimal 12 bulan bertransaksi terakhir; lihat cakupan untuk bulan tanpa transaksi.",
             "hutang_terbuka": {"jumlah": len(open_debts), "sisa": sum(item["sisa"] for item in open_debts)},
             "project": statuses,
+            "cakupan_project": "Status seluruh project saat ini, bukan jumlah project atau status historis dalam periode.",
+            "jumlah_project_bertransaksi_periode": len({row.project_id for row in rows if row.project_id and row.scope == "project"}),
             "dataset": self._dataset("ringkasan_keuangan", args),
         }
         return result, f"{len(rows)} transaksi, {len(ledger.wallets)} dompet"
 
-    def _select_projects(self, args) -> list[dict[str, Any]]:
+    def _select_projects(self, args, period_totals=None) -> list[dict[str, Any]]:
         found = (
             [item for _score, item in self.ledger.find_projects(args["kata"])] if args.get("kata") else list(self.ledger.projects)
         )
@@ -223,30 +265,41 @@ class Toolbox:
         if args.get("unit"):
             company = resolve_company(args["unit"])
             found = [item for item in found if item["company"] == company]
+        if period_totals is not None:
+            found = [item for item in found if item["id"] in period_totals]
         order = args.get("urut")
         if order in {"selisih", "pemasukan", "pengeluaran"}:
-            found.sort(key=lambda item: -self.ledger.project_totals(item)[order])
+            found.sort(key=lambda item: -(period_totals[item["id"]] if period_totals is not None else self.ledger.project_totals(item))[order])
         elif order in {"terbaru", "terlama"}:
             found.sort(key=lambda item: item["mulai"] or "", reverse=order == "terbaru")
         elif not args.get("kata"):
             found.sort(key=lambda item: item["nama"].casefold())
         return found
 
-    def _project_line(self, item) -> dict[str, Any]:
+    def _project_line(self, item, period_totals=None) -> dict[str, Any]:
+        amounts = period_totals[item["id"]] if period_totals is not None else self.ledger.project_totals(item)
         return {"ref": item["ref"], "nama": item["nama"], "status": STATUS_LABELS.get(item["status"], item["status"]),
-                "unit": company_label(item["company"]), "mulai": item["mulai"], **self.ledger.project_totals(item)}
+                "unit": company_label(item["company"]), "mulai": item["mulai"], **amounts}
 
     def _cari_project(self, args):
-        found = self._select_projects(args)
-        result = {"jumlah": len(found), "project": [self._project_line(item) for item in found[:ROWS_FOR_MODEL]],
+        period_totals = self._period_project_totals(args)
+        found = self._select_projects(args, period_totals)
+        result = {"jumlah": len(found), "project": [self._project_line(item, period_totals) for item in found[:ROWS_FOR_MODEL]],
+                  "cakupan": "project bertransaksi dalam periode" if period_totals is not None else "seluruh umur project",
+                  "periode": {"dari": args.get("dari"), "sampai": args.get("sampai")},
+                  "status_scope": "status saat ini; bukan status historis pada akhir periode",
+                  "data_sampai": self.ledger.data_through,
                   "dataset": self._dataset("cari_project", args)}
+        if len(found) > ROWS_FOR_MODEL:
+            result["catatan"] = "Daftar project dipotong; jumlah dan dataset mencakup semuanya."
         return result, f"{len(found)} project"
 
     def _detail_project(self, args):
         item = self.ledger.project(args.get("project"))
         rows = self.ledger.project_rows(item["id"])
         result = {
-            **self._project_line(item), "dompet": wallet_label(item["wallet"]), "selesai": item["selesai"],
+            **self._project_line(item), "cakupan": "seluruh umur project; status dan kontrak saat ini",
+            "data_sampai": self.ledger.data_through, "dompet": wallet_label(item["wallet"]), "selesai": item["selesai"],
             "umur_hari": item["umur_hari"], "transaksi_terakhir_pada": item["transaksi_terakhir"],
             "pengeluaran_per_kategori": [{"kategori": key[0], "jumlah": value["pengeluaran"]}
                                          for key, value in group((row for row in rows if row.expense), ["kategori"])],
@@ -443,8 +496,9 @@ class Toolbox:
         return columns, rows, self._money_totals(totals(self.ledger.filter(args)))
 
     def _table_cari_project(self, args):
-        lines = [self._project_line(item) for item in self._select_projects(args)]
-        columns = [("Project", "text"), ("Unit", "text"), ("Status", "text"), ("Mulai", "date"), ("Transaksi", "number"),
+        period_totals = self._period_project_totals(args)
+        lines = [self._project_line(item, period_totals) for item in self._select_projects(args, period_totals)]
+        columns = [("Project", "text"), ("Unit", "text"), ("Status saat ini", "text"), ("Mulai", "date"), ("Transaksi", "number"),
                    ("Pemasukan", "money"), ("Pengeluaran", "money"), ("Selisih", "money")]
         rows = [[line["nama"], line["unit"], line["status"], line["mulai"] or "", line["jumlah_transaksi"],
                  line["pemasukan"], line["pengeluaran"], line["selisih"]] for line in lines]
@@ -460,6 +514,12 @@ class Toolbox:
         return columns, rows, [["Total sisa", sum(row[7] for row in rows)]]
 
     def _table_ringkasan_keuangan(self, args):
+        if args.get("dari") or args.get("sampai"):
+            selected = self.ledger.filter(args)
+            rows = [[key[0], value["pemasukan"], value["pengeluaran"], value["selisih"], value["jumlah_transaksi"]]
+                    for key, value in group(selected, ["bulan"])]
+            return [("Bulan", "text"), ("Pemasukan", "money"), ("Pengeluaran", "money"),
+                    ("Selisih kas", "money"), ("Transaksi", "number")], rows, self._money_totals(totals(selected))
         rows = [[item["dompet"], item["saldo"]] for item in self.ledger.wallets]
         return [("Dompet", "text"), ("Saldo sekarang", "money")], rows, [["Total saldo", sum(row[1] for row in rows)]]
 
@@ -480,12 +540,28 @@ class Toolbox:
                 wanted = [str(value).casefold() for value in item.get("kolom") or []]
                 if wanted:
                     labels = [column["label"].casefold() for column in table["columns"]]
+                    if "status saat ini" in labels:
+                        wanted = ["status saat ini" if value == "status" else value for value in wanted]
                     unknown = [value for value in wanted if value not in labels]
                     if unknown:
                         raise DataError(f"Kolom {', '.join(unknown)} tidak ada. Pilihan: {', '.join(column['label'] for column in table['columns'])}.")
                     picks = [labels.index(value) for value in wanted]
                     table["columns"] = [table["columns"][index] for index in picks]
                     table["rows"] = [[row[index] for index in picks] for row in table["rows"]]
+                spec = self.datasets[str(item["dataset"]).upper()]
+                scope = spec["args"]
+                if spec["tool"] in {"cari_project", "ringkasan_keuangan", "cari_transaksi", "analisis_transaksi"}:
+                    if scope.get("dari") or scope.get("sampai"):
+                        period = f"Periode transaksi: {scope.get('dari') or 'awal'} s.d. {scope.get('sampai') or 'sekarang'}"
+                    elif spec["tool"] == "cari_project":
+                        period = "Sepanjang umur project"
+                    elif spec["tool"] == "ringkasan_keuangan":
+                        period = "Saldo dompet saat ini"
+                    else:
+                        period = "Seluruh transaksi yang cocok"
+                    if spec["tool"] == "cari_project":
+                        period += "; status project saat ini"
+                    heading = f"{heading} | {period}" if heading else period
                 count += len(table["rows"])
                 sections.append({"kind": "table", "title": heading, **table})
             elif str(item.get("isi") or "").strip():

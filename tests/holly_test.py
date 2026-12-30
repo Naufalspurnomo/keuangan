@@ -363,3 +363,20 @@ def test_follow_up_keeps_context_and_reaches_the_agent():
     assert not holly.consider(more, context_info={"mentionedJID": ["628999@s.whatsapp.net"]})
     assert not holly.consider(more, quoted_id="SOMEONE-ELSE")
     assert not holly.consider(more, has_pending=True)
+
+
+@pytest.mark.parametrize("status", ["done", "failed"])
+@pytest.mark.parametrize("invited", [True, False])
+def test_unverified_run_never_delivers_message_or_files(status, invited):
+    from services.agent.verification import UNVERIFIED_MESSAGE
+
+    runner = Runner()
+    runner.run = lambda _run_id: {
+        "status": status, "answer": "Total Rp999.999", "error": "Rp999.999",
+        "state": {"unverified": ["Rp999.999"]}, "files": [{"position": 0}],
+    }
+    runner.file = lambda *_: pytest.fail("Unverified attachments must never be fetched")
+    said = []
+    holly = make_holly(runner, Clock(), said)
+    holly.answer(question("Laporan keuangan", invited=invited))
+    assert said == ([UNVERIFIED_MESSAGE] if invited else [])

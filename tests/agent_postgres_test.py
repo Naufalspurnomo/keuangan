@@ -380,10 +380,37 @@ def test_file_uses_database_rows_and_follow_up_reuses_the_dataset(admin, project
     assert admin.ok("GET", f"/runs/{run['id']}/files/0")["sections"][0]["rows"][0][1] == 90000
 
 
-def test_invented_amount_is_rechecked_then_flagged(admin):
+def test_invented_amount_is_rechecked_then_withheld(admin):
     run = admin.say("total?", "Totalnya Rp123.456.789.", "Totalnya tetap Rp123.456.789.", fresh=True)
-    assert run["status"] == "done" and run["unverified"] == ["Rp123.456.789"]
+    assert run["status"] == "failed" and run["answer"] is None and run["files"] == []
+    assert run["unverified"] == [] and "Rp123.456.789" not in json.dumps(run)
+    assert admin.runner.store.run(run["id"])["state"]["unverified"] == ["Rp123.456.789"]
     assert any(step["kind"] == "periksa" for step in run["steps"])
+
+
+def test_invalid_file_is_hidden_and_direct_download_is_denied(admin):
+    run = admin.say(
+        "buat laporan PDF",
+        [("buat_file", {"format": "pdf", "judul": "Laporan", "bagian": [
+            {"jenis": "teks", "isi": "Laba Rp123.456.789"}]})],
+        "PDF siap.",
+        "PDF siap.",
+        fresh=True,
+    )
+    assert run["status"] == "failed" and run["answer"] is None and run["files"] == []
+    assert "Rp123.456.789" not in json.dumps(run)
+    assert admin.request("GET", f"/runs/{run['id']}/files/0").status_code == 404
+    # A fresh retry builds a replacement, not the old unverified blob.
+    admin.model.script = [
+        [("buat_file", {"format": "pdf", "judul": "Laporan", "bagian": [
+            {"jenis": "teks", "isi": "Belum ada data yang dapat disimpulkan."}]})],
+        "PDF siap.",
+    ]
+    admin.ok("POST", f"/runs/{run['id']}/retry")
+    run = admin.settle(run["id"])
+    assert run["status"] == "done" and run["files"]
+    content = admin.ok("GET", f"/runs/{run['id']}/files/0")
+    assert "Rp123.456.789" not in json.dumps(content)
 
 
 def test_provider_errors_are_retried_then_shown_and_can_be_retried(admin):
