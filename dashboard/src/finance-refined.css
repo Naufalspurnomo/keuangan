@@ -683,3 +683,28 @@ html[data-theme] .sidebar nav button.active svg { color: #f7b65d; }
 .transaction-direction-lanes.expense { color: var(--negative); }
 .transaction-direction-lanes.income svg { grid-column: 1; justify-self: start; }
 .transaction-direction-lanes.expense svg { grid-column: 2; justify-self: end; }
+
+/* Optional transaction evidence picker in the transaction form. */
+.finance-form .transaction-evidence-pending { display: grid; gap: 8px; min-width: 0; }
+.finance-form .transaction-evidence-label { color: var(--text); font-size: var(--text-xs); font-weight: 700; }
+.finance-form .transaction-evidence-picker { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 64px; padding: 10px 12px; border: 1px dashed var(--border); border-radius: var(--radius-sm); background: var(--surface-raised); color: var(--text); cursor: pointer; transition: border-color .16s ease, background-color .16s ease; }
+.finance-form .transaction-evidence-picker:hover { border-color: var(--accent); background: var(--surface-muted); }
+.finance-form .transaction-evidence-picker:focus-within { border-color: var(--accent); outline: 3px solid color-mix(in srgb, var(--accent) 30%, transparent); outline-offset: 2px; }
+.finance-form .transaction-evidence-picker:has(.transaction-evidence-input:disabled) { opacity: .6; cursor: progress; }
+.finance-form .transaction-evidence-picker-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--accent); }
+.finance-form .transaction-evidence-picker-copy { display: grid; gap: 2px; min-width: 0; }
+.finance-form .transaction-evidence-picker-copy strong { color: var(--text); font-size: 13px; font-weight: 700; line-height: 1.35; }
+.finance-form .transaction-evidence-picker-copy small { color: var(--text-secondary); font-size: 12px; font-weight: 500; line-height: 1.35; }
+.finance-form .transaction-evidence-picker-action { flex: none; margin-left: auto; display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.finance-form .transaction-evidence-input { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; margin: 0; border: 0; opacity: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.finance-form .transaction-evidence-input:focus { box-shadow: none; outline: 0; }
+.finance-form .transaction-evidence-current { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-width: 0; }
+.finance-form .transaction-evidence-file { display: inline-flex; flex: 1; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-raised); color: var(--text); font-size: 13px; font-weight: 650; }
+.finance-form .transaction-evidence-file > svg { flex: none; color: var(--text-secondary); }
+.finance-form .transaction-evidence-filename { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.finance-form .transaction-evidence-file small { flex: none; color: var(--text-secondary); font-size: 12px; font-weight: 500; }
+@media (max-width: 480px) {
+  .finance-form .transaction-evidence-picker { gap: 10px; padding: 10px; }
+  .finance-form .transaction-evidence-picker-action { display: none; }
+  .finance-form .transaction-evidence-file { flex-basis: 100%; }
+}
